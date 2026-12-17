@@ -1,0 +1,79 @@
+/** @jest-environment node */
+import { getArticle } from '@/content/articles';
+
+import { createMockProvider } from './mock-provider';
+import { ABSTAIN_SENTENCE } from './prompts';
+
+import type { AiTask } from './types';
+
+const article = getArticle('payment-reminders');
+if (!article) {
+  throw new Error('Test article is missing');
+}
+
+const provider = createMockProvider({ chunkDelayMs: 0 });
+
+function ask(question: string): AiTask {
+  return {
+    kind: 'ask',
+    article: article as NonNullable<typeof article>,
+    question,
+  };
+}
+
+describe('mock provider', () => {
+  it('quotes the sentence that best matches the question', async () => {
+    const result = await provider.run(ask('When do reminders stop?'), {
+      onText: () => {},
+    });
+
+    expect(result.text).toBe(
+      'Reminders stop as soon as an invoice is marked paid or void.',
+    );
+    expect(result.citations).toEqual([
+      { citedText: result.text, paragraph: 2 },
+    ]);
+  });
+
+  it('says the article does not say when only one word matches', async () => {
+    // "reminders" is the only shared word. One word is too weak a match, and
+    // a wrong quote is worse than no answer.
+    const result = await provider.run(ask('Do reminders cost extra money?'), {
+      onText: () => {},
+    });
+
+    expect(result.text).toBe(ABSTAIN_SENTENCE);
+  });
+
+  it('says the article does not say when nothing matches', async () => {
+    const result = await provider.run(ask('What is the weather on Mars?'), {
+      onText: () => {},
+    });
+
+    expect(result.text).toBe(ABSTAIN_SENTENCE);
+    expect(result.citations).toEqual([]);
+  });
+
+  it('streams the same text it returns', async () => {
+    const chunks: string[] = [];
+
+    const result = await provider.run(
+      { kind: 'summary', article },
+      { onText: (delta) => chunks.push(delta) },
+    );
+
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.join('')).toBe(result.text);
+  });
+
+  it('stops when the request is cancelled', async () => {
+    const slow = createMockProvider({ chunkDelayMs: 50 });
+    const controller = new AbortController();
+    const pending = slow.run(
+      { kind: 'summary', article },
+      { onText: () => controller.abort(), signal: controller.signal },
+    );
+
+    await expect(pending).rejects.toBeDefined();
+  });
+});

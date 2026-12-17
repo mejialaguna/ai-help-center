@@ -1,0 +1,10 @@
+{
+  "mock": {
+    "answerAccuracy": 0.6428571428571429,
+    "citationAccuracy": 0.6785714285714286,
+    "abstainAccuracy": 0.8888888888888888,
+    "summaryCoverage": 0.6666666666666666,
+    "summaryWithinLength": 1,
+    "grounded": 1
+  }
+}

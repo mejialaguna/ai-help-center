@@ -1,0 +1,33 @@
+import { usageStatus } from '@/lib/caps';
+import { getDb } from '@/lib/db/client';
+import { resolveIdentity } from '@/lib/identity';
+import { utcDay } from '@/lib/usage';
+
+export const dynamic = 'force-dynamic';
+
+/** What the visitor or user has left today, and who they are signed in as. */
+export async function GET(request: Request): Promise<Response> {
+  try {
+    const db = await getDb();
+    const { identity, setCookies } = await resolveIdentity(db, request);
+    const usage = await usageStatus(db, identity, utcDay());
+    const headers = new Headers({ 'Cache-Control': 'no-store' });
+    for (const cookie of setCookies) {
+      headers.append('Set-Cookie', cookie);
+    }
+    return Response.json(
+      {
+        usage,
+        user:
+          identity.kind === 'user'
+            ? { email: identity.user.email, role: identity.user.role }
+            : null,
+      },
+      { headers },
+    );
+  } catch (error) {
+    // eslint-disable-next-line no-console -- server log for a database failure
+    console.error('Usage lookup failed', error);
+    return Response.json({ error: 'Not available.' }, { status: 503 });
+  }
+}

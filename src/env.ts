@@ -1,0 +1,78 @@
+import { z } from 'zod';
+
+/**
+ * Typed, validated environment variables.
+ *
+ * Add new variables to the schema below, then import `env` instead of reading
+ * `process.env` directly. Anything client-side MUST be prefixed NEXT_PUBLIC_
+ * (Next.js only inlines those into the browser bundle).
+ *
+ * Validation runs when this module is first imported (see next.config.ts),
+ * so a missing/invalid var fails the build rather than blowing up at runtime.
+ */
+
+/** An optional var. An empty string counts as unset. */
+const optional = (
+  inner: z.ZodString,
+): z.ZodEffects<z.ZodOptional<z.ZodString>, string | undefined, unknown> =>
+  z.preprocess((value) => (value === '' ? undefined : value), inner.optional());
+
+const schema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
+
+  // --- Server-only ---
+  // 'mock' needs no credentials and costs nothing (demo, tests, CI).
+  // 'anthropic' calls the Claude API; the SDK reads ANTHROPIC_API_KEY itself.
+  AI_PROVIDER: z.enum(['mock', 'anthropic']).default('mock'),
+  AI_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+
+  // Usage caps. A day is a UTC calendar day.
+  ANON_DAILY_LIMIT: z.coerce.number().int().positive().default(10),
+  USER_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+  // Above this spend in one day, the whole site answers in demo mode.
+  DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
+
+  // Postgres (Neon). Unset: a local PGlite database in .data/. Production
+  // needs it; the database module refuses to start without it there.
+  DATABASE_URL: optional(z.string().url()),
+  // Keys the IP hashes, so the database never holds a raw IP address.
+  // Production needs it; see src/lib/security/ip.ts.
+  IP_HASH_SECRET: optional(z.string().min(32)),
+  // Comma-separated. These people can sign in and use /admin.
+  ADMIN_EMAILS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((email) => email.trim().toLowerCase())
+        .filter((email) => email !== ''),
+    ),
+
+  // Email (Resend). Unset: sign-in links show on the admin page and, in
+  // development, in the server log.
+  RESEND_API_KEY: optional(z.string().min(1)),
+  EMAIL_FROM: optional(z.string().min(3)),
+
+  // Cloudflare Turnstile bot check on the account request form. Optional.
+  TURNSTILE_SECRET_KEY: optional(z.string().min(1)),
+
+  // --- Public / client-safe (must start with NEXT_PUBLIC_) ---
+  NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: optional(z.string().min(1)),
+});
+
+const parsed = schema.safeParse(process.env);
+
+if (!parsed.success) {
+  const issues = parsed.error.issues
+    .map((i) => `  - ${i.path.join('.')}: ${i.message}`)
+    .join('\n');
+  throw new Error(`❌ Invalid environment variables:\n${issues}`);
+}
+
+export const env = parsed.data;
+export type Env = z.infer<typeof schema>;

@@ -1,0 +1,53 @@
+# dependencies
+/node_modules
+.pnp
+.pnp.*
+
+# next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+
+# testing
+/coverage
+
+# eval output (rerun with `npm run eval`; scores to keep go in the README)
+/evals/results
+
+# production
+/dist
+
+# misc
+.DS_Store
+*.pem
+
+# debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (keep .env.example tracked)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.tsbuildinfo
+
+# claude code — share settings.json, keep personal overrides local
+.claude/settings.local.json
+
+# local PGlite database (used when DATABASE_URL is unset)
+/.data
+
+# personal Claude Code files (never commit)
+CLAUDE.local.md
+.claude/settings.local.json
+.mcp.json

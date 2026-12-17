@@ -1,0 +1,148 @@
+/** @jest-environment node */
+import { articles } from '@/content/articles';
+
+import { createMockProvider } from './mock-provider';
+import { ABSTAIN_SENTENCE } from './prompts';
+import { runAi } from './run';
+
+import type { AiProvider, AiTask, ProviderResult } from './types';
+
+const article = articles[0];
+if (!article) {
+  throw new Error('Test needs at least one article');
+}
+const summaryTask: AiTask = { kind: 'summary', article };
+
+const usage = {
+  inputTokens: 1000,
+  outputTokens: 100,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+};
+
+function fakeProvider(
+  run: AiProvider['run'],
+  name: AiProvider['name'] = 'anthropic',
+): AiProvider & { run: jest.Mock } {
+  return { name, run: jest.fn(run) };
+}
+
+function result(overrides: Partial<ProviderResult> = {}): ProviderResult {
+  return {
+    text: 'A summary.',
+    citations: [],
+    usage,
+    model: 'claude-opus-5-5',
+    status: 'ok',
+    ...overrides,
+  };
+}
+
+const mock = createMockProvider({ chunkDelayMs: 0 });
+
+describe('runAi', () => {
+  it('streams text and prices the call from token usage', async () => {
+    const provider = fakeProvider(async (_task, { onText }) => {
+      onText('A summary.');
+      return result();
+    });
+    const chunks: string[] = [];
+
+    const outcome = await runAi(summaryTask, {
+      provider,
+      useCache: false,
+      onText: (delta) => chunks.push(delta),
+    });
+
+    expect(chunks.join('')).toBe('A summary.');
+    // 1000 input at $4/M + 100 output at $20/M.
+    expect(outcome.costUsd).toBeCloseTo(0.006);
+    expect(outcome).toMatchObject({
+      provider: 'anthropic',
+      cached: false,
+      degraded: false,
+      answered: true,
+    });
+    expect(outcome.ttftMs).not.toBeNull();
+  });
+
+  it('serves a repeat request from the cache with no second call', async () => {
+    const provider = fakeProvider(async () => result({ text: 'Cached text.' }));
+    const task: AiTask = { kind: 'ask', article, question: 'Cache me once?' };
+
+    await runAi(task, { provider });
+    const second = await runAi(
+      // Same question with different case and spacing.
+      { ...task, question: '  cache me   ONCE? ' },
+      { provider },
+    );
+
+    expect(provider.run).toHaveBeenCalledTimes(1);
+    expect(second).toMatchObject({
+      text: 'Cached text.',
+      cached: true,
+      costUsd: 0,
+    });
+  });
+
+  it('does not cache a declined answer', async () => {
+    const provider = fakeProvider(async () =>
+      result({ text: '', status: 'refused' }),
+    );
+    const task: AiTask = { kind: 'ask', article, question: 'Decline this?' };
+
+    const first = await runAi(task, { provider });
+    await runAi(task, { provider });
+
+    expect(first.answered).toBe(false);
+    expect(provider.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to article quotes when the model call fails', async () => {
+    const provider = fakeProvider(async () => {
+      throw new Error('API down');
+    });
+
+    const outcome = await runAi(summaryTask, {
+      provider,
+      fallback: mock,
+      useCache: false,
+    });
+
+    expect(outcome).toMatchObject({ provider: 'mock', degraded: true });
+    expect(article.paragraphs.join(' ')).toContain(
+      outcome.citations[0]?.citedText,
+    );
+  });
+
+  it('does not fall back after the reader has seen partial text', async () => {
+    const provider = fakeProvider(async (_task, { onText }) => {
+      onText('Half an ans');
+      throw new Error('Connection lost');
+    });
+
+    await expect(
+      runAi(summaryTask, { provider, fallback: mock, useCache: false }),
+    ).rejects.toThrow('Connection lost');
+  });
+
+  it('throws when there is no fallback, so evals see the failure', async () => {
+    const provider = fakeProvider(async () => {
+      throw new Error('API down');
+    });
+
+    await expect(
+      runAi(summaryTask, { provider, useCache: false }),
+    ).rejects.toThrow('API down');
+  });
+
+  it('marks "does not say" as not answered', async () => {
+    const provider = fakeProvider(async () =>
+      result({ text: ABSTAIN_SENTENCE }),
+    );
+
+    const outcome = await runAi(summaryTask, { provider, useCache: false });
+
+    expect(outcome.answered).toBe(false);
+  });
+});

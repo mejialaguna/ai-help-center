@@ -1,0 +1,184 @@
+import { z } from 'zod';
+
+import { clientKey } from '@/lib/client-key';
+import { getDb } from '@/lib/db/client';
+import { logEvent } from '@/lib/events';
+import type { EventStatus } from '@/lib/events';
+import { RateLimiter } from '@/lib/rate-limit';
+import { isJson, isSameOrigin } from '@/lib/security/origin';
+import {
+  documentLength,
+  extractFromHtml,
+  extractFromText,
+} from '@/lib/sources/extract';
+import type { ExtractedDocument } from '@/lib/sources/extract';
+import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
+import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
+import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
+import { createSession, isPartial } from '@/lib/sources/sessions';
+import type { SessionSource } from '@/lib/sources/sessions';
+
+const bodySchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('url'), url: z.string().trim().min(1).max(2048) }),
+  z.object({
+    type: z.literal('text'),
+    // Longer text is accepted and cut to MAX_DOCUMENT_CHARS, with a warning
+    // on the page. A browser cut would lose the end with no warning.
+    text: z.string().trim().min(MIN_DOCUMENT_CHARS).max(MAX_PASTE_CHARS),
+  }),
+]);
+
+/** Enough for MAX_PASTE_CHARS of any text, with JSON escapes. */
+const MAX_BODY_BYTES = 1024 * 1024;
+
+// Each session can fetch a page from the internet, so the limit is lower
+// than the one for AI requests.
+const SESSIONS_PER_MINUTE = 5;
+const limiter = new RateLimiter(SESSIONS_PER_MINUTE, 60_000);
+
+const NO_TEXT =
+  'We found no readable text on that page. It may need JavaScript or a login. Copy the text from the page and use the Text option.';
+
+const FETCH_ERRORS: Record<
+  PageFetchErrorCode,
+  { status: number; message: string }
+> = {
+  invalid_url: {
+    status: 400,
+    message: 'Enter a full web address that starts with http:// or https://.',
+  },
+  blocked: {
+    status: 400,
+    message: 'That address is not allowed. Use a page on the public internet.',
+  },
+  timeout: {
+    status: 504,
+    message: 'The page took too long to load. Try again, or paste the text.',
+  },
+  not_html: {
+    status: 422,
+    message: 'That link is not a web page. Paste the text instead.',
+  },
+  http_status: {
+    status: 502,
+    message:
+      'The page answered with an error. Check the link, or paste the text.',
+  },
+  too_many_redirects: {
+    status: 502,
+    message: 'The page redirects too many times. Paste the text instead.',
+  },
+  network: {
+    status: 502,
+    message: 'We could not load that page. Check the link, or paste the text.',
+  },
+};
+
+interface Created {
+  document: ExtractedDocument;
+  source: SessionSource;
+  pageCut: boolean;
+}
+
+function error(status: number, message: string): Response {
+  return Response.json({ error: message }, { status });
+}
+
+async function fromUrl(url: string, signal: AbortSignal): Promise<Created> {
+  const page = await fetchPage(url, { signal });
+  const document =
+    page.kind === 'html'
+      ? await extractFromHtml(page.body, page.url)
+      : extractFromText(page.body);
+  return {
+    document,
+    source: { kind: 'url', url: page.url },
+    pageCut: page.cut,
+  };
+}
+
+/**
+ * Turns a URL or pasted text into a session the AI features can use, and
+ * returns its slug. The page lives at /help/<slug>.
+ */
+/** Logs the outcome. Pages work without the database, so a failure is ignored. */
+async function log(
+  status: EventStatus,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  const db = await getDb().catch(() => null);
+  await logEvent(db, { type: 'session.create', status, detail });
+}
+
+export async function POST(request: Request): Promise<Response> {
+  // Only this site's own JSON requests: see the same check in /api/ai.
+  if (!isSameOrigin(request) || !isJson(request)) {
+    await log('invalid', { reason: 'origin' });
+    return error(403, 'Request refused.');
+  }
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+    await log('invalid', { reason: 'too_large' });
+    return error(413, 'That is too much text.');
+  }
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    await log('invalid');
+    return error(
+      400,
+      `Enter a URL, or paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text.`,
+    );
+  }
+  const body = parsed.data;
+
+  const limit = limiter.check(clientKey(request));
+  if (!limit.allowed) {
+    await log('rate_limited', { source: body.type });
+    return Response.json(
+      { error: 'Too many new sessions. Try again in a minute.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+
+  let result: Created;
+  try {
+    result =
+      body.type === 'url'
+        ? await fromUrl(body.url, request.signal)
+        : {
+            document: extractFromText(body.text),
+            source: { kind: 'text' },
+            pageCut: false,
+          };
+  } catch (caught) {
+    if (caught instanceof PageFetchError) {
+      const { status, message } = FETCH_ERRORS[caught.code];
+      await log('failed', { source: body.type, reason: caught.code });
+      return error(status, message);
+    }
+    // eslint-disable-next-line no-console -- server log for a failed page read
+    console.error('Session creation failed', caught);
+    await log('failed', { source: body.type, reason: 'unexpected' });
+    return error(502, FETCH_ERRORS.network.message);
+  }
+
+  if (documentLength(result.document) < MIN_DOCUMENT_CHARS) {
+    await log('failed', { source: body.type, reason: 'no_text' });
+    return error(422, NO_TEXT);
+  }
+
+  const session = createSession(result.document, result.source, {
+    pageCut: result.pageCut,
+  });
+  await log('ok', {
+    source: body.type,
+    partial: isPartial(session.limits),
+    chars: session.limits.keptChars,
+  });
+  return Response.json(
+    { slug: session.article.slug, partial: isPartial(session.limits) },
+    { status: 201 },
+  );
+}

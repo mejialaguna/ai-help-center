@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run check
+      # Runs the eval set on the mock provider: no key, no cost. It fails the
+      # build if a change to the graders, the cases, the mock provider, or
+      # the runAi pipeline lowers a score. It cannot see a change to the
+      # prompts or the Claude request: those need a live eval run.
+      - run: npm run eval:check
+      - run: npm run build

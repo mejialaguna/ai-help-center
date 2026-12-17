@@ -1,0 +1,65 @@
+name: Claude implements an issue
+
+# The intended flow (see docs/ai-workflow.md; this workflow has not run yet):
+# label an issue `ai-task` and Claude works on it. It writes the change on a
+# new branch, runs the checks, and replies on the issue with a link that
+# opens a pull request. A person opens and merges the pull request.
+#
+# Mention @claude in a comment on the issue or the pull request to ask for a
+# follow-up change.
+#
+# The action runs only for people with write access to this repository. Read
+# an issue written by someone else before you label it: Claude reads its body.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+jobs:
+  implement:
+    # The check on the comment's author keeps a stranger's "@claude" from
+    # starting the job. The job runs `npm ci` before the action checks write
+    # access, and on a review comment the checkout can hold the pull
+    # request's own code.
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'ai-task') ||
+      (github.event_name != 'issues' &&
+        contains(github.event.comment.body, '@claude') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # On the job, not the workflow. The aim is that a comment the `if`
+    # skips does not push a waiting run out of the queue. Not confirmed by
+    # a real run yet.
+    concurrency:
+      group: claude-implement-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # Installed up front so Claude can run the project's own checks.
+      - run: npm ci
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          label_trigger: ai-task
+          # acceptEdits makes the allow list strict: Claude may edit files in
+          # the workspace and run these commands, and a call that no rule
+          # covers is denied. In the action's default auto mode, allow rules
+          # for package-manager scripts are ignored. The action adds its own
+          # rules for its commit and push scripts, so those still work.
+          claude_args: |
+            --permission-mode acceptEdits
+            --allowedTools "Bash(npm run check),Bash(npm run eval:check),Bash(npm run format),Bash(npm run lint:fix),Bash(npm run build)"

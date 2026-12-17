@@ -1,0 +1,176 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { articles } from '@/content/articles';
+import { requestAi } from '@/lib/ai/client';
+import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
+
+import { ArticleReader } from './article-reader';
+
+jest.mock('@/lib/ai/client');
+const mockedRequestAi = jest.mocked(requestAi);
+
+const article = articles[0];
+if (!article) {
+  throw new Error('Test needs at least one article');
+}
+
+const outcome: AiOutcome = {
+  text: 'Reminders are off by default.',
+  citations: [{ citedText: article.paragraphs[3] ?? '', paragraph: 3 }],
+  usage: {
+    inputTokens: 900,
+    outputTokens: 40,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+  model: 'claude-opus-5-5',
+  status: 'ok',
+  provider: 'anthropic',
+  answered: true,
+  cached: false,
+  degraded: false,
+  costUsd: 0.0044,
+  ms: 1234,
+  ttftMs: 400,
+};
+
+function respondWith(events: AiStreamEvent[]): void {
+  mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+    events.forEach(onEvent);
+  });
+}
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = jest.fn();
+});
+
+describe('ArticleReader', () => {
+  it('shows a streamed summary with its cost and source', async () => {
+    respondWith([
+      { type: 'text', text: 'Reminders are ' },
+      { type: 'text', text: 'off by default.' },
+      { type: 'done', outcome },
+    ]);
+    render(<ArticleReader article={article} />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+
+    expect(
+      await screen.findByText('Reminders are off by default.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1234 ms · \$0\.0044/)).toBeInTheDocument();
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'summary', slug: article.slug },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('highlights the cited paragraph when the reader picks a source', async () => {
+    respondWith([{ type: 'done', outcome }]);
+    render(<ArticleReader article={article} />);
+    await userEvent.type(
+      screen.getByLabelText('Your question'),
+      'When do reminders stop?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Paragraph 4' }),
+    );
+
+    expect(screen.getByText(article.paragraphs[3] ?? '')).toHaveClass(
+      'bg-amber-100',
+    );
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'ask', slug: article.slug, question: 'When do reminders stop?' },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('tells the reader when the answer is a fallback', async () => {
+    respondWith([
+      {
+        type: 'done',
+        outcome: {
+          ...outcome,
+          provider: 'mock',
+          model: 'mock',
+          degraded: true,
+        },
+      },
+    ]);
+    render(<ArticleReader article={article} />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+
+    expect(await screen.findByText('Fallback mode.')).toBeInTheDocument();
+  });
+
+  it('shows an error the server reports', async () => {
+    respondWith([{ type: 'error', message: 'Too many requests.' }]);
+    render(<ArticleReader article={article} />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many requests.',
+    );
+  });
+
+  it('explains demo mode only when no AI model is on', () => {
+    const { rerender } = render(<ArticleReader article={article} />);
+    expect(
+      screen.queryByText(/Demo mode: no AI model/),
+    ).not.toBeInTheDocument();
+
+    rerender(<ArticleReader article={article} demoMode />);
+    expect(screen.getByText(/Demo mode: no AI model/)).toBeInTheDocument();
+  });
+
+  it('opens the cap dialog when the daily limit is reached', async () => {
+    respondWith([
+      {
+        type: 'error',
+        message: "You have used all 10 of today's AI requests.",
+        code: 'cap_reached',
+      },
+    ]);
+    render(<ArticleReader article={article} />);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+
+    expect(
+      await screen.findByRole('dialog', {
+        name: 'You reached your free limit',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says when the daily budget switched the site to demo mode', async () => {
+    respondWith([
+      { type: 'text', text: 'Quoted.' },
+      {
+        type: 'done',
+        outcome: { ...outcome, provider: 'mock' },
+        budgetReached: true,
+      },
+    ]);
+    render(<ArticleReader article={article} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+    expect(await screen.findByText('Demo mode for today.')).toBeInTheDocument();
+  });
+});

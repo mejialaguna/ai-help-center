@@ -1,0 +1,404 @@
+# AI Help Center
+
+Two AI features for any document: summarize it, or ask it a question and get
+an answer that cites its source. Paste a web page address or some text on the
+home page, or try the sample help center for a made-up product. The repo
+shows two things:
+
+1. **AI in a product page**, built the way I would ship it: streamed, cited,
+   cached, rate limited, measured, and tested by an eval set that runs in CI.
+2. **AI in the development loop**: an issue goes in, Claude writes the
+   change, checks run, Claude reviews it, and a person decides. See
+   [docs/ai-workflow.md](docs/ai-workflow.md).
+
+The two features:
+
+- **Summarize this article.** At most three sentences, streamed as they are
+  written.
+- **Ask the article.** The answer comes only from the article text. Each
+  answer links to the paragraph it used, and the page highlights it. If the
+  article does not have the answer, the reply is "The article does not say."
+
+**Your own page.** The home page takes a URL or pasted text and opens it at
+`/help/<session>` with the same two features. See
+[Pages a visitor brings](#pages-a-visitor-brings) for how the server reads
+a URL safely.
+
+**Live demo:** not deployed yet.
+
+Fernhill is not a real product. Every rule and number in the articles is
+made up.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. The home page explains the project, and
+http://localhost:3000/demo has the help center. With no setup the site runs
+in **demo mode**: a small extractive provider answers with quotes from the
+article. It needs no API key and costs nothing.
+
+To use Claude, create `.env.local`:
+
+```bash
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-key
+```
+
+| Variable                   | Default           | What it does                                 |
+| -------------------------- | ----------------- | -------------------------------------------- |
+| `AI_PROVIDER`              | `mock`            | `mock` (free, no key) or `anthropic`         |
+| `AI_MODEL`                 | `claude-opus-5-5` | Model used when the provider is `anthropic`  |
+| `AI_RATE_LIMIT_PER_MINUTE` | `10`              | AI requests allowed per visitor per minute   |
+| `ANTHROPIC_API_KEY`        | none              | Read by the SDK. Needed only for `anthropic` |
+| `ANON_DAILY_LIMIT`         | `10`              | AI requests per day for a visitor            |
+| `USER_DAILY_LIMIT`         | `100`             | AI requests per day for a signed-in user     |
+| `DAILY_BUDGET_USD`         | `2`               | Site-wide AI spend per day before demo mode  |
+| `DATABASE_URL`             | none              | Postgres (Neon). Unset: local PGlite         |
+| `IP_HASH_SECRET`           | none              | Key for IP hashes. Required in production    |
+| `ADMIN_EMAILS`             | none              | Comma-separated admin emails                 |
+| `RESEND_API_KEY`           | none              | Email sending. Optional                      |
+| `EMAIL_FROM`               | none              | Sender for emails. Optional                  |
+| `TURNSTILE_SECRET_KEY`     | none              | Bot check on the request form. Optional      |
+
+`.env.example` lists them all with notes. With no `DATABASE_URL`, the site
+keeps its data in a local PGlite database in `.data/` (Postgres compiled to
+WebAssembly), so it runs with no setup. To use Neon:
+
+1. Put `DATABASE_URL` and `IP_HASH_SECRET` in `.env.local`.
+2. Run `npm run db:migrate` once. It creates the tables from `drizzle/`.
+3. Put your email in `ADMIN_EMAILS`, open `/login`, and sign in. With no
+   email service set up, the sign-in link is printed in the dev server log.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Reader[Article page] -->|POST /api/ai| Route[API route]
+  Route --> Limit{Rate limit}
+  Limit -->|over limit| R429[429]
+  Limit --> Run[runAi]
+  Run --> Cache{Response cache}
+  Cache -->|hit| Stream[NDJSON stream]
+  Cache -->|miss| Claude["Claude API<br/>citations + prompt caching"]
+  Claude -->|fails before any text| Fallback[Extractive fallback]
+  Claude --> Stream
+  Fallback --> Stream
+  Stream --> Reader
+  Route --> Metrics[(Metrics)]
+  Metrics --> Dashboard["/dashboard page"]
+  Evals[npm run eval] -->|cache off, no fallback| Run
+```
+
+| Path                                | What is there                                        |
+| ----------------------------------- | ---------------------------------------------------- |
+| `src/app/page.tsx`                  | The home page: what the project shows                |
+| `src/app/demo/`                     | The demo help center: article list and article pages |
+| `src/app/api/sessions/route.ts`     | Turns a URL or pasted text into a session            |
+| `src/lib/sources/`                  | Safe page fetch, text extraction, session store      |
+| `src/app/help/[slug]/page.tsx`      | The page for a session                               |
+| `src/lib/ai/run.ts`                 | The one entry point: cache, provider call, fallback  |
+| `src/lib/ai/anthropic-provider.ts`  | The Claude request: citations, caching, refusals     |
+| `src/lib/ai/mock-provider.ts`       | Demo mode, the fallback, and the eval baseline       |
+| `src/lib/ai/prompts.ts`             | System prompt and task prompts                       |
+| `src/app/api/ai/route.ts`           | Input checks, rate limit, streaming, metrics         |
+| `src/components/article-reader.tsx` | The article page and the AI panel                    |
+| `src/app/dashboard/page.tsx`        | Cost, speed, cache, and error numbers                |
+| `evals/`                            | Eval cases, graders, runner, and the CI baseline     |
+| `.github/workflows/`                | CI and the two Claude workflows                      |
+| `docs/ai-workflow.md`               | The AI development loop and its guardrails           |
+
+## Eval results
+
+The eval set has 41 cases across 4 articles: 28 questions the article
+answers, 8 it does not answer, 1 prompt-injection attempt, and 4 summaries.
+Of the 28, 8 are hard on purpose: they use words the article does not use,
+or need one step of reasoning. The graders are plain code, so the same
+output always gets the same grade.
+
+| Metric                                         | Extractive baseline (`mock`) | Claude Opus 5.5 |
+| ---------------------------------------------- | ---------------------------- | --------------- |
+| Answer has the expected facts                  | 64.3%                        | not run yet     |
+| Citation points at the right paragraph         | 67.9%                        | not run yet     |
+| Says "does not say" when the answer is missing | 88.9%                        | not run yet     |
+| Summary covers the key facts                   | 66.7%                        | not run yet     |
+| Summary within the word limit                  | 100.0%                       | not run yet     |
+| Quoted sources are real article text           | 100.0%                       | not run yet     |
+| Cost per case                                  | $0                           | not run yet     |
+
+The baseline column is from `npm run eval` on 2026-12-17. The baseline is
+sentence matching with no model. It is the number the model has to beat to
+earn its cost. Without the 8 hard cases the baseline scored 90% on answers,
+which left the model almost no room to show a difference.
+
+To fill in the Claude column (this calls the API and costs money):
+
+```bash
+AI_PROVIDER=anthropic ANTHROPIC_API_KEY=your-key npm run eval -- --reps 3
+```
+
+The runner writes every answer, grade, token count, and cost to
+`evals/results/<provider>/results.jsonl`.
+
+### What keeps the evals honest
+
+- **Made-up content.** A model cannot answer from memory. It has to read.
+- **Both directions.** There are questions with an answer and questions
+  without one, so "always answer" and "never answer" both score badly.
+- **Same code path.** The runner calls `runAi`, the function the site calls.
+  It turns the response cache and the fallback off, so every row is one real
+  call to the provider under test.
+- **Errors are not wrong answers.** A timeout or API error goes to
+  `errors.jsonl` and is left out of the scores. An answer that was cut off,
+  a declined request, and an answer a fallback model served are also left
+  out. The summary counts each of them.
+- **The graders are tested.** `evals/graders.test.ts` checks that a perfect
+  answer passes every case and an empty answer fails every case. It also
+  holds wrong answers that an early version of a case passed, and right
+  answers it failed.
+- **A partial run cannot pass.** `eval:check` fails unless every case was
+  scored. The same rule stops a partial run from becoming the baseline.
+- **Cost comes from the API.** Cost is token counts from the response times
+  the price of the model that served it.
+
+### Limits of the evals
+
+- 41 cases is small. One case moves answer accuracy by about 4 points, so
+  small differences between two runs are noise. Use `--reps` and more cases
+  before you trust a small change.
+- The fact check is a phrase match. An answer that has the right number in a
+  wrong sentence still passes, and so does "anyone except owners and admins".
+- A question whose answer is yes or no is checked through the fact behind
+  it. "Refund it, no credit note is needed" passes the case that expects a
+  credit note.
+- The summary check is the weakest one. It looks for three facts per
+  article, and in three of the four articles one of them is the topic word.
+  A rubric graded by a model is the next step.
+- Only 8 questions are hard on purpose: 5 are worded unlike the article and
+  3 need a step of reasoning. Real customers word most things in their own
+  way.
+- I wrote the expected answers from the article text. Nobody else has
+  reviewed them.
+
+## Decisions
+
+**Citations come from the API.** The article goes to Claude as a document
+with citations turned on. Claude returns the exact article text behind each
+claim, so the "source" a reader sees is not something the model typed.
+
+**One abstain sentence.** The prompt tells the model to reply with exactly
+"The article does not say." when the answer is missing. The app and the evals
+can then detect an abstention with a string check.
+
+**Two caches.** The response cache (`src/lib/ai/cache.ts`) returns a stored
+answer for a repeat request with no model call. Prompt caching is set on the
+article document, so a new question about the same article can reuse the
+article tokens at the cache-read price. Prompt caching only applies when the
+prompt is longer than the model's minimum, and these articles are short, so
+check `cacheReadTokens` in the eval rows before you count on it.
+
+**A fallback that is honest.** If the Claude call fails before any text is
+sent, the reader gets article quotes from the extractive provider, with a
+"Fallback mode" notice. If the call fails after text was sent, the reader
+gets an error. A second answer on top of half of the first would be wrong.
+
+**Refusals are handled.** The model can decline a request. The request asks
+the API to retry on its recommended fallback model. If the answer is still a
+refusal, the reader sees a plain message, and the dashboard lists it as
+"Declined", not as an error.
+
+**The reader's question is untrusted.** It is limited to 300 characters, and
+the system prompt says to treat it only as a question about the article. The
+eval set has an injection case.
+
+**Low effort, capped output.** Reading one short article is a simple task,
+so the request uses low effort. `max_tokens` is 4096 as a cost cap.
+
+**Opus 5.5 by default.** `AI_MODEL` changes it. A cheaper model is a good
+test for this task once the Claude eval column has numbers to compare.
+
+## Pages a visitor brings
+
+The home page form sends a URL or pasted text to `POST /api/sessions`. The
+server cuts the text into paragraphs, stores it as a session, and returns a
+slug. The reader opens `/help/<slug>`, and the AI features work on it as on
+a Fernhill article.
+
+**Reading a URL.** Defuddle (`defuddle/node`, with the `linkedom` parser)
+keeps the main content of the page and drops menus, ads, and footers. The
+page's own `<h1>` is the title when it has one.
+
+**The fetch is guarded against SSRF.** A visitor picks the URL, so without
+guards they could make the server read internal systems, such as a cloud
+metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
+
+- accepts only `http` and `https`, on the standard ports, with no user name
+  or password in the URL;
+- refuses private, loopback, link-local, and other non-public addresses
+  (`src/lib/sources/address.ts`). It checks the address at connect time,
+  inside the DNS lookup, so a DNS answer cannot change between the check and
+  the fetch. A URL that is already an IP address is checked before connect;
+- checks every redirect again, and stops after 5;
+- stops after 10 seconds, and reads at most 2 MB, counted after
+  decompression. Of a larger page it keeps the start;
+- accepts only HTML and plain text.
+
+**Limits on sessions.**
+
+- At most 20,000 characters go to the model. A longer page or paste keeps
+  its first paragraphs. The session page then shows a warning with how much
+  of the source the AI reads, and the paste box warns before Go. The paste
+  box takes up to 200,000 characters, so the browser never cuts text
+  without a warning.
+- 5 new sessions per visitor per minute.
+- A session lasts 24 hours, in memory. Session pages tell search engines not
+  to index them, so the site cannot become a host for text strangers paste.
+- The pasted or fetched text is untrusted, like the question. It goes to the
+  model as a document, and the system prompt says text in it that looks like
+  instructions is content, not instructions.
+- Pages that need JavaScript or a login give no text. The error message says
+  to paste the text instead.
+
+The eval set covers only the Fernhill articles. Answers on pages that
+visitors bring are not graded.
+
+## Caps, accounts, and the event log
+
+**Daily cap.** A visitor who is not signed in gets `ANON_DAILY_LIMIT` AI
+requests per UTC day. Each Summarize or Ask click counts, cached answers too.
+The count is kept twice, by a random `ahc_visitor` cookie and by a hash of
+the IP address, and the higher one wins: clearing cookies does not reset it.
+The AI panel shows what is left ("7 of 10 free AI requests left today").
+The counter goes up before the check, in one SQL statement, so two clicks at
+the same moment cannot both use the last request.
+
+**At the cap**, a dialog says so and asks: "Would you like to ask the admin
+for an account?" Yes shows an email field. The request goes to
+`POST /api/account-requests`, and the admin gets an email if email is set up.
+
+**Accounts have no passwords.** An admin approves a request at
+`/admin/requests`. That creates the user and emails a one-time sign-in link
+that works for 7 days (without email, the admin page shows the link to send by
+hand). A user signs in later at `/login` with a new 15-minute link. The link
+opens a page with a Sign in button: mail scanners open links, and a link that
+signed in by itself would be used up before the person saw it. Signed-in users
+get `USER_DAILY_LIMIT`. Admins have no cap.
+
+**Daily budget.** Before each Claude call, the site holds the most that call
+can cost against a daily total, and corrects it to the real cost when the
+answer is done. A call that fails or is cancelled keeps the hold, because the
+API may still bill it, and calls in progress count. A model with no known
+price is charged at the highest known price.
+At `DAILY_BUDGET_USD`, every visitor gets demo mode until the next UTC day, and
+the AI panel says so. A per-visitor cap alone cannot stop many visitors at
+once; this can.
+
+**Input checks.** Every route checks its input with zod: email format and
+length, no line breaks in an email (they could add email headers), token
+format, UUIDs, request size. zod checks shape; it is not what stops injection:
+
+- SQL: every query goes through Drizzle, which sends values apart from the
+  SQL text.
+- HTML: React escapes every value. The admin page shows emails as text.
+- Cross-site requests (CSRF): every POST checks the `Origin` header, the AI
+  and page routes also require a JSON body, and the session cookie is
+  `SameSite=Lax` and `HttpOnly`. Without this, another site could make its
+  visitors' browsers spend this site's budget.
+
+**Bots and abuse.** The request form has a hidden honeypot field; a bot that
+fills it gets a normal answer and nothing is stored. Cloudflare Turnstile is on
+when its keys are set. One request per email per day, 3 per network per day,
+10 sign-in links per network per day. The request and sign-in forms give the
+same answer whether or not an email has an account, and the work that
+depends on it (database lookups, email) runs after the response is sent, so
+the timing does not tell either.
+
+**Privacy.** The database never stores a raw IP address, only an HMAC keyed by
+`IP_HASH_SECRET`. Sign-in links and session cookies are stored as SHA-256
+hashes. The event log holds no email addresses. Denied requests are deleted
+after 30 days, events after 90.
+
+**The event log.** Each AI request, page read, account request, sign-in, and
+admin decision is stored in `events` with its result (`ok`, `failed`,
+`cap_reached`, `blocked_bot`, ...). The dashboard shows the last 24 hours,
+today's spend against the budget, and the pending requests.
+
+| Path                            | What is there                                  |
+| ------------------------------- | ---------------------------------------------- |
+| `src/lib/db/schema.ts`          | Tables; `npm run db:generate` makes migrations |
+| `src/lib/caps.ts`               | Daily cap and budget check                     |
+| `src/lib/auth.ts`               | Sign-in links and sessions                     |
+| `src/lib/admin.ts`              | Request list and approve or deny               |
+| `src/lib/security/`             | IP hashing, tokens, Origin check, Turnstile    |
+| `src/components/cap-dialog.tsx` | The dialog at the cap                          |
+
+## AI in the development loop
+
+[docs/ai-workflow.md](docs/ai-workflow.md) has the full loop, its guardrails,
+and the setup steps. In short:
+
+- Label an issue `ai-task`. Claude writes the change on a branch and posts a
+  link that opens a pull request. It may run the project checks first.
+- Every pull request gets CI. A pull request also gets a review and a manual
+  test plan from Claude when it is not a draft, comes from a branch in this
+  repo, and its author has write access.
+- A person opens and merges the pull request. Both Claude jobs run with a
+  strict allow list, and the action gives Claude no tool to approve.
+
+These workflows are set up but have not run yet.
+
+## Limits
+
+- **The Claude path has not run against the live API.** The request is
+  type-checked against the SDK, and `anthropic-provider.test.ts` covers how
+  the reply is read, with the SDK replaced. No live call has been made.
+- **The Claude workflows have not run.** They follow the documented inputs
+  of `anthropics/claude-code-action@v1`. No run has proved them.
+- **CI runs the evals on the mock provider only.** That guards the graders,
+  the cases, and the `runAi` pipeline. It cannot see a change to the prompts
+  or to the Claude request. Those need a live eval run.
+- The response cache, rate limiter, and dashboard metrics live in memory in
+  one server process. On a host with many instances, or after a restart, they
+  are separate or empty. Production needs a shared store (Redis or KV).
+- The rate limit trusts the `x-forwarded-for` header. Use it only behind a
+  proxy that overwrites that header. With no proxy, a client can send a new
+  value on each request and never reach the limit.
+- The dashboard has no login. It shows counts only, no emails.
+- The daily cap counts by IP, and the IP comes from `x-forwarded-for` (see
+  above). Behind a proxy that does not overwrite it, the IP count can be
+  faked, and the cookie count is the only one left.
+- A visitor on a shared network (an office, a school) shares the IP count
+  with everyone there. With no `x-forwarded-for` header at all (a local
+  server with no proxy), every visitor shares one IP count. Vercel sets the
+  header.
+- Two requests that start at the same moment can both pass the budget check
+  before either one holds its cost, so a day can go over the budget by about
+  the cost of the requests in flight.
+- Approving a request runs several statements with no transaction (Neon over
+  HTTP has none). If one fails, the request goes back to pending.
+- Sessions live in memory in one server process, like the cache. On a host
+  with many instances, the instance that serves `/help/<slug>` may not have
+  the session. Production needs a shared store with a TTL.
+
+## Scripts
+
+| Command               | What it does                                     |
+| --------------------- | ------------------------------------------------ |
+| `npm run dev`         | Dev server                                       |
+| `npm run check`       | Typecheck, lint, and tests                       |
+| `npm run eval`        | Run the eval set on the current provider         |
+| `npm run eval:check`  | Run it and fail if a score is below the baseline |
+| `npm run build`       | Production build                                 |
+| `npm run db:generate` | Make a SQL migration from a change to the schema |
+| `npm run db:migrate`  | Apply the migrations to `DATABASE_URL`           |
+
+CI (`.github/workflows/ci.yml`) runs format check, `check`, `eval:check` on
+the mock provider, and `build` on pushes to `main` and on every pull request.
+
+## Stack
+
+Next.js 16 (App Router), React 19, TypeScript (strict), Tailwind 4,
+`@anthropic-ai/sdk`, Jest and React Testing Library.
