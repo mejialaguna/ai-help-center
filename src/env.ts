@@ -41,7 +41,8 @@ const schema = z.object({
   // Keys the IP hashes, so the database never holds a raw IP address.
   // Production needs it; see src/lib/security/ip.ts.
   IP_HASH_SECRET: optional(z.string().min(32)),
-  // Comma-separated. These people can sign in and use /admin.
+  // Comma-separated. These people get an email about each new seat request.
+  // Admins are made with `npm run admin:create`, not here.
   ADMIN_EMAILS: z
     .string()
     .default('')
@@ -52,8 +53,8 @@ const schema = z.object({
         .filter((email) => email !== ''),
     ),
 
-  // Email (Resend). Unset: sign-in links show on the admin page and, in
-  // development, in the server log.
+  // Email (Resend). Unset: new usernames and temporary passwords show only on
+  // the admin page, and emails print to the server log in development.
   RESEND_API_KEY: optional(z.string().min(1)),
   EMAIL_FROM: optional(z.string().min(3)),
 

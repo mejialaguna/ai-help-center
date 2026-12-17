@@ -10,13 +10,17 @@ import { POST } from './route';
 const URL = 'http://localhost/api/account-requests';
 
 async function rowsFor(email: string): Promise<number> {
+  return (await requestsFor(email)).length;
+}
+
+async function requestsFor(
+  email: string,
+): Promise<{ kind: 'seat' | 'reset' }[]> {
   const db = await getDb();
-  return (
-    await db
-      .select()
-      .from(accountRequests)
-      .where(eq(accountRequests.email, email))
-  ).length;
+  return db
+    .select({ kind: accountRequests.kind })
+    .from(accountRequests)
+    .where(eq(accountRequests.email, email));
 }
 
 async function lastEvent(): Promise<{ status: string } | undefined> {
@@ -80,14 +84,70 @@ describe('POST /api/account-requests', () => {
     expect(await rowsFor('twice@example.com')).toBe(1);
   });
 
-  it('does not reveal that an email already has an account', async () => {
+  it('stores a new seat request with the kind seat', async () => {
+    await POST(jsonRequest(URL, { email: 'seat@example.com' }));
+    expect(await requestsFor('seat@example.com')).toEqual([{ kind: 'seat' }]);
+  });
+
+  it('says an email already has an account and stores no seat request', async () => {
     const db = await getDb();
     await db.insert(users).values({ email: 'member@example.com' });
     const response = await POST(
       jsonRequest(URL, { email: 'member@example.com' }),
     );
-    expect(response.status).toBe(202);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'account_exists' });
     expect(await rowsFor('member@example.com')).toBe(0);
+    expect(await lastEvent()).toMatchObject({ status: 'account_exists' });
+  });
+
+  it('stores a password reset request for an existing account', async () => {
+    const db = await getDb();
+    await db.insert(users).values({ email: 'forgot@example.com' });
+    const response = await POST(
+      jsonRequest(URL, { email: 'forgot@example.com', kind: 'reset' }),
+    );
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({
+      message:
+        'Request sent. If the admin approves it, you get a new temporary password.',
+    });
+    expect(await requestsFor('forgot@example.com')).toEqual([
+      { kind: 'reset' },
+    ]);
+  });
+
+  it('says no account has the email for a reset, and stores nothing', async () => {
+    const response = await POST(
+      jsonRequest(URL, { email: 'nobody@example.com', kind: 'reset' }),
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'no_account' });
+    expect(await rowsFor('nobody@example.com')).toBe(0);
+  });
+
+  it('refuses an unknown request kind', async () => {
+    const response = await POST(
+      jsonRequest(URL, { email: 'kind@example.com', kind: 'admin' }),
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it('counts account checks in the network limit', async () => {
+    const db = await getDb();
+    await db.insert(users).values({ email: 'probe@example.com' });
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const response = await POST(
+        jsonRequest(
+          URL,
+          { email: 'probe@example.com' },
+          { 'x-forwarded-for': '198.51.100.8' },
+        ),
+      );
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([409, 409, 409, 429]);
   });
 
   it('allows 3 requests per network per day', async () => {

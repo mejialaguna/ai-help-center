@@ -2,16 +2,20 @@
 import { eq } from 'drizzle-orm';
 
 import { getDb } from '@/lib/db/client';
-import { accountRequests, loginTokens, users } from '@/lib/db/schema';
+import { findUserBySession, verifyCredentials } from '@/lib/auth';
+import { accountRequests, users } from '@/lib/db/schema';
 import { jsonRequest, makeUser } from '@/test/server';
 
 import { POST } from './route';
 
-async function newRequest(email: string): Promise<string> {
+async function newRequest(
+  email: string,
+  kind: 'seat' | 'reset' = 'seat',
+): Promise<string> {
   const db = await getDb();
   const [row] = await db
     .insert(accountRequests)
-    .values({ email, ipHash: 'h' })
+    .values({ email, kind, ipHash: 'h' })
     .returning();
   if (!row) {
     throw new Error('no row');
@@ -54,33 +58,68 @@ describe('POST /api/admin/requests/[id]', () => {
     ).toBe(403);
   });
 
-  it('approves: creates the user and an invite link, once', async () => {
+  it('approves: creates the user with a temporary password, once', async () => {
     const db = await getDb();
     const id = await newRequest('c@example.com');
     const { cookie } = await makeUser(db, 'admin2@example.com', 'admin');
 
     const response = await decide(id, 'approve', cookie);
     expect(response.status).toBe(200);
-    // Email is not set up in tests, so the link comes back for the admin.
+    // Email is not set up in tests, so the admin sends the credentials.
     const body = (await response.json()) as {
       emailed: boolean;
-      inviteUrl: string;
+      credentials: { username: string; temporaryPassword: string };
     };
     expect(body.emailed).toBe(false);
-    expect(body.inviteUrl).toMatch(/\/auth\/verify\?token=[A-Za-z0-9_-]{43}$/);
-
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, 'c@example.com'));
-    expect(user?.role).toBe('user');
-    const invites = await db
-      .select()
-      .from(loginTokens)
-      .where(eq(loginTokens.email, 'c@example.com'));
-    expect(invites).toHaveLength(1);
+    expect(body.credentials.username).toBe('cuser');
+    expect(
+      await verifyCredentials(
+        db,
+        body.credentials.username,
+        body.credentials.temporaryPassword,
+      ),
+    ).toMatchObject({ email: 'c@example.com', mustChangePassword: true });
 
     expect((await decide(id, 'deny', cookie)).status).toBe(409);
+  });
+
+  it('approves a reset: a new temporary password for the same account', async () => {
+    const db = await getDb();
+    const { user, token } = await makeUser(db, 'resetme@example.com');
+    const id = await newRequest('resetme@example.com', 'reset');
+    const { cookie } = await makeUser(db, 'admin-reset@example.com', 'admin');
+
+    const response = await decide(id, 'approve', cookie);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      credentials: { username: string; temporaryPassword: string };
+    };
+    expect(body.credentials.username).toBe(user.username);
+    expect(
+      await verifyCredentials(
+        db,
+        body.credentials.username,
+        body.credentials.temporaryPassword,
+      ),
+    ).toMatchObject({ id: user.id, mustChangePassword: true });
+    // The old sign-ins end.
+    expect(await findUserBySession(db, token)).toBeNull();
+    // Still one account for the email.
+    expect(
+      await db
+        .select()
+        .from(users)
+        .where(eq(users.email, 'resetme@example.com')),
+    ).toHaveLength(1);
+  });
+
+  it('does not let an admin on a temporary password decide', async () => {
+    const db = await getDb();
+    const id = await newRequest('f@example.com');
+    const { cookie } = await makeUser(db, 'admin5@example.com', 'admin', {
+      mustChangePassword: true,
+    });
+    expect((await decide(id, 'approve', cookie)).status).toBe(403);
   });
 
   it('denies without creating a user', async () => {

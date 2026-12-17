@@ -1,0 +1,79 @@
+import { z } from 'zod';
+
+import { changePassword, findUserBySession } from '@/lib/auth';
+import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
+import { getDb } from '@/lib/db/client';
+import { logEvent } from '@/lib/events';
+import { isJson, isSameOrigin } from '@/lib/security/origin';
+import {
+  newPasswordSchema,
+  passwordInputSchema,
+  tokenSchema,
+} from '@/lib/validation';
+
+const bodySchema = z.object({
+  currentPassword: passwordInputSchema,
+  newPassword: newPasswordSchema,
+});
+
+/** Changes the signed-in user's password. Required after a temporary one. */
+export async function POST(request: Request): Promise<Response> {
+  if (!isSameOrigin(request) || !isJson(request)) {
+    return Response.json({ error: 'Request refused.' }, { status: 403 });
+  }
+  const token = tokenSchema.safeParse(
+    parseCookies(request.headers.get('cookie'))[SESSION_COOKIE],
+  );
+  if (!token.success) {
+    return Response.json({ error: 'Sign in first.' }, { status: 401 });
+  }
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) {
+    const issue = parsed.error.issues.find((i) => i.path[0] === 'newPassword');
+    return Response.json(
+      { error: issue ? `New password: ${issue.message}` : 'Invalid request.' },
+      { status: 400 },
+    );
+  }
+
+  try {
+    const db = await getDb();
+    const user = await findUserBySession(db, token.data);
+    if (!user) {
+      return Response.json({ error: 'Sign in first.' }, { status: 401 });
+    }
+    const result = await changePassword(
+      db,
+      user,
+      parsed.data.currentPassword,
+      parsed.data.newPassword,
+      token.data,
+    );
+    await logEvent(db, {
+      type: 'auth.password',
+      status: result === 'ok' ? 'ok' : 'failed',
+      actor: `user:${user.id}`,
+      ...(result === 'ok' ? {} : { detail: { reason: result } }),
+    });
+    if (result === 'wrong_current') {
+      return Response.json(
+        { error: 'The current password is wrong.' },
+        { status: 400 },
+      );
+    }
+    if (result === 'same_as_current') {
+      return Response.json(
+        { error: 'Choose a password that is different from the current one.' },
+        { status: 400 },
+      );
+    }
+    return Response.json({ ok: true });
+  } catch (error) {
+    // eslint-disable-next-line no-console -- server log for a failed change
+    console.error('Password change failed', error);
+    return Response.json(
+      { error: 'The service is not available right now. Try again.' },
+      { status: 503 },
+    );
+  }
+}

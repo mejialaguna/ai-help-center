@@ -1,0 +1,73 @@
+/** @jest-environment node */
+import { findUserBySession, verifyCredentials } from '@/lib/auth';
+import { getDb } from '@/lib/db/client';
+import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
+
+import { POST } from './route';
+
+const URL = 'http://localhost/api/auth/password';
+
+describe('POST /api/auth/password', () => {
+  it('needs a signed-in user', async () => {
+    const response = await POST(
+      jsonRequest(URL, {
+        currentPassword: 'x',
+        newPassword: 'a long new password',
+      }),
+    );
+    expect(response.status).toBe(401);
+  });
+
+  it('replaces a temporary password', async () => {
+    const db = await getDb();
+    const { cookie, token, user } = await makeUser(
+      db,
+      'new@example.com',
+      'user',
+      {
+        mustChangePassword: true,
+      },
+    );
+    const response = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'a long new password' },
+        { cookie },
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(await findUserBySession(db, token)).toMatchObject({
+      mustChangePassword: false,
+    });
+    expect(
+      await verifyCredentials(db, user.username ?? '', 'a long new password'),
+    ).not.toBeNull();
+  });
+
+  it('refuses a short new password and a wrong current one', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'rules@example.com');
+    const short = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'short' },
+        { cookie },
+      ),
+    );
+    expect(short.status).toBe(400);
+    expect(await short.json()).toEqual({
+      error: 'New password: Use at least 12 characters.',
+    });
+    const wrong = await POST(
+      jsonRequest(
+        URL,
+        {
+          currentPassword: 'not the password',
+          newPassword: 'a long new password',
+        },
+        { cookie },
+      ),
+    );
+    expect(wrong.status).toBe(400);
+  });
+});

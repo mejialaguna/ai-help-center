@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { env } from '@/env';
@@ -43,6 +44,8 @@ export async function createPgliteDb(dataDir?: string): Promise<Db> {
   const { PGlite } = await import('@electric-sql/pglite');
   const { drizzle } = await import('drizzle-orm/pglite');
   const { migrate } = await import('drizzle-orm/pglite/migrator');
+  // PGlite makes only the last folder of the path, so make the parents first.
+  if (dataDir) await mkdir(dataDir, { recursive: true });
   const db = drizzle({ client: new PGlite(dataDir), schema });
   await migrate(db, { migrationsFolder: path.join(process.cwd(), 'drizzle') });
   return db as unknown as Db;

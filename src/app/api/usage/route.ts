@@ -9,7 +9,10 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request): Promise<Response> {
   try {
     const db = await getDb();
-    const { identity, setCookies } = await resolveIdentity(db, request);
+    const { identity, setCookies, sessionUser } = await resolveIdentity(
+      db,
+      request,
+    );
     const usage = await usageStatus(db, identity, utcDay());
     const headers = new Headers({ 'Cache-Control': 'no-store' });
     for (const cookie of setCookies) {
@@ -18,10 +21,13 @@ export async function GET(request: Request): Promise<Response> {
     return Response.json(
       {
         usage,
-        user:
-          identity.kind === 'user'
-            ? { email: identity.user.email, role: identity.user.role }
-            : null,
+        user: sessionUser
+          ? {
+              username: sessionUser.username,
+              role: sessionUser.role,
+              mustChangePassword: sessionUser.mustChangePassword,
+            }
+          : null,
       },
       { headers },
     );

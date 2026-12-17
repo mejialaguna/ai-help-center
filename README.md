@@ -59,7 +59,7 @@ ANTHROPIC_API_KEY=your-key
 | `DAILY_BUDGET_USD`         | `2`               | Site-wide AI spend per day before demo mode  |
 | `DATABASE_URL`             | none              | Postgres (Neon). Unset: local PGlite         |
 | `IP_HASH_SECRET`           | none              | Key for IP hashes. Required in production    |
-| `ADMIN_EMAILS`             | none              | Comma-separated admin emails                 |
+| `ADMIN_EMAILS`             | none              | Who gets an email about a new seat request   |
 | `RESEND_API_KEY`           | none              | Email sending. Optional                      |
 | `EMAIL_FROM`               | none              | Sender for emails. Optional                  |
 | `TURNSTILE_SECRET_KEY`     | none              | Bot check on the request form. Optional      |
@@ -70,8 +70,10 @@ WebAssembly), so it runs with no setup. To use Neon:
 
 1. Put `DATABASE_URL` and `IP_HASH_SECRET` in `.env.local`.
 2. Run `npm run db:migrate` once. It creates the tables from `drizzle/`.
-3. Put your email in `ADMIN_EMAILS`, open `/login`, and sign in. With no
-   email service set up, the sign-in link is printed in the dev server log.
+3. Create the first admin: `npm run admin:create -- you@example.com`. It
+   prints a username and a temporary password. Sign in at `/login` and
+   choose your own password. With the local database, stop `npm run dev`
+   first: only one program can open it at a time.
 
 ## How it works
 
@@ -279,13 +281,29 @@ the same moment cannot both use the last request.
 for an account?" Yes shows an email field. The request goes to
 `POST /api/account-requests`, and the admin gets an email if email is set up.
 
-**Accounts have no passwords.** An admin approves a request at
-`/admin/requests`. That creates the user and emails a one-time sign-in link
-that works for 7 days (without email, the admin page shows the link to send by
-hand). A user signs in later at `/login` with a new 15-minute link. The link
-opens a page with a Sign in button: mail scanners open links, and a link that
-signed in by itself would be used up before the person saw it. Signed-in users
-get `USER_DAILY_LIMIT`. Admins have no cap.
+**Seats are given by the admin.** The sign-in page has no sign-up: "Request
+a seat" opens the same dialog as the cap. An admin approves a request at
+`/admin/requests`. That creates the account with a username (from the email)
+and a temporary password, which the admin sees once and sends on. With email
+set up, they are also emailed. The temporary password works for the first
+sign-in only: until the person chooses their own password, the account has
+no rights beyond a visitor's. Changing a password signs out every other
+browser. The header menu (**Admin** or **Account**) has Settings and Sign
+out; it never shows the username. A user's Settings page, `/account`, has
+Change password (needs the current one) and Request a password reset. The
+first-password page, `/account/password`, opens only while
+`must_change_password` is true: on a new account and after an admin reset.
+A user who forgets their password uses "Forgot your password? Request a
+reset" on `/login`. The request shows in the admin inbox as a
+password reset; approving it gives the same account a new temporary password
+and signs it out everywhere. The admin can also reset a password from the
+users table on the same page. Signed-in users get `USER_DAILY_LIMIT`.
+Admins have no cap.
+
+**Passwords** are hashed with scrypt (built into Node) and a random salt per
+password. A sign-in with an unknown username checks a decoy hash, so it takes
+as long as a wrong password, and both get the same answer. A username is
+locked for the day after 10 wrong passwords, and a network after 30.
 
 **Daily budget.** Before each Claude call, the site holds the most that call
 can cost against a daily total, and corrects it to the real cost when the
@@ -310,15 +328,17 @@ format, UUIDs, request size. zod checks shape; it is not what stops injection:
 
 **Bots and abuse.** The request form has a hidden honeypot field; a bot that
 fills it gets a normal answer and nothing is stored. Cloudflare Turnstile is on
-when its keys are set. One request per email per day, 3 per network per day,
-10 sign-in links per network per day. The request and sign-in forms give the
-same answer whether or not an email has an account, and the work that
-depends on it (database lookups, email) runs after the response is sent, so
-the timing does not tell either.
+when its keys are set. One request per email and type per day, 3 per network
+per day. The request form tells people whether an email has an account: a
+seat request for a known email is refused with an offer to request a reset,
+and a reset request for an unknown email with an offer to request a seat.
+This is a chosen trade-off: it helps real users, and anyone can learn whether
+an email has an account. The network limit runs before the check, so one
+network can test only 3 emails a day.
 
 **Privacy.** The database never stores a raw IP address, only an HMAC keyed by
-`IP_HASH_SECRET`. Sign-in links and session cookies are stored as SHA-256
-hashes. The event log holds no email addresses. Denied requests are deleted
+`IP_HASH_SECRET`. Session cookies are stored as SHA-256 hashes, and
+passwords as scrypt hashes. The event log holds no email addresses. Denied requests are deleted
 after 30 days, events after 90.
 
 **The event log.** Each AI request, page read, account request, sign-in, and
@@ -330,7 +350,7 @@ today's spend against the budget, and the pending requests.
 | ------------------------------- | ---------------------------------------------- |
 | `src/lib/db/schema.ts`          | Tables; `npm run db:generate` makes migrations |
 | `src/lib/caps.ts`               | Daily cap and budget check                     |
-| `src/lib/auth.ts`               | Sign-in links and sessions                     |
+| `src/lib/auth.ts`               | Passwords, temporary passwords, and sessions   |
 | `src/lib/admin.ts`              | Request list and approve or deny               |
 | `src/lib/security/`             | IP hashing, tokens, Origin check, Turnstile    |
 | `src/components/cap-dialog.tsx` | The dialog at the cap                          |
@@ -385,15 +405,16 @@ These workflows are set up but have not run yet.
 
 ## Scripts
 
-| Command               | What it does                                     |
-| --------------------- | ------------------------------------------------ |
-| `npm run dev`         | Dev server                                       |
-| `npm run check`       | Typecheck, lint, and tests                       |
-| `npm run eval`        | Run the eval set on the current provider         |
-| `npm run eval:check`  | Run it and fail if a score is below the baseline |
-| `npm run build`       | Production build                                 |
-| `npm run db:generate` | Make a SQL migration from a change to the schema |
-| `npm run db:migrate`  | Apply the migrations to `DATABASE_URL`           |
+| Command                | What it does                                     |
+| ---------------------- | ------------------------------------------------ |
+| `npm run dev`          | Dev server                                       |
+| `npm run check`        | Typecheck, lint, and tests                       |
+| `npm run eval`         | Run the eval set on the current provider         |
+| `npm run eval:check`   | Run it and fail if a score is below the baseline |
+| `npm run build`        | Production build                                 |
+| `npm run db:generate`  | Make a SQL migration from a change to the schema |
+| `npm run db:migrate`   | Apply the migrations to `DATABASE_URL`           |
+| `npm run admin:create` | Make an admin with a temporary password          |
 
 CI (`.github/workflows/ci.yml`) runs format check, `check`, `eval:check` on
 the mock provider, and `build` on pushes to `main` and on every pull request.

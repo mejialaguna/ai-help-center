@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   bigserial,
   date,
   index,
@@ -17,8 +18,9 @@ import {
  * The database tables. `npm run db:generate` turns a change here into a SQL
  * migration in drizzle/, and `npm run db:migrate` applies it.
  *
- * Privacy: no table holds a raw IP address (see src/lib/security/ip.ts), and
- * only users and account_requests hold an email address.
+ * Privacy: no table holds a raw IP address (see src/lib/security/ip.ts) or a
+ * password (only scrypt hashes), and only users and account_requests hold an
+ * email address.
  */
 
 export const users = pgTable(
@@ -26,6 +28,14 @@ export const users = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     email: text('email').notNull(),
+    // Lowercase letters, digits, '.', '_' and '-'. Null only for a row
+    // from before usernames existed.
+    username: text('username'),
+    // scrypt; see src/lib/security/password.ts. Never the password itself.
+    passwordHash: text('password_hash'),
+    // True for a temporary password from the admin: the next sign-in must
+    // set a new one before the account can do anything else.
+    mustChangePassword: boolean('must_change_password').notNull().default(true),
     role: text('role', { enum: ['user', 'admin'] })
       .notNull()
       .default('user'),
@@ -33,7 +43,10 @@ export const users = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [uniqueIndex('users_email_unique').on(table.email)],
+  (table) => [
+    uniqueIndex('users_email_unique').on(table.email),
+    uniqueIndex('users_username_unique').on(table.username),
+  ],
 );
 
 export const accountRequests = pgTable(
@@ -41,6 +54,11 @@ export const accountRequests = pgTable(
   {
     id: uuid('id').primaryKey().defaultRandom(),
     email: text('email').notNull(),
+    // 'seat': a new account. 'reset': a new temporary password for an
+    // existing account.
+    kind: text('kind', { enum: ['seat', 'reset'] })
+      .notNull()
+      .default('seat'),
     status: text('status', { enum: ['pending', 'approved', 'denied'] })
       .notNull()
       .default('pending'),
@@ -58,15 +76,6 @@ export const accountRequests = pgTable(
     index('account_requests_status_idx').on(table.status, table.createdAt),
   ],
 );
-
-/** One-time sign-in links. Only a hash of the token is stored. */
-export const loginTokens = pgTable('login_tokens', {
-  tokenHash: text('token_hash').primaryKey(),
-  email: text('email').notNull(),
-  purpose: text('purpose', { enum: ['invite', 'login'] }).notNull(),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  usedAt: timestamp('used_at', { withTimezone: true }),
-});
 
 /** Signed-in browsers. Only a hash of the cookie value is stored. */
 export const authSessions = pgTable(

@@ -1,7 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 
-import { createLoginToken, findUserBySession, signInUrl } from '@/lib/auth';
-import type { User } from '@/lib/auth';
+import { env } from '@/env';
+import { findUserBySession, issueTemporaryPassword } from '@/lib/auth';
+import type { Credentials, User } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import type { Db } from '@/lib/db/client';
 import { accountRequests, users } from '@/lib/db/schema';
@@ -20,12 +21,14 @@ export async function adminFromCookieHeader(
     return null;
   }
   const user = await findUserBySession(db, token.data);
-  return user?.role === 'admin' ? user : null;
+  // An admin on a temporary password must set a real one first.
+  return user?.role === 'admin' && !user.mustChangePassword ? user : null;
 }
 
 export interface AccountRequestRow {
   id: string;
   email: string;
+  kind: 'seat' | 'reset';
   status: 'pending' | 'approved' | 'denied';
   createdAt: Date;
   decidedAt: Date | null;
@@ -38,6 +41,7 @@ export async function listAccountRequests(
     .select({
       id: accountRequests.id,
       email: accountRequests.email,
+      kind: accountRequests.kind,
       status: accountRequests.status,
       createdAt: accountRequests.createdAt,
       decidedAt: accountRequests.decidedAt,
@@ -52,14 +56,17 @@ export type DecisionResult =
       ok: true;
       status: 'approved' | 'denied';
       emailed: boolean;
-      inviteUrl?: string;
+      /** For an approval: shown once to the admin, who sends them on. */
+      credentials?: Credentials;
     }
   | { ok: false; reason: 'not_found' | 'already_decided' };
 
 /**
- * Approves or denies a pending request. Approving creates the user and an
- * invite link, and emails it. When email is not set up, the link comes back
- * so the admin can send it by hand.
+ * Approves or denies a pending request. Approving a seat creates the account
+ * with a username and a temporary password; approving a reset gives the
+ * existing account a new temporary password and ends its sessions. The admin
+ * sees the credentials once, to send to the person; when email is set up,
+ * they are also emailed.
  */
 export async function decideRequest(
   db: Db,
@@ -76,7 +83,7 @@ export async function decideRequest(
     .where(
       and(eq(accountRequests.id, id), eq(accountRequests.status, 'pending')),
     )
-    .returning({ email: accountRequests.email });
+    .returning({ email: accountRequests.email, kind: accountRequests.kind });
   if (!request) {
     const [existing] = await db
       .select({ id: accountRequests.id })
@@ -84,12 +91,21 @@ export async function decideRequest(
       .where(eq(accountRequests.id, id));
     return { ok: false, reason: existing ? 'already_decided' : 'not_found' };
   }
+  if (status === 'denied') {
+    return { ok: true, status, emailed: false };
+  }
   try {
-    return await finish(db, request.email, status);
+    const credentials = await issueTemporaryPassword(db, request.email);
+    const emailed = await emailCredentials(
+      request.email,
+      credentials,
+      request.kind,
+    );
+    return { ok: true, status, emailed, credentials };
   } catch (error) {
-    // The user or the invite was not created. Put the request back, so the
-    // admin can try again instead of seeing it stuck as approved. (Neon over
-    // HTTP has no multi-statement transactions, so this undoes it by hand.)
+    // The account was not created. Put the request back, so the admin can
+    // try again instead of seeing it stuck as approved. (Neon over HTTP has
+    // no multi-statement transactions, so this undoes it by hand.)
     await db
       .update(accountRequests)
       .set({ status: 'pending', decidedAt: null, decidedBy: null })
@@ -99,22 +115,81 @@ export async function decideRequest(
   }
 }
 
-async function finish(
-  db: Db,
-  email: string,
-  status: 'approved' | 'denied',
-): Promise<DecisionResult> {
-  if (status === 'denied') {
-    return { ok: true, status, emailed: false };
+export function loginUrl(): string {
+  const url = new URL('/login', env.NEXT_PUBLIC_APP_URL);
+  if (env.NODE_ENV === 'production' && url.hostname === 'localhost') {
+    // Every email would point at the reader's own computer.
+    throw new Error('Set NEXT_PUBLIC_APP_URL to the public site address.');
   }
-  await db.insert(users).values({ email, role: 'user' }).onConflictDoNothing();
-  const inviteUrl = signInUrl(await createLoginToken(db, email, 'invite'));
+  return url.toString();
+}
+
+const EMAIL_OPENING = {
+  seat: 'Your request for a seat was approved.',
+  reset: 'Your request for a new password was approved.',
+  admin: 'An admin reset your password.',
+} as const;
+
+async function emailCredentials(
+  email: string,
+  credentials: Credentials,
+  reason: keyof typeof EMAIL_OPENING,
+): Promise<boolean> {
   const result = await sendEmail({
     to: email,
-    subject: 'Your AI Help Center account is ready',
-    text: `Your account request was approved.\n\nSign in here:\n\n${inviteUrl}\n\nThe link works once, within 7 days. After that, ask for a new sign-in link on the sign-in page.`,
+    subject: 'Your AI Help Center account',
+    text: [
+      EMAIL_OPENING[reason],
+      '',
+      `Sign in at ${loginUrl()}`,
+      `Username: ${credentials.username}`,
+      `Temporary password: ${credentials.temporaryPassword}`,
+      '',
+      'The temporary password works for your first sign-in only. You will choose your own password right away.',
+    ].join('\n'),
   });
-  return result.sent
-    ? { ok: true, status, emailed: true }
-    : { ok: true, status, emailed: false, inviteUrl };
+  return result.sent;
+}
+
+export interface UserRow {
+  id: string;
+  username: string | null;
+  email: string;
+  role: 'user' | 'admin';
+  mustChangePassword: boolean;
+  createdAt: Date;
+}
+
+export async function listUsers(db: Db): Promise<UserRow[]> {
+  return db
+    .select({
+      id: users.id,
+      username: users.username,
+      email: users.email,
+      role: users.role,
+      mustChangePassword: users.mustChangePassword,
+      createdAt: users.createdAt,
+    })
+    .from(users)
+    .orderBy(desc(users.createdAt))
+    .limit(500);
+}
+
+/** A forgotten password: a new temporary one, and every session ends. */
+export async function resetUserPassword(
+  db: Db,
+  userId: string,
+): Promise<{ credentials: Credentials; emailed: boolean } | null> {
+  const [user] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!user) {
+    return null;
+  }
+  const credentials = await issueTemporaryPassword(db, user.email);
+  return {
+    credentials,
+    emailed: await emailCredentials(user.email, credentials, 'admin'),
+  };
 }

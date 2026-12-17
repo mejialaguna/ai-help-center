@@ -7,10 +7,11 @@ export type EventType =
   | 'ai.request'
   | 'session.create'
   | 'account.request'
-  | 'auth.link'
   | 'auth.signin'
   | 'auth.signout'
-  | 'admin.decision';
+  | 'auth.password'
+  | 'admin.decision'
+  | 'admin.reset';
 
 export type EventStatus =
   | 'ok'
@@ -22,6 +23,8 @@ export type EventStatus =
   | 'blocked_bot'
   | 'blocked_origin'
   | 'duplicate'
+  | 'account_exists'
+  | 'no_account'
   | 'forbidden';
 
 export interface EventInput {

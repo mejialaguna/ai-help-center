@@ -3,18 +3,19 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { useRouter } from 'next/navigation';
+import { CredentialsBox } from './credentials-box';
+
+import type { IssuedCredentials } from './credentials-box';
 
 interface Result {
   status?: 'approved' | 'denied';
   emailed?: boolean;
-  inviteUrl?: string;
+  credentials?: IssuedCredentials;
   error?: string;
 }
 
 /** Approve and Deny buttons for one pending account request. */
 export function RequestActions({ id }: { id: string }): ReactNode {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
 
@@ -33,9 +34,6 @@ export function RequestActions({ id }: { id: string }): ReactNode {
           ? payload
           : { error: payload.error ?? 'It failed. Try again.' },
       );
-      if (response.ok && !payload.inviteUrl) {
-        router.refresh();
-      }
     } catch {
       setResult({ error: 'The request failed. Try again.' });
     } finally {
@@ -43,22 +41,16 @@ export function RequestActions({ id }: { id: string }): ReactNode {
     }
   }
 
-  if (result?.inviteUrl) {
+  if (result?.credentials) {
     return (
-      <div className='text-sm'>
-        <p>
-          Approved. Email is not set up, so send this sign-in link yourself. It
-          works once, within 7 days:
-        </p>
-        <input
-          readOnly
-          aria-label='Sign-in link to send'
-          value={result.inviteUrl}
-          onFocus={(event) => event.currentTarget.select()}
-          className='mt-1 w-full rounded border border-stone-400 px-2 py-1 font-mono text-xs'
-        />
-      </div>
+      <CredentialsBox
+        credentials={result.credentials}
+        emailed={result.emailed === true}
+      />
     );
+  }
+  if (result?.status === 'denied') {
+    return <span className='text-sm'>Denied.</span>;
   }
 
   return (

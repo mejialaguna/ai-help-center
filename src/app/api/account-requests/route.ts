@@ -1,15 +1,10 @@
-import { and, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 
-import { env } from '@/env';
+import { ACCEPTED, storeRequest } from '@/lib/account-requests';
 import { afterResponse } from '@/lib/after-response';
 import { findUserByEmail } from '@/lib/auth';
-import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
-import type { Db } from '@/lib/db/client';
-import { accountRequests } from '@/lib/db/schema';
-import { sendEmail } from '@/lib/email';
 import { logEvent } from '@/lib/events';
 import { hashIp } from '@/lib/security/ip';
 import { isSameOrigin } from '@/lib/security/origin';
@@ -19,6 +14,8 @@ import { emailSchema } from '@/lib/validation';
 
 const bodySchema = z.object({
   email: emailSchema,
+  // 'seat': a new account. 'reset': a new password for an existing account.
+  kind: z.enum(['seat', 'reset']).default('seat'),
   // The honeypot: a field people never see, so only a bot fills it in.
   website: z.string().max(200).optional(),
   turnstileToken: z.string().max(2048).optional(),
@@ -26,60 +23,6 @@ const bodySchema = z.object({
 
 const MAX_BODY_BYTES = 8 * 1024;
 const REQUESTS_PER_IP_PER_DAY = 3;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** The same answer for every accepted request, new or not, user or not. */
-const ACCEPTED = {
-  message:
-    'Request sent. If the admin approves it, you get a sign-in link by email.',
-};
-
-async function storeRequest(
-  db: Db,
-  email: string,
-  ipHash: string,
-): Promise<void> {
-  const [recent] = await db
-    .select({ id: accountRequests.id })
-    .from(accountRequests)
-    .where(
-      and(
-        eq(accountRequests.email, email),
-        gt(accountRequests.createdAt, new Date(Date.now() - DAY_MS)),
-      ),
-    )
-    .limit(1);
-  if (recent || (await findUserByEmail(db, email))) {
-    await logEvent(db, { type: 'account.request', status: 'duplicate' });
-    return;
-  }
-
-  const [created] = await db
-    .insert(accountRequests)
-    .values({ email, ipHash })
-    .returning({ id: accountRequests.id });
-  await logEvent(db, {
-    type: 'account.request',
-    status: 'ok',
-    detail: { requestId: created?.id },
-  });
-
-  const adminUrl = new URL(
-    '/admin/requests',
-    env.NEXT_PUBLIC_APP_URL,
-  ).toString();
-  await Promise.all(
-    env.ADMIN_EMAILS.map((admin) =>
-      sendEmail({
-        to: admin,
-        subject: 'New account request',
-        // The requester's address goes in the body as plain text only.
-        text: `Someone asked for an account: ${email}\n\nApprove or deny it at ${adminUrl}`,
-      }),
-    ),
-  );
-  await cleanupIfDue(db).catch(() => false);
-}
 
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request)) {
@@ -112,13 +55,13 @@ export async function POST(request: Request): Promise<Response> {
       { status: 400 },
     );
   }
-  const { email, website, turnstileToken } = parsed.data;
+  const { email, kind, website, turnstileToken } = parsed.data;
   const ip = clientKey(request);
 
   if (website) {
     // Answer as if it worked, so the bot learns nothing.
     await logEvent(db, { type: 'account.request', status: 'blocked_bot' });
-    return Response.json(ACCEPTED, { status: 202 });
+    return Response.json(ACCEPTED[kind], { status: 202 });
   }
   if (!(await verifyTurnstile(turnstileToken, ip))) {
     await logEvent(db, {
@@ -144,9 +87,34 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  // One request per email per day. An existing user needs no request. All
-  // of it runs after the response, so neither the answer nor its timing
-  // tells a stranger whether an email has an account.
-  await afterResponse(() => storeRequest(db, email, ipHash));
-  return Response.json(ACCEPTED, { status: 202 });
+  // The form tells people whether an email has an account (the owner's
+  // choice), so they can ask for a reset instead of a seat. The network
+  // limit above runs first, so one network can check only a few emails a day.
+  const hasAccount = Boolean(await findUserByEmail(db, email));
+  if (kind === 'seat' && hasAccount) {
+    await logEvent(db, { type: 'account.request', status: 'account_exists' });
+    return Response.json(
+      {
+        error:
+          'This email already has an account. If you forgot the password, request a reset.',
+        code: 'account_exists',
+      },
+      { status: 409 },
+    );
+  }
+  if (kind === 'reset' && !hasAccount) {
+    await logEvent(db, { type: 'account.request', status: 'no_account' });
+    return Response.json(
+      {
+        error: 'No account has this email. You can request a seat instead.',
+        code: 'no_account',
+      },
+      { status: 404 },
+    );
+  }
+
+  // One request per email and kind per day. Storing it and emailing the
+  // admins run after the response.
+  await afterResponse(() => storeRequest(db, email, kind, ipHash));
+  return Response.json(ACCEPTED[kind], { status: 202 });
 }

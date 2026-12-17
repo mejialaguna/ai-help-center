@@ -23,6 +23,11 @@ export interface ResolvedIdentity {
   identity: Identity;
   /** Set-Cookie values to send back: a new visitor id, when there was none. */
   setCookies: string[];
+  /**
+   * The signed-in user, also one who must still change a temporary password.
+   * `identity` counts such a user as a visitor: no account rights until then.
+   */
+  sessionUser: User | null;
 }
 
 /** Who is asking: a signed-in user, or an anonymous visitor. */
@@ -34,11 +39,15 @@ export async function resolveIdentity(
   const ipHash = hashIp(clientKey(request));
 
   const session = tokenSchema.safeParse(cookies[SESSION_COOKIE]);
-  if (session.success) {
-    const user = await findUserBySession(db, session.data);
-    if (user) {
-      return { identity: { kind: 'user', user, ipHash }, setCookies: [] };
-    }
+  const sessionUser = session.success
+    ? await findUserBySession(db, session.data)
+    : null;
+  if (sessionUser && !sessionUser.mustChangePassword) {
+    return {
+      identity: { kind: 'user', user: sessionUser, ipHash },
+      setCookies: [],
+      sessionUser,
+    };
   }
 
   const visitor = uuidSchema.safeParse(cookies[VISITOR_COOKIE]);
@@ -46,6 +55,7 @@ export async function resolveIdentity(
     return {
       identity: { kind: 'visitor', visitorId: visitor.data, ipHash },
       setCookies: [],
+      sessionUser,
     };
   }
   const visitorId = randomUUID();
@@ -54,6 +64,7 @@ export async function resolveIdentity(
     setCookies: [
       serializeCookie(VISITOR_COOKIE, visitorId, VISITOR_TTL_SECONDS),
     ],
+    sessionUser,
   };
 }
 

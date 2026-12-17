@@ -2,108 +2,127 @@
 import { eq } from 'drizzle-orm';
 
 import { getDb } from '@/lib/db/client';
-import { authSessions, loginTokens, users } from '@/lib/db/schema';
+import { authSessions, users } from '@/lib/db/schema';
 import { hashToken } from '@/lib/security/tokens';
+import { makeUser, TEST_PASSWORD } from '@/test/server';
 
 import {
+  changePassword,
   createAuthSession,
-  createLoginToken,
   findUserBySession,
-  loginLinkFor,
-  redeemLoginToken,
+  issueTemporaryPassword,
+  verifyCredentials,
 } from './auth';
 
-describe('sign-in links', () => {
-  it('works once', async () => {
+describe('temporary passwords', () => {
+  it('creates an account with a username from the email', async () => {
     const db = await getDb();
-    const token = await createLoginToken(db, 'new@example.com', 'invite');
-    const user = await redeemLoginToken(db, token);
-    expect(user).toMatchObject({ email: 'new@example.com', role: 'user' });
-    expect(await redeemLoginToken(db, token)).toBeNull();
-  });
-
-  it('works once even when two requests race', async () => {
-    const db = await getDb();
-    const token = await createLoginToken(db, 'race@example.com', 'invite');
-    const results = await Promise.all([
-      redeemLoginToken(db, token),
-      redeemLoginToken(db, token),
-    ]);
-    expect(results.filter((result) => result !== null)).toHaveLength(1);
-  });
-
-  it('stops working after it expires', async () => {
-    const db = await getDb();
-    const token = await createLoginToken(db, 'late@example.com', 'invite');
-    await db
-      .update(loginTokens)
-      .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(loginTokens.tokenHash, hashToken(token)));
-    expect(await redeemLoginToken(db, token)).toBeNull();
-  });
-
-  it('stores only a hash of the token', async () => {
-    const db = await getDb();
-    const token = await createLoginToken(db, 'hash@example.com', 'login');
-    const rows = await db.select().from(loginTokens);
-    expect(rows.some((row) => row.tokenHash === token)).toBe(false);
-    expect(rows.some((row) => row.tokenHash === hashToken(token))).toBe(true);
-  });
-
-  it('gives a login link only to an existing user', async () => {
-    const db = await getDb();
-    expect(await loginLinkFor(db, 'stranger@example.com')).toBeNull();
-    await db.insert(users).values({ email: 'member@example.com' });
-    expect(await loginLinkFor(db, 'member@example.com')).toMatch(
-      /^http:\/\/localhost:3000\/auth\/verify\?token=[A-Za-z0-9_-]{43}$/,
+    const { username, temporaryPassword } = await issueTemporaryPassword(
+      db,
+      'Ana.Lopez@example.com',
     );
-  });
+    expect(username).toBe('ana.lopez');
+    const user = await verifyCredentials(db, username, temporaryPassword);
+    expect(user).toMatchObject({
+      email: 'Ana.Lopez@example.com',
+      mustChangePassword: true,
+      role: 'user',
+    });
 
-  it('does not create a user from a login link for a stranger', async () => {
-    const db = await getDb();
-    const token = await createLoginToken(db, 'nobody@example.com', 'login');
-    expect(await redeemLoginToken(db, token)).toBeNull();
     const [row] = await db
       .select()
       .from(users)
-      .where(eq(users.email, 'nobody@example.com'));
-    expect(row).toBeUndefined();
+      .where(eq(users.username, username));
+    expect(row?.passwordHash).not.toContain(temporaryPassword);
+  });
+
+  it('gives a second person with the same name a different username', async () => {
+    const db = await getDb();
+    const first = await issueTemporaryPassword(db, 'sam@one.example');
+    const second = await issueTemporaryPassword(db, 'sam@two.example');
+    expect(first.username).toBe('sam');
+    expect(second.username).not.toBe('sam');
+    expect(second.username).toMatch(/^sam/);
+  });
+
+  it('a reset replaces the old password and signs the user out', async () => {
+    const db = await getDb();
+    const { user, token } = await makeUser(db, 'reset@example.com');
+    const { username, temporaryPassword } = await issueTemporaryPassword(
+      db,
+      'reset@example.com',
+    );
+    expect(username).toBe(user.username);
+    expect(await verifyCredentials(db, username, TEST_PASSWORD)).toBeNull();
+    expect(
+      await verifyCredentials(db, username, temporaryPassword),
+    ).not.toBeNull();
+    expect(await findUserBySession(db, token)).toBeNull();
+  });
+});
+
+describe('verifyCredentials', () => {
+  it('gives the same null for a wrong password and an unknown username', async () => {
+    const db = await getDb();
+    const { user } = await makeUser(db, 'check@example.com');
+    expect(
+      await verifyCredentials(db, user.username ?? '', 'wrong password!'),
+    ).toBeNull();
+    expect(
+      await verifyCredentials(db, 'nobody-here', TEST_PASSWORD),
+    ).toBeNull();
+    expect(
+      await verifyCredentials(db, user.username ?? '', TEST_PASSWORD),
+    ).toMatchObject({
+      id: user.id,
+    });
+  });
+});
+
+describe('changePassword', () => {
+  it('needs the current password and a different new one', async () => {
+    const db = await getDb();
+    const { user, token } = await makeUser(db, 'change@example.com');
+    expect(
+      await changePassword(db, user, 'not it', 'a brand new password', token),
+    ).toBe('wrong_current');
+    expect(
+      await changePassword(db, user, TEST_PASSWORD, TEST_PASSWORD, token),
+    ).toBe('same_as_current');
+  });
+
+  it('clears the temporary flag and ends every other session', async () => {
+    const db = await getDb();
+    const { user, token } = await makeUser(db, 'temp@example.com', 'user', {
+      mustChangePassword: true,
+    });
+    const other = await createAuthSession(db, user.id);
+
+    expect(
+      await changePassword(
+        db,
+        user,
+        TEST_PASSWORD,
+        'my own long password',
+        token,
+      ),
+    ).toBe('ok');
+    expect(await findUserBySession(db, token)).toMatchObject({
+      mustChangePassword: false,
+    });
+    expect(await findUserBySession(db, other)).toBeNull();
+    expect(
+      await verifyCredentials(db, user.username ?? '', 'my own long password'),
+    ).not.toBeNull();
   });
 });
 
 describe('sessions', () => {
-  it('finds the user by cookie and stores only a hash', async () => {
+  it('stores only a hash of the cookie value', async () => {
     const db = await getDb();
-    const [user] = await db
-      .insert(users)
-      .values({ email: 's@example.com' })
-      .returning();
-    if (!user) {
-      throw new Error('no user');
-    }
-    const token = await createAuthSession(db, user.id);
-    expect(await findUserBySession(db, token)).toMatchObject({
-      email: 's@example.com',
-    });
-    expect(await findUserBySession(db, `${token.slice(0, -1)}x`)).toBeNull();
+    const { token } = await makeUser(db, 'session@example.com');
     const rows = await db.select().from(authSessions);
     expect(rows.some((row) => row.tokenHash === token)).toBe(false);
-  });
-
-  describe('admin role', () => {
-    it('follows ADMIN_EMAILS at sign-in, so a removed admin loses the role', async () => {
-      const db = await getDb();
-      // ADMIN_EMAILS is empty in tests (jest.env.ts).
-      await db
-        .insert(users)
-        .values({ email: 'former@example.com', role: 'admin' });
-      const token = await createLoginToken(db, 'former@example.com', 'login');
-      expect(await redeemLoginToken(db, token)).toMatchObject({ role: 'user' });
-      const [row] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, 'former@example.com'));
-      expect(row?.role).toBe('user');
-    });
+    expect(rows.some((row) => row.tokenHash === hashToken(token))).toBe(true);
   });
 });

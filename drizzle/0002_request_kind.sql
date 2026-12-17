@@ -1,0 +1,1 @@
+ALTER TABLE "account_requests" ADD COLUMN "kind" text DEFAULT 'seat' NOT NULL;

@@ -5,8 +5,21 @@ import { useCallback, useEffect, useState } from 'react';
 import type { UsageInfo } from '@/lib/ai/types';
 
 export interface Account {
-  email: string;
+  username: string | null;
   role: 'user' | 'admin';
+  mustChangePassword: boolean;
+}
+
+/** The window event that makes every useUsage() load the account again. */
+export const ACCOUNT_CHANGED_EVENT = 'account-changed';
+
+/**
+ * Tells the header and other useUsage() callers that the account changed
+ * (for example, a temporary password was replaced), so they stop showing
+ * the old state without a page reload.
+ */
+export function announceAccountChange(): void {
+  window.dispatchEvent(new Event(ACCOUNT_CHANGED_EVENT));
 }
 
 interface UsageState {
@@ -56,6 +69,12 @@ export function useUsage(): UsageState {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const onChange = (): void => void refresh();
+    window.addEventListener(ACCOUNT_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(ACCOUNT_CHANGED_EVENT, onChange);
+  }, [refresh]);
 
   return { usage, user, setUsage, refresh };
 }

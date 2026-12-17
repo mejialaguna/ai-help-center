@@ -70,10 +70,11 @@ const EVENT_LABELS: Record<string, string> = {
   'ai.request': 'AI requests',
   'session.create': 'Pages and pastes read',
   'account.request': 'Account requests',
-  'auth.link': 'Sign-in links',
   'auth.signin': 'Sign-ins',
   'auth.signout': 'Sign-outs',
+  'auth.password': 'Password changes',
   'admin.decision': 'Admin decisions',
+  'admin.reset': 'Password resets',
 };
 
 const OK_STATUSES = new Set(['ok', 'budget_demo']);
