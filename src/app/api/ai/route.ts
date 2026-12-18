@@ -98,6 +98,7 @@ function release(prepared: Prepared): void {
 interface Refusal {
   status: number;
   message: string;
+  code?: AiErrorCode;
 }
 
 const NOT_FOUND: Refusal = { status: 404, message: 'Article not found.' };
@@ -112,10 +113,12 @@ async function prepareLesson(
     return NOT_FOUND;
   }
   const turns = await listTurns(db, document.session.id);
-  // A lesson that demo mode wrote is a placeholder: it can be asked for
-  // again, and a follow-up has nothing to build on.
+  // A lesson that demo mode wrote is a placeholder, and one that was cut
+  // short is half a lesson: either can be asked for again, and a follow-up
+  // has nothing sound to build on. A declined subject stays declined.
   const lesson = turns.findLast(
-    (turn) => turn.kind === 'lesson' && !turn.fallback,
+    (turn) =>
+      turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
   const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
   const level = document.level;
@@ -123,10 +126,18 @@ async function prepareLesson(
 
   if (body.kind === 'lesson') {
     if (lesson) {
-      return { status: 409, message: 'This lesson is already written.' };
+      return {
+        status: 409,
+        message: 'This lesson is already written.',
+        code: 'lesson_written',
+      };
     }
     if (writingLessons.has(document.session.id)) {
-      return { status: 409, message: 'This lesson is being written.' };
+      return {
+        status: 409,
+        message: 'This lesson is being written in another tab or window.',
+        code: 'lesson_busy',
+      };
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
@@ -138,7 +149,7 @@ async function prepareLesson(
     };
   }
 
-  if (!lesson) {
+  if (!lesson || lesson.status !== 'ok') {
     return { status: 409, message: 'Wait for the lesson before you ask.' };
   }
   const history: LessonExchange[] = turns
@@ -316,7 +327,7 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(
       gate.refusal.status,
       gate.refusal.message,
-      undefined,
+      gate.refusal.code,
       gate.headers,
     );
   }

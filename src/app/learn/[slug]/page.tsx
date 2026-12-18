@@ -97,6 +97,7 @@ export default async function LessonPage({
             question: turn.question,
             answer: turn.answer,
             refused: turn.status === 'refused',
+            truncated: turn.status === 'truncated',
             fallback: turn.fallback,
           },
         ],

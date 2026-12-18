@@ -140,6 +140,25 @@ describe('LessonReader', () => {
     );
   });
 
+  it('offers to rewrite a lesson that was cut short, and hides follow-ups', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='adult'
+        history={[{ ...lessonTurn, answer: 'A volcano is', truncated: true }]}
+      />,
+    );
+
+    expect(screen.getByText('This lesson was cut short.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Write the lesson again' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Ask a follow-up question'),
+    ).not.toBeInTheDocument();
+  });
+
   it('offers to write a demo-mode lesson again, and hides follow-ups', async () => {
     respondWith([{ type: 'done', outcome }]);
     render(

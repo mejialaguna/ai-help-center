@@ -424,11 +424,50 @@ describe('POST /api/ai with Learn lessons', () => {
     ]);
     const statuses = responses.map((response) => response.status).sort();
     expect(statuses).toEqual([200, 409]);
-    await Promise.all(responses.map((response) => response.text()));
+    const busy = responses.find((response) => response.status === 409);
+    expect(await busy?.json()).toMatchObject({ code: 'lesson_busy' });
+    await Promise.all(
+      responses
+        .filter((response) => response.status === 200)
+        .map((response) => response.text()),
+    );
 
     expect(await listTurns(db, lesson.id)).toHaveLength(1);
     // Once it is written, the saved lesson answers the check instead.
-    expect((await postAs(body, owner, '10.0.8.7')).status).toBe(409);
+    const written = await postAs(body, owner, '10.0.8.7');
+    expect(written.status).toBe(409);
+    expect(await written.json()).toMatchObject({ code: 'lesson_written' });
+  });
+
+  it('lets a lesson that was cut short be written again, and takes no follow-up on it', async () => {
+    const owner = 'a8a8a8a8-8888-4888-8888-888888888888';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Glaciers',
+      'adult',
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Glaciers are rivers of ice that',
+      citedParagraphs: [],
+      status: 'truncated',
+      fallback: false,
+    });
+    const slug = lesson.article.slug;
+
+    const followup = await postAs(
+      { kind: 'followup', slug, question: 'How fast do they move?' },
+      owner,
+      '10.0.8.8',
+    );
+    expect(followup.status).toBe(409);
+
+    const rewrite = await postAs({ kind: 'lesson', slug }, owner, '10.0.8.8');
+    expect(rewrite.status).toBe(200);
+    await rewrite.text();
   });
 
   it('lets a demo-mode lesson be written again', async () => {

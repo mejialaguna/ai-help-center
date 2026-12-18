@@ -101,7 +101,13 @@ export interface UsageInfo {
 }
 
 /** Why a request was refused before it ran. */
-export type AiErrorCode = 'cap_reached' | 'rate_limited';
+export type AiErrorCode =
+  | 'cap_reached'
+  | 'rate_limited'
+  /** The lesson exists already: reload the page to show it. */
+  | 'lesson_written'
+  /** Another request is writing this lesson now. */
+  | 'lesson_busy';
 
 /** One line of the NDJSON stream from POST /api/ai. */
 export type AiStreamEvent =

@@ -18,6 +18,8 @@ export interface LessonTurn {
   question: string | null;
   answer: string;
   refused: boolean;
+  /** Cut short at the output limit. A lesson like this can be rewritten. */
+  truncated?: boolean;
   /** No AI wrote it: demo mode answered because the AI was not available. */
   fallback: boolean;
 }
@@ -132,6 +134,7 @@ export function LessonReader({
                 question: body.kind === 'followup' ? body.question : null,
                 answer: event.outcome.text,
                 refused: event.outcome.status === 'refused',
+                truncated: event.outcome.status === 'truncated',
                 fallback:
                   event.outcome.degraded || event.budgetReached === true,
               },
@@ -155,6 +158,9 @@ export function LessonReader({
             );
             setCapOpen(true);
             setPhase('idle');
+          } else if (event.code === 'lesson_written') {
+            // Another tab wrote it: the saved lesson shows after a reload.
+            window.location.reload();
           } else {
             setError(event.message);
             setPhase('error');
@@ -201,7 +207,11 @@ export function LessonReader({
   const lessonIndex = lastLessonIndex(turns);
   const lesson = turns[lessonIndex];
   const followups = lessonIndex === -1 ? [] : turns.slice(lessonIndex + 1);
-  const canAsk = lesson !== undefined && !lesson.fallback && !lesson.refused;
+  // A lesson from demo mode, or one cut short, can be written again. Only
+  // a whole lesson takes follow-up questions.
+  const canRewrite =
+    lesson !== undefined && (lesson.fallback || lesson.truncated === true);
+  const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
   const lastWasLesson = pending?.kind === 'lesson';
 
   return (
@@ -252,7 +262,12 @@ export function LessonReader({
               ) : (
                 <Paragraphs text={lesson.answer} />
               )}
-              {lesson.fallback && (
+              {lesson.truncated && !lesson.fallback && (
+                <p className='mt-4 font-label text-sm font-semibold text-magenta-ink'>
+                  This lesson was cut short.
+                </p>
+              )}
+              {canRewrite && (
                 <button
                   type='button'
                   disabled={busy}
