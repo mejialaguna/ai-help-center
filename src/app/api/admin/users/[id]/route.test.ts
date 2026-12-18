@@ -1,9 +1,12 @@
 /** @jest-environment node */
 import { eq } from 'drizzle-orm';
 
+import { listUsers } from '@/lib/admin';
 import { findUserBySession, verifyCredentials } from '@/lib/auth';
+import { chargePerson, consumeAiRequest } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import { accountRequests, users } from '@/lib/db/schema';
+import { env } from '@/env';
 import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
 
 import { POST as login } from '../../../auth/login/route';
@@ -167,5 +170,87 @@ describe('DELETE /api/admin/users/[id]', () => {
     expect(
       await db.select().from(users).where(eq(users.id, target.user.id)),
     ).toHaveLength(1);
+  });
+});
+
+describe('PATCH /api/admin/users/[id] with a daily allowance', () => {
+  const DAY = '2026-12-17';
+
+  function setBudget(
+    id: string,
+    dailyBudgetUsd: unknown,
+    cookie?: string,
+  ): Promise<Response> {
+    return PATCH(
+      jsonRequest(url(id), { dailyBudgetUsd }, cookie ? { cookie } : {}),
+      { params: Promise.resolve({ id }) },
+    );
+  }
+
+  it('raises one user to $5, which refills today at once, and goes back to the default', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'budgetboss@example.com', 'admin');
+    const { user } = await makeUser(db, 'budgetuser@example.com');
+    await chargePerson(
+      db,
+      { kind: 'user', user, ipHash: 'x' },
+      DAY,
+      env.USER_DAILY_BUDGET_USD,
+    );
+
+    const response = await setBudget(user.id, 5, cookie);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ dailyBudgetUsd: 5 });
+
+    const row = (await listUsers(db, DAY)).find((p) => p.id === user.id);
+    expect(row).toMatchObject({
+      dailyBudgetUsd: 5,
+      customBudget: true,
+      spentTodayUsd: env.USER_DAILY_BUDGET_USD,
+    });
+    // The user's next sign-in carries the new allowance.
+    const [stored] = await db.select().from(users).where(eq(users.id, user.id));
+    const fresh = {
+      ...user,
+      dailyBudgetMicroUsd: stored?.dailyBudgetMicroUsd ?? null,
+    };
+    const next = await consumeAiRequest(
+      db,
+      { kind: 'user', user: fresh, ipHash: 'x' },
+      DAY,
+    );
+    expect(next.allowed).toBe(true);
+    expect(next.usage.budgetRemainingUsd).toBeCloseTo(
+      5 - env.USER_DAILY_BUDGET_USD,
+    );
+
+    expect((await setBudget(user.id, null, cookie)).status).toBe(200);
+    expect(
+      (await listUsers(db, DAY)).find((p) => p.id === user.id),
+    ).toMatchObject({
+      dailyBudgetUsd: env.USER_DAILY_BUDGET_USD,
+      customBudget: false,
+    });
+  });
+
+  it('refuses a bad amount, an admin account, and anyone who is not an admin', async () => {
+    const db = await getDb();
+    const { cookie, user: admin } = await makeUser(
+      db,
+      'budgetboss2@example.com',
+      'admin',
+    );
+    const { user, cookie: userCookie } = await makeUser(
+      db,
+      'budgetuser2@example.com',
+    );
+
+    for (const bad of [-1, 1000.01, 1.234, '5', true]) {
+      expect((await setBudget(user.id, bad, cookie)).status).toBe(400);
+    }
+    expect((await setBudget(user.id, 2.5, cookie)).status).toBe(200);
+    expect((await setBudget(admin.id, 5, cookie)).status).toBe(409);
+    expect((await setBudget(user.id, 50, userCookie)).status).toBe(403);
+    expect((await setBudget(user.id, 50)).status).toBe(403);
   });
 });

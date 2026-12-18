@@ -2,21 +2,52 @@ import { env } from '@/env';
 import type { UsageInfo } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import type { Identity } from '@/lib/identity';
-import { increment, peek, spentOn } from '@/lib/usage';
+import { addTo, peek, spentOn } from '@/lib/usage';
 
 export type UsageStatus = UsageInfo;
 
-function keysFor(identity: Identity): { keys: string[]; limit: number | null } {
+const MICRO = 1_000_000;
+
+/**
+ * Two caps per person and per UTC day: a count of AI requests and a dollar
+ * allowance. Whichever is reached first stops them until midnight UTC.
+ * Both are shared by every AI feature: help pages, demo articles, and Learn.
+ */
+interface Caps {
+  /** Request counters. A visitor is counted by cookie and by IP. */
+  countKeys: string[];
+  /** Spend counters, in millionths of a dollar. Same people as countKeys. */
+  spendKeys: string[];
+  limit: number | null;
+  budgetMicro: number | null;
+}
+
+function capsFor(identity: Identity): Caps {
   if (identity.kind === 'user') {
-    return identity.user.role === 'admin'
-      ? { keys: [], limit: null }
-      : { keys: [`user:${identity.user.id}`], limit: env.USER_DAILY_LIMIT };
+    if (identity.user.role === 'admin') {
+      return { countKeys: [], spendKeys: [], limit: null, budgetMicro: null };
+    }
+    const id = identity.user.id;
+    return {
+      countKeys: [`user:${id}`],
+      spendKeys: [`spend:user:${id}`],
+      limit: env.USER_DAILY_LIMIT,
+      // An admin can set this user's allowance; it applies from the next
+      // request, so raising it mid-day refills the day at once.
+      budgetMicro:
+        identity.user.dailyBudgetMicroUsd ??
+        Math.round(env.USER_DAILY_BUDGET_USD * MICRO),
+    };
   }
-  // A visitor is counted by cookie and by IP. Clearing cookies starts a new
-  // cookie count, but the IP count goes on.
+  // Clearing cookies starts a new cookie count, but the IP count goes on.
   return {
-    keys: [`visitor:${identity.visitorId}`, `ip:${identity.ipHash}`],
+    countKeys: [`visitor:${identity.visitorId}`, `ip:${identity.ipHash}`],
+    spendKeys: [
+      `spend:visitor:${identity.visitorId}`,
+      `spend:ip:${identity.ipHash}`,
+    ],
     limit: env.ANON_DAILY_LIMIT,
+    budgetMicro: Math.round(env.ANON_DAILY_BUDGET_USD * MICRO),
   };
 }
 
@@ -27,16 +58,31 @@ function kindOf(identity: Identity): UsageStatus['kind'] {
   return identity.user.role === 'admin' ? 'admin' : 'user';
 }
 
+async function highest(db: Db, keys: string[], day: string): Promise<number> {
+  const values = await Promise.all(keys.map((key) => peek(db, key, day)));
+  return Math.max(0, ...values);
+}
+
 function status(
   identity: Identity,
-  limit: number | null,
+  caps: Caps,
   used: number,
+  spentMicro: number,
+  reached?: UsageStatus['reached'],
 ): UsageStatus {
+  const { limit, budgetMicro } = caps;
   return {
     kind: kindOf(identity),
     limit,
     used,
     remaining: limit === null ? null : Math.max(0, limit - used),
+    budgetUsd: budgetMicro === null ? null : budgetMicro / MICRO,
+    spentUsd: spentMicro / MICRO,
+    budgetRemainingUsd:
+      budgetMicro === null
+        ? null
+        : Math.max(0, budgetMicro - spentMicro) / MICRO,
+    ...(reached ? { reached } : {}),
   };
 }
 
@@ -45,29 +91,102 @@ export async function usageStatus(
   identity: Identity,
   day: string,
 ): Promise<UsageStatus> {
-  const { keys, limit } = keysFor(identity);
-  const counts = await Promise.all(keys.map((key) => peek(db, key, day)));
-  return status(identity, limit, Math.max(0, ...counts));
+  const caps = capsFor(identity);
+  const [used, spent] = await Promise.all([
+    highest(db, caps.countKeys, day),
+    highest(db, caps.spendKeys, day),
+  ]);
+  return status(identity, caps, used, spent);
+}
+
+async function addToAll(
+  db: Db,
+  keys: string[],
+  day: string,
+  amount: number,
+): Promise<number> {
+  const values = await Promise.all(
+    keys.map((key) => addTo(db, key, day, amount)),
+  );
+  return Math.max(0, ...values);
 }
 
 /**
- * Counts one AI request and says whether it may run. Each click counts,
- * cached answers too: that is easy to explain to a visitor. The counter goes
- * up first and is checked after, so two requests at once cannot both pass on
- * the last free request.
+ * Counts one AI request, holds `holdUsd` (the most the call can cost)
+ * against the person's allowance, and says whether it may run. Each click
+ * counts, cached answers too: that is easy to explain to a visitor.
+ *
+ * Both counters go up first and are checked after, each in one statement,
+ * so requests at the same moment see each other: two cannot both pass on
+ * the last free request, or on the last of the allowance. A refused request
+ * takes its hold and its count back. The allowance can still go over by the
+ * difference between a call's hold and its real cost, which is known only
+ * after it runs. `heldUsd` is what the caller must correct or give back.
  */
 export async function consumeAiRequest(
   db: Db,
   identity: Identity,
   day: string,
-): Promise<{ allowed: boolean; usage: UsageStatus }> {
-  const { keys, limit } = keysFor(identity);
-  const counts = await Promise.all(keys.map((key) => increment(db, key, day)));
-  const used = Math.max(0, ...counts);
-  return {
-    allowed: limit === null || used <= limit,
-    usage: status(identity, limit, Math.min(used, limit ?? used)),
+  holdUsd = 0,
+): Promise<{ allowed: boolean; usage: UsageStatus; heldUsd: number }> {
+  const caps = capsFor(identity);
+  const holdMicro =
+    caps.budgetMicro === null ? 0 : Math.max(0, Math.round(holdUsd * MICRO));
+  const spentBefore =
+    holdMicro > 0
+      ? (await addToAll(db, caps.spendKeys, day, holdMicro)) - holdMicro
+      : await highest(db, caps.spendKeys, day);
+  const giveBack = async (): Promise<void> => {
+    if (holdMicro > 0) {
+      await addToAll(db, caps.spendKeys, day, -holdMicro);
+    }
   };
+
+  if (caps.budgetMicro !== null && spentBefore >= caps.budgetMicro) {
+    await giveBack();
+    const used = await highest(db, caps.countKeys, day);
+    return {
+      allowed: false,
+      usage: status(identity, caps, used, spentBefore, 'budget'),
+      heldUsd: 0,
+    };
+  }
+
+  const used = await addToAll(db, caps.countKeys, day, 1);
+  const allowed = caps.limit === null || used <= caps.limit;
+  if (!allowed) {
+    await giveBack();
+  }
+  return {
+    allowed,
+    usage: status(
+      identity,
+      caps,
+      Math.min(used, caps.limit ?? used),
+      spentBefore,
+      allowed ? undefined : 'requests',
+    ),
+    heldUsd: allowed ? holdMicro / MICRO : 0,
+  };
+}
+
+/**
+ * Adds to (or, with a negative amount, takes from) what this person spent
+ * today, never below zero. Admins are not counted.
+ */
+export async function chargePerson(
+  db: Db,
+  identity: Identity,
+  day: string,
+  usd: number,
+): Promise<void> {
+  const micro = Math.round(usd * MICRO);
+  if (micro === 0) {
+    return;
+  }
+  await Promise.all(
+    capsFor(identity).spendKeys.map((key) => addTo(db, key, day, micro)),
+  );
 }
 
 /** True when today's AI spend for the whole site has reached the budget. */

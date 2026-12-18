@@ -20,6 +20,8 @@ export interface User {
   role: 'user' | 'admin';
   /** Signed in with a temporary password that must be changed first. */
   mustChangePassword: boolean;
+  /** Daily AI allowance in millionths of a dollar. Null: the default. */
+  dailyBudgetMicroUsd: number | null;
 }
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -37,6 +39,7 @@ const userColumns = {
   username: users.username,
   role: users.role,
   mustChangePassword: users.mustChangePassword,
+  dailyBudgetMicroUsd: users.dailyBudgetMicroUsd,
 };
 
 export async function findUserByEmail(
@@ -221,6 +224,7 @@ export async function verifyCredentials(
     username: row.username,
     role: row.role,
     mustChangePassword: row.mustChangePassword,
+    dailyBudgetMicroUsd: row.dailyBudgetMicroUsd,
   };
 }
 

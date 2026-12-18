@@ -66,6 +66,7 @@ export async function makeUser(
       username: row.username,
       role: row.role,
       mustChangePassword: row.mustChangePassword,
+      dailyBudgetMicroUsd: row.dailyBudgetMicroUsd,
     },
     cookie: `${SESSION_COOKIE}=${token}`,
     token,

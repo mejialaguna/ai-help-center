@@ -13,11 +13,27 @@ function reply(status: number, body: unknown): Promise<Response> {
 }
 
 const visitor = {
-  usage: { kind: 'visitor', limit: 5, used: 1, remaining: 4 },
+  usage: {
+    kind: 'visitor',
+    limit: 5,
+    used: 1,
+    remaining: 4,
+    budgetUsd: 1,
+    spentUsd: 0.25,
+    budgetRemainingUsd: 0.75,
+  },
   user: null,
 };
 const signedIn = {
-  usage: { kind: 'user', limit: 50, used: 0, remaining: 50 },
+  usage: {
+    kind: 'user',
+    limit: 50,
+    used: 0,
+    remaining: 50,
+    budgetUsd: 2,
+    spentUsd: 0,
+    budgetRemainingUsd: 2,
+  },
   user: { username: 'reader42', role: 'user', mustChangePassword: false },
 };
 
@@ -69,7 +85,15 @@ describe('useUsage', () => {
     fetchMock.mockReturnValueOnce(reply(200, visitor));
     const { result } = renderHook(() => useUsage());
     await waitFor(() => expect(result.current.usage).not.toBeNull());
-    const next = { kind: 'visitor' as const, limit: 5, used: 2, remaining: 3 };
+    const next = {
+      kind: 'visitor' as const,
+      limit: 5,
+      used: 2,
+      remaining: 3,
+      budgetUsd: 1,
+      spentUsd: 0.5,
+      budgetRemainingUsd: 0.5,
+    };
     act(() => result.current.setUsage(next));
     expect(result.current.usage).toEqual(next);
   });

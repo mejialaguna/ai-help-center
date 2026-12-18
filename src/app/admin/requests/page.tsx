@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { OwnPasswordChange } from '@/components/own-password-change';
 import { RequestActions } from '@/components/request-actions';
 import { ResetPasswordButton } from '@/components/reset-password-button';
+import { UserBudgetControl } from '@/components/user-budget-control';
 import { UserSeatControls } from '@/components/user-seat-controls';
 import {
   adminFromCookieHeader,
@@ -14,6 +15,8 @@ import {
 } from '@/lib/admin';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { getDb } from '@/lib/db/client';
+import { env } from '@/env';
+import { utcDay } from '@/lib/usage';
 
 import type { Metadata } from 'next';
 
@@ -46,7 +49,7 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
   await cleanupIfDue(db).catch(() => false);
   const [requests, people] = await Promise.all([
     listAccountRequests(db),
-    listUsers(db),
+    listUsers(db, utcDay()),
   ]);
   const pending = requests.filter((request) => request.status === 'pending');
 
@@ -107,7 +110,11 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
 
       <h2 className='section-title mt-14'>Users</h2>
       <p className='help mt-2'>
-        A user who forgot their password gets a new temporary one here.
+        A user who forgot their password gets a new temporary one here. Each
+        user has a daily AI allowance: {env.USER_DAILY_LIMIT} requests or a
+        dollar amount, whichever runs out first. It refills at midnight UTC.
+        Change one user&apos;s dollar amount here; it applies from their next
+        request.
       </p>
       {people.length === 0 ? (
         <p className='mt-4'>No users yet.</p>
@@ -120,6 +127,7 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
                 <th scope='col'>Email</th>
                 <th scope='col'>Role</th>
                 <th scope='col'>Password</th>
+                <th scope='col'>Daily AI allowance</th>
                 <th scope='col'>Seat</th>
                 <th scope='col'>Delete</th>
               </tr>
@@ -152,6 +160,18 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
                       </div>
                     )}
                   </td>
+                  {person.role === 'admin' ? (
+                    <td className='text-[0.9375rem] text-muted'>No cap</td>
+                  ) : (
+                    <UserBudgetControl
+                      userId={person.id}
+                      username={person.username ?? person.email}
+                      budgetUsd={person.dailyBudgetUsd}
+                      spentUsd={person.spentTodayUsd}
+                      custom={person.customBudget}
+                      defaultUsd={env.USER_DAILY_BUDGET_USD}
+                    />
+                  )}
                   {person.role === 'admin' ? (
                     // Admin accounts are protected: no seat change, no delete.
                     <td colSpan={2} className='text-[0.9375rem] text-muted'>

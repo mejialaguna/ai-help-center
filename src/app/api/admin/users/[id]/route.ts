@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { adminFromCookieHeader, deleteUser, setSeatActive } from '@/lib/admin';
+import {
+  adminFromCookieHeader,
+  deleteUser,
+  MAX_DAILY_BUDGET_USD,
+  setDailyBudget,
+  setSeatActive,
+} from '@/lib/admin';
 import type { SeatChangeResult } from '@/lib/admin';
 import type { User } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
@@ -13,7 +19,21 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-const patchSchema = z.object({ active: z.boolean() });
+// One change per request: the seat, or the daily AI allowance (null goes
+// back to the default).
+const patchSchema = z.union([
+  z.object({ active: z.boolean() }).strict(),
+  z
+    .object({
+      dailyBudgetUsd: z
+        .number()
+        .min(0)
+        .max(MAX_DAILY_BUDGET_USD)
+        .multipleOf(0.01)
+        .nullable(),
+    })
+    .strict(),
+]);
 
 function unavailable(): Response {
   return Response.json(
@@ -62,14 +82,20 @@ function answer(result: SeatChangeResult, body: object): Response {
   }
   if (result === 'admin_protected') {
     return Response.json(
-      { error: 'Admin accounts cannot be deactivated or deleted.' },
+      {
+        error:
+          'Admin accounts cannot be deactivated or deleted, and have no AI allowance.',
+      },
       { status: 409 },
     );
   }
   return Response.json(body);
 }
 
-/** Activates or deactivates a user's seat. Admins only. */
+/**
+ * Activates or deactivates a user's seat, or sets their daily AI allowance.
+ * Admins only.
+ */
 export async function PATCH(
   request: Request,
   context: RouteContext,
@@ -81,7 +107,26 @@ export async function PATCH(
   if (!body.success) {
     return Response.json({ error: 'Invalid request.' }, { status: 400 });
   }
-  const { active } = body.data;
+  const change = body.data;
+  if ('dailyBudgetUsd' in change) {
+    const usd = change.dailyBudgetUsd;
+    return asAdmin(request, context, async (db, admin, id) => {
+      const result = await setDailyBudget(db, id, usd);
+      await logEvent(db, {
+        type: 'admin.user',
+        status: result === 'ok' ? 'ok' : 'failed',
+        actor: `user:${admin.id}`,
+        detail: {
+          userId: id,
+          action: 'budget',
+          dailyBudgetUsd: usd,
+          ...(result === 'ok' ? {} : { reason: result }),
+        },
+      });
+      return answer(result, { dailyBudgetUsd: usd });
+    });
+  }
+  const { active } = change;
   return asAdmin(request, context, async (db, admin, id) => {
     const result = await setSeatActive(db, id, active);
     await logEvent(db, {

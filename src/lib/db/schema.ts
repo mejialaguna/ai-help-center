@@ -48,6 +48,9 @@ export const users = pgTable(
     // Set when an admin deactivates the seat: the account cannot sign in and
     // has no sessions. Null means active. Admin accounts are never set.
     deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+    // This user's daily AI allowance, in millionths of a dollar, set by an
+    // admin. Null: USER_DAILY_BUDGET_USD.
+    dailyBudgetMicroUsd: bigint('daily_budget_micro_usd', { mode: 'number' }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

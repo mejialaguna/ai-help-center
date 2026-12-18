@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { Turnstile } from '@/components/turnstile';
+import { capsPhrase, dollars } from '@/components/use-usage/usage-line';
 
 type Step = 'limit' | 'form' | 'sent';
 type RequestKind = 'seat' | 'reset';
@@ -23,6 +24,8 @@ const SWITCH_ON: Record<string, RequestKind> = {
 export function CapDialog({
   open,
   limit,
+  budgetUsd = null,
+  reached = 'requests',
   kind = 'visitor',
   reason = 'cap',
   onClose,
@@ -30,6 +33,10 @@ export function CapDialog({
 }: {
   open: boolean;
   limit: number | null;
+  /** The daily dollar allowance. Null: none (or not known). */
+  budgetUsd?: number | null;
+  /** Which cap was reached: the request count or the allowance. */
+  reached?: 'requests' | 'budget';
   /** A signed-in user already has an account: no request form for them. */
   kind?: 'visitor' | 'user';
   /**
@@ -142,9 +149,11 @@ export function CapDialog({
       {step === 'limit' && kind === 'user' && (
         <>
           <p className='mt-3'>
-            Your account gets {limit ?? 'a set number of'} AI requests per day,
-            and you have used all of them. The count starts again tomorrow
-            (UTC). For more, contact an admin.
+            Your account gets {capsPhrase({ limit, budgetUsd })}.{' '}
+            {reached === 'budget' && budgetUsd !== null
+              ? `You have used your ${dollars(budgetUsd)} allowance.`
+              : 'You have used all of your requests.'}{' '}
+            It refills at midnight UTC. For more, ask the admin.
           </p>
           <button type='button' onClick={onClose} className='btn mt-5'>
             Close
@@ -159,7 +168,7 @@ export function CapDialog({
               ? 'The admin resets passwords. You get a new temporary password, and you choose your own when you sign in.'
               : reason === 'seat'
                 ? 'Accounts are given by the admin. Signed-in users get more AI requests per day than visitors.'
-                : `Free visitors get ${limit ?? 'a few'} AI requests per day. You have used all of them. For more, contact an admin.`}
+                : `Free visitors get ${capsPhrase({ limit, budgetUsd })}. ${reached === 'budget' && budgetUsd !== null ? `You have used the ${dollars(budgetUsd)} allowance.` : 'You have used all of the requests.'} It refills at midnight UTC. For more, ask the admin for an account.`}
           </p>
           <p className='mt-4 font-label text-[1.0625rem] font-semibold'>
             {reason === 'reset'

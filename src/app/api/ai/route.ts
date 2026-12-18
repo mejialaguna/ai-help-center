@@ -10,8 +10,14 @@ import type {
   AiStreamEvent,
   AiTask,
   LessonExchange,
+  UsageInfo,
 } from '@/lib/ai/types';
-import { budgetReached, consumeAiRequest } from '@/lib/caps';
+import {
+  budgetReached,
+  chargePerson,
+  consumeAiRequest,
+  usageStatus,
+} from '@/lib/caps';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import type { Db } from '@/lib/db/client';
@@ -20,6 +26,7 @@ import { findDocument } from '@/lib/documents';
 import type { FoundDocument } from '@/lib/documents';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
+import type { Identity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
 import {
   addTurn,
@@ -99,6 +106,22 @@ interface Refusal {
   status: number;
   message: string;
   code?: AiErrorCode;
+}
+
+function dollars(usd: number | null): string {
+  return `$${(usd ?? 0).toFixed(2)}`;
+}
+
+/** Which cap stopped the request, in words a visitor or user can act on. */
+function capMessage(usage: UsageInfo): string {
+  const after =
+    usage.kind === 'visitor'
+      ? 'It refills at midnight UTC, or sign in for more.'
+      : 'It refills at midnight UTC. Ask the admin if you need more.';
+  if (usage.reached === 'budget') {
+    return `You have used today's ${dollars(usage.budgetUsd)} AI allowance. ${after}`;
+  }
+  return `You have used all ${usage.limit ?? 0} of today's AI requests. ${after}`;
 }
 
 const NOT_FOUND: Refusal = { status: 404, message: 'Article not found.' };
@@ -228,6 +251,7 @@ async function admit(
       found: true;
       document: FoundDocument;
       prepared: Prepared;
+      identity: Identity;
       actor: string;
       cap: Awaited<ReturnType<typeof consumeAiRequest>>;
       headers: Headers;
@@ -250,13 +274,27 @@ async function admit(
   let cap: Awaited<ReturnType<typeof consumeAiRequest>>;
   let overBudget: boolean;
   try {
-    cap = await consumeAiRequest(db, identity, day);
+    // The most this call can cost, held against the person's allowance as
+    // part of the cap check. Demo mode costs nothing.
+    const hold =
+      provider === mockProvider
+        ? 0
+        : reserveCostUsd(
+            prepared.inputChars,
+            maxTokensFor(prepared.task),
+            prepared.model,
+          );
+    cap = await consumeAiRequest(db, identity, day, hold);
     // Past the daily budget, the whole site answers in demo mode until the
-    // next UTC day. Demo mode costs nothing.
+    // next UTC day. Demo mode costs nothing, so the person's hold goes back.
     overBudget =
       cap.allowed &&
       provider !== mockProvider &&
       (await budgetReached(db, day));
+    if (overBudget && cap.heldUsd > 0) {
+      await chargePerson(db, identity, day, 0 - cap.heldUsd);
+      cap = { ...cap, heldUsd: 0 };
+    }
   } catch (error) {
     release(prepared);
     throw error;
@@ -265,6 +303,7 @@ async function admit(
     found: true,
     document,
     prepared,
+    identity,
     actor: actorOf(identity),
     cap,
     headers,
@@ -331,7 +370,8 @@ export async function POST(request: Request): Promise<Response> {
       gate.headers,
     );
   }
-  const { document, prepared, actor, cap, headers, overBudget } = gate;
+  const { document, prepared, identity, actor, cap, headers, overBudget } =
+    gate;
   const { task, model } = prepared;
 
   if (!cap.allowed) {
@@ -340,30 +380,39 @@ export async function POST(request: Request): Promise<Response> {
       type: 'ai.request',
       status: 'cap_reached',
       actor,
-      detail: { kind: body.kind, slug: body.slug, limit: cap.usage.limit },
+      detail: {
+        kind: body.kind,
+        slug: body.slug,
+        reached: cap.usage.reached,
+        limit: cap.usage.limit,
+        budgetUsd: cap.usage.budgetUsd,
+      },
     });
-    return refuse(
-      429,
-      `You have used all ${cap.usage.limit ?? 0} of today's AI requests.`,
-      'cap_reached',
-      headers,
-      { usage: cap.usage },
-    );
+    return refuse(429, capMessage(cap.usage), 'cap_reached', headers, {
+      usage: cap.usage,
+    });
   }
 
   const served = overBudget ? mockProvider : provider;
 
-  // Hold the most this call can cost against today's budget before it runs.
-  // Requests in flight then count, and a call that fails or is cancelled
-  // keeps the charge, since the API may bill it. Corrected on success.
+  // Hold the most this call can cost against today's site budget before it
+  // runs; the person's allowance already holds it (`cap.heldUsd`). Requests
+  // in flight then count. Both are corrected to the real cost on success. A
+  // call that fails or is cancelled keeps the site's hold, since the API may
+  // bill it. The person gets theirs back when the call fails, since they got
+  // no AI answer; a cancelled call keeps it, since it may still be billed.
   const reserved =
     served === mockProvider
       ? 0
       : reserveCostUsd(prepared.inputChars, maxTokensFor(task), model);
+  const personHeld = cap.heldUsd;
   try {
     await addSpend(db, day, reserved);
   } catch (error) {
     release(prepared);
+    await chargePerson(db, identity, day, 0 - personHeld).catch(
+      () => undefined,
+    );
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', error);
     return refuse(
@@ -383,6 +432,9 @@ export async function POST(request: Request): Promise<Response> {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         };
 
+        // Set once any answer text has reached the person: after that they
+        // keep the charge, even if the call or the bookkeeping fails later.
+        let answered = false;
         try {
           const outcome = await runAi(task, {
             provider: served,
@@ -391,8 +443,10 @@ export async function POST(request: Request): Promise<Response> {
             signal: request.signal,
             onText: (text) => {
               send({ type: 'text', text });
+              answered = true;
             },
           });
+          answered = true;
           recordMetric({
             at: Date.now(),
             kind: body.kind,
@@ -432,12 +486,18 @@ export async function POST(request: Request): Promise<Response> {
               console.error('Saving the answer failed', error);
             });
           }
-          // A fallback answer means the model call failed: keep the hold.
-          if (reserved > 0 && !outcome.degraded) {
-            const actual = outcome.cached
-              ? 0
-              : budgetCostUsd(outcome.usage, outcome.model);
-            await addSpend(db, day, actual - reserved);
+          if (reserved > 0) {
+            if (outcome.degraded) {
+              // The model call failed: the site keeps its hold, and the
+              // person, who got no AI answer, pays nothing.
+              await chargePerson(db, identity, day, 0 - personHeld);
+            } else {
+              const actual = outcome.cached
+                ? 0
+                : budgetCostUsd(outcome.usage, outcome.model);
+              await addSpend(db, day, actual - reserved);
+              await chargePerson(db, identity, day, actual - personHeld);
+            }
           }
           await logEvent(db, {
             type: 'ai.request',
@@ -456,7 +516,8 @@ export async function POST(request: Request): Promise<Response> {
           send({
             type: 'done',
             outcome,
-            usage: cap.usage,
+            // After the real cost, so the counter shows what is left now.
+            usage: await usageStatus(db, identity, day).catch(() => cap.usage),
             ...(overBudget ? { budgetReached: true } : {}),
           });
           controller.close();
@@ -467,6 +528,12 @@ export async function POST(request: Request): Promise<Response> {
           }
           // eslint-disable-next-line no-console -- server log for a failed AI call
           console.error('AI request failed', error);
+          if (!answered) {
+            // No text reached the person: their hold goes back.
+            await chargePerson(db, identity, day, 0 - personHeld).catch(
+              () => undefined,
+            );
+          }
           recordMetric({
             at: Date.now(),
             kind: body.kind,

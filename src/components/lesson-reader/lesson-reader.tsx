@@ -6,9 +6,9 @@ import type { FormEvent, ReactNode } from 'react';
 import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
 import { LEVELS } from '@/lib/ai/prompts';
-import type { AiOutcome, LessonLevel, UsageInfo } from '@/lib/ai/types';
+import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
-import { useUsage } from '@/components/use-usage';
+import { usageLine, useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 
@@ -44,14 +44,6 @@ function outcomeLine(outcome: AiOutcome, verb: 'Written' | 'Answered'): string {
     return `Demo mode (no AI). ${Math.round(outcome.ms)} ms, ${formatCost(outcome)}.${cut}`;
   }
   return `${verb} by AI in ${Math.round(outcome.ms)} ms for ${formatCost(outcome)}.${cut}`;
-}
-
-function usageLine(usage: UsageInfo): string | null {
-  if (usage.limit === null || usage.remaining === null) {
-    return null;
-  }
-  const who = usage.kind === 'visitor' ? 'free AI requests' : 'AI requests';
-  return `${usage.remaining} of ${usage.limit} ${who} left today`;
 }
 
 /** Lesson text as paragraphs. A blank line starts a new one. */
@@ -148,14 +140,12 @@ export function LessonReader({
             }
             setPhase('done');
           } else if (event.code === 'cap_reached') {
-            setUsage(
-              event.usage ?? {
-                kind: usage?.kind ?? 'visitor',
-                limit: usage?.limit ?? null,
-                used: usage?.limit ?? 0,
-                remaining: 0,
-              },
-            );
+            // The server sends the usage with a cap refusal. Without it,
+            // keep what is known and show no requests left.
+            const known = event.usage ?? (usage && { ...usage, remaining: 0 });
+            if (known) {
+              setUsage(known);
+            }
             setCapOpen(true);
             setPhase('idle');
           } else if (event.code === 'lesson_written') {
@@ -394,6 +384,8 @@ export function LessonReader({
       <CapDialog
         open={capOpen}
         limit={usage?.limit ?? null}
+        budgetUsd={usage?.budgetUsd ?? null}
+        reached={usage?.reached}
         kind={usage?.kind === 'user' ? 'user' : 'visitor'}
         onClose={() => setCapOpen(false)}
         turnstileSiteKey={turnstileSiteKey}
