@@ -382,7 +382,8 @@ for an account?" Yes shows an email field. The request goes to
 a seat" opens the same dialog as the cap. An admin approves a request at
 `/admin/requests`. That creates the account with a username (from the email)
 and a temporary password, which the admin sees once and sends on. With email
-set up, they are also emailed. The temporary password works for the first
+set up, they are also emailed. Denying a request emails the person that the
+answer is no, with no reason given. The temporary password works for the first
 sign-in only: until the person chooses their own password, the account has
 no rights beyond a visitor's. Changing a password signs out every other
 browser. The header menu (**Admin** or **Account**) has Settings and Sign

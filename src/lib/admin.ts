@@ -66,7 +66,7 @@ export type DecisionResult =
  * with a username and a temporary password; approving a reset gives the
  * existing account a new temporary password and ends its sessions. The admin
  * sees the credentials once, to send to the person; when email is set up,
- * they are also emailed.
+ * they are also emailed. Denying emails the person that the answer is no.
  */
 export async function decideRequest(
   db: Db,
@@ -92,7 +92,11 @@ export async function decideRequest(
     return { ok: false, reason: existing ? 'already_decided' : 'not_found' };
   }
   if (status === 'denied') {
-    return { ok: true, status, emailed: false };
+    return {
+      ok: true,
+      status,
+      emailed: await emailDenial(request.email, request.kind),
+    };
   }
   try {
     const credentials = await issueTemporaryPassword(db, request.email);
@@ -146,6 +150,28 @@ async function emailCredentials(
       `Temporary password: ${credentials.temporaryPassword}`,
       '',
       'The temporary password works for your first sign-in only. You will choose your own password right away.',
+    ].join('\n'),
+  });
+  return result.sent;
+}
+
+const DENIAL_OPENING = {
+  seat: 'Your request for a seat was not approved.',
+  reset: 'Your request for a new password was not approved.',
+} as const;
+
+/** Tells the person their request was denied. No reason is given. */
+async function emailDenial(
+  email: string,
+  kind: keyof typeof DENIAL_OPENING,
+): Promise<boolean> {
+  const result = await sendEmail({
+    to: email,
+    subject: 'Your AI Help Center request',
+    text: [
+      DENIAL_OPENING[kind],
+      '',
+      'If you think this is a mistake, you can send a new request later.',
     ].join('\n'),
   });
   return result.sent;

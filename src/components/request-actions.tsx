@@ -50,7 +50,13 @@ export function RequestActions({ id }: { id: string }): ReactNode {
     );
   }
   if (result?.status === 'denied') {
-    return <span className='text-sm'>Denied.</span>;
+    return (
+      <span className='text-sm'>
+        {result.emailed === true
+          ? 'Denied. We emailed them.'
+          : 'Denied. The email did not go out, so they were not told.'}
+      </span>
+    );
   }
 
   return (
