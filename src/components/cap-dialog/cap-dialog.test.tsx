@@ -27,7 +27,7 @@ describe('CapDialog', () => {
     expect(dialog).toHaveTextContent(
       'Free visitors get 10 AI requests per day',
     );
-    expect(dialog).toHaveTextContent('contact an admin');
+    expect(dialog).toHaveTextContent('refills at midnight UTC');
     expect(dialog).toHaveTextContent(
       'Would you like to ask the admin for an account?',
     );

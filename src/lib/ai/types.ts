@@ -92,12 +92,20 @@ export interface AiOutcome extends ProviderResult {
   ttftMs: number | null;
 }
 
-/** What a visitor or user has left today. Null limit: no cap (admins). */
+/**
+ * What a visitor or user has left today: a count of requests and a dollar
+ * allowance. Null limit or budget: no cap (admins).
+ */
 export interface UsageInfo {
   kind: 'visitor' | 'user' | 'admin';
   limit: number | null;
   used: number;
   remaining: number | null;
+  budgetUsd: number | null;
+  spentUsd: number;
+  budgetRemainingUsd: number | null;
+  /** Set when a cap stops the next request: which one. */
+  reached?: 'requests' | 'budget';
 }
 
 /** Why a request was refused before it ran. */

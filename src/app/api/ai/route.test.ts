@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { env } from '@/env';
+import { chargePerson } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import {
   addTurn,
@@ -8,6 +9,7 @@ import {
   listTurns,
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
+import { utcDay } from '@/lib/usage';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST } from './route';
@@ -544,5 +546,50 @@ describe('POST /api/ai with Learn lessons', () => {
     );
     expect(response.status).toBe(404);
     expect(await listTurns(db, lesson.id)).toHaveLength(0);
+  });
+});
+
+describe('POST /api/ai and the daily allowance', () => {
+  it('refuses a visitor whose allowance is used, says so, and counts no request', async () => {
+    const visitorId = 'b1b1b1b1-1111-4111-8111-111111111111';
+    const ip = '10.0.7.1';
+    const db = await getDb();
+    // The route hashes the IP; charging the cookie key alone is enough,
+    // since the highest of the two counters decides.
+    await chargePerson(
+      db,
+      { kind: 'visitor', visitorId, ipHash: 'unused' },
+      utcDay(),
+      env.ANON_DAILY_BUDGET_USD,
+    );
+
+    const response = await POST(
+      new Request('http://localhost/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost',
+          'x-forwarded-for': ip,
+          cookie: `ahc_visitor=${visitorId}`,
+        },
+        body: JSON.stringify({ kind: 'summary', slug: 'export-data' }),
+      }),
+    );
+    const payload = (await response.json()) as {
+      error: string;
+      code: string;
+      usage: { reached: string; used: number; budgetRemainingUsd: number };
+    };
+
+    expect(response.status).toBe(429);
+    expect(payload.code).toBe('cap_reached');
+    expect(payload.error).toBe(
+      `You have used today's $${env.ANON_DAILY_BUDGET_USD.toFixed(2)} AI allowance. It refills at midnight UTC, or sign in for more.`,
+    );
+    expect(payload.usage).toMatchObject({
+      reached: 'budget',
+      used: 0,
+      budgetRemainingUsd: 0,
+    });
   });
 });

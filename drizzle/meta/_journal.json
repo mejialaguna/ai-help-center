@@ -50,6 +50,13 @@
       "when": 1797615184618,
       "tag": "0006_turn_fallback",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797633686311,
+      "tag": "0007_user_daily_budget",
+      "breakpoints": true
     }
   ]
 }

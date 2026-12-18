@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { env } from '@/env';
 import {
@@ -9,7 +9,12 @@ import {
 import type { Credentials, User } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import type { Db } from '@/lib/db/client';
-import { accountRequests, authSessions, users } from '@/lib/db/schema';
+import {
+  accountRequests,
+  authSessions,
+  usageDaily,
+  users,
+} from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
 import { tokenSchema } from '@/lib/validation';
 
@@ -234,10 +239,19 @@ export interface UserRow {
   mustChangePassword: boolean;
   deactivatedAt: Date | null;
   createdAt: Date;
+  /** The daily AI allowance in force: the admin's, or the default. */
+  dailyBudgetUsd: number;
+  /** True when an admin set this user's allowance. */
+  customBudget: boolean;
+  /** AI spend so far on `day`, against the allowance. */
+  spentTodayUsd: number;
 }
 
-export async function listUsers(db: Db): Promise<UserRow[]> {
-  return db
+const MICRO = 1_000_000;
+
+/** Every user, with their allowance and what they spent on `day`. */
+export async function listUsers(db: Db, day: string): Promise<UserRow[]> {
+  const rows = await db
     .select({
       id: users.id,
       username: users.username,
@@ -246,10 +260,59 @@ export async function listUsers(db: Db): Promise<UserRow[]> {
       mustChangePassword: users.mustChangePassword,
       deactivatedAt: users.deactivatedAt,
       createdAt: users.createdAt,
+      dailyBudgetMicroUsd: users.dailyBudgetMicroUsd,
+      spentMicroUsd: usageDaily.count,
     })
     .from(users)
+    // The spend counter that src/lib/caps.ts keeps for each user.
+    .leftJoin(
+      usageDaily,
+      and(
+        eq(usageDaily.key, sql`'spend:user:' || ${users.id}`),
+        eq(usageDaily.day, day),
+      ),
+    )
     .orderBy(desc(users.createdAt))
     .limit(500);
+  return rows.map(({ dailyBudgetMicroUsd, spentMicroUsd, ...row }) => ({
+    ...row,
+    dailyBudgetUsd:
+      dailyBudgetMicroUsd === null
+        ? env.USER_DAILY_BUDGET_USD
+        : dailyBudgetMicroUsd / MICRO,
+    customBudget: dailyBudgetMicroUsd !== null,
+    spentTodayUsd: (spentMicroUsd ?? 0) / MICRO,
+  }));
+}
+
+/** The most an admin can give one user per day. A typo guard, not a policy. */
+export const MAX_DAILY_BUDGET_USD = 1000;
+
+/**
+ * Sets one user's daily AI allowance; null goes back to the default. It
+ * applies from their next request, so raising it refills today at once.
+ * Admins have no allowance to set.
+ */
+export async function setDailyBudget(
+  db: Db,
+  userId: string,
+  usd: number | null,
+): Promise<SeatChangeResult> {
+  const [user] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.id, userId));
+  if (!user) {
+    return 'not_found';
+  }
+  if (user.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .update(users)
+    .set({ dailyBudgetMicroUsd: usd === null ? null : Math.round(usd * MICRO) })
+    .where(eq(users.id, userId));
+  return 'ok';
 }
 
 /**

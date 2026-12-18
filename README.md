@@ -139,6 +139,8 @@ URL does not work. Leave it unset for the local database.
 | `ANTHROPIC_API_KEY`              | none                | Read by the SDK. Needed only for `anthropic` |
 | `ANON_DAILY_LIMIT`               | `10`                | AI requests per day for a visitor            |
 | `USER_DAILY_LIMIT`               | `100`               | AI requests per day for a signed-in user     |
+| `ANON_DAILY_BUDGET_USD`          | `1`                 | AI spend per day for a visitor               |
+| `USER_DAILY_BUDGET_USD`          | `2`                 | Default AI spend per day for a user          |
 | `DAILY_BUDGET_USD`               | `2`                 | Site-wide AI spend per day before demo mode  |
 | `DATABASE_URL`                   | none                | Postgres (Neon). Unset: local PGlite         |
 | `IP_HASH_SECRET`                 | none                | Key for IP hashes. Required in production    |
@@ -428,16 +430,32 @@ visitors bring are not graded.
 
 ## Caps, accounts, and the event log
 
-**Daily cap.** A visitor who is not signed in gets `ANON_DAILY_LIMIT` AI
-requests per UTC day. Each Summarize or Ask click counts, cached answers too.
-The count is kept twice, by a random `ahc_visitor` cookie and by a hash of
-the IP address, and the higher one wins: clearing cookies does not reset it.
-The AI panel shows what is left ("7 of 10 free AI requests left today").
-The counter goes up before the check, in one SQL statement, so two clicks at
-the same moment cannot both use the last request.
+**Daily caps.** Each person has two caps per UTC day, and the first one
+reached stops them until midnight UTC: a count of AI requests and a dollar
+allowance. A visitor who is not signed in gets `ANON_DAILY_LIMIT` requests or
+`ANON_DAILY_BUDGET_USD` dollars (10 or $1); a user gets `USER_DAILY_LIMIT` or
+`USER_DAILY_BUDGET_USD` (100 or $2). Both caps are shared by every AI
+feature: demo articles, pages a visitor brings, and Learn. Each Summarize,
+Ask, lesson or follow-up counts as a request, cached answers too; the
+allowance is charged what each call really cost (a cached answer costs
+nothing). Both are kept twice for a visitor, by a random `ahc_visitor`
+cookie and by a hash of the IP address, and the higher one wins: clearing
+cookies does not reset them. The AI panel shows what is left on both ("7 of
+10 free AI requests and $0.62 of $1.00 left today"). The request counter
+goes up before the check, in one SQL statement, so two clicks at the same
+moment cannot both use the last request. The allowance is checked before
+the call, and a call's cost is known only after it, so the last request of
+the day can take a person a few cents past it.
 
-**At the cap**, a dialog says so and asks: "Would you like to ask the admin
-for an account?" Yes shows an email field. The request goes to
+**A user's allowance is set on `/admin/requests`.** Each user row shows what
+they spent today and their allowance, with a field to change it (stored in
+`users.daily_budget_micro_usd`; empty means the default). It applies from
+their next request: raising a user from $2 to $5 mid-day gives them the
+difference at once, and each day refills to $5. Admins have no caps.
+
+**At a cap**, a dialog says which one ran out and that it refills at
+midnight UTC. A visitor is asked: "Would you like to ask the admin for an
+account?" Yes shows an email field. The request goes to
 `POST /api/account-requests`, and the admin gets an email if email is set up.
 
 **Seats are given by the admin.** The sign-in page has no sign-up: "Request
@@ -483,13 +501,16 @@ An expired temporary password is refused only after the right password, so
 strangers learn nothing from it.
 
 **Daily budget.** Before each Claude call, the site holds the most that call
-can cost against a daily total, and corrects it to the real cost when the
-answer is done. A call that fails or is cancelled keeps the hold, because the
-API may still bill it, and calls in progress count. A model with no known
+can cost against a daily total and against the person's allowance, and
+corrects both to the real cost when the answer is done. A call that fails or
+is cancelled keeps the site's hold, because the API may still bill it, and
+calls in progress count. A call that fails gives the person's hold back: they
+got no AI answer. A model with no known
 price is charged at the highest known price.
 At `DAILY_BUDGET_USD`, every visitor gets demo mode until the next UTC day, and
 the AI panel says so. A per-visitor cap alone cannot stop many visitors at
-once; this can.
+once; this can. Keep it above the users' allowances: at the default $2, one
+user with a $2 allowance can spend the whole site's budget alone.
 
 **Input checks.** Every route checks its input with zod: email format and
 length, no line breaks in an email (they could add email headers), token

@@ -35,9 +35,14 @@ const schema = z.object({
   AI_LEARN_MODEL: z.string().min(1).default('claude-opus-5-5'),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
 
-  // Usage caps. A day is a UTC calendar day.
+  // Usage caps. A day is a UTC calendar day. Each person has two caps, a
+  // count of requests and a dollar allowance; the first one reached stops
+  // them. An admin can give one user a different allowance on the admin
+  // page. Admins have no caps.
   ANON_DAILY_LIMIT: z.coerce.number().int().positive().default(10),
   USER_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+  ANON_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(1),
+  USER_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
   // Above this spend in one day, the whole site answers in demo mode.
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
 

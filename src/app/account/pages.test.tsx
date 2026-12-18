@@ -21,6 +21,7 @@ function user(mustChangePassword: boolean): User {
     username: 'ana',
     role: 'user',
     mustChangePassword,
+    dailyBudgetMicroUsd: null,
   };
 }
 

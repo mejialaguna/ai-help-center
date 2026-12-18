@@ -6,9 +6,9 @@ import type { FormEvent, ReactNode } from 'react';
 import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
 import type { ArticleRequest } from '@/lib/ai/client';
-import type { AiOutcome, UsageInfo } from '@/lib/ai/types';
+import type { AiOutcome } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
-import { useUsage } from '@/components/use-usage';
+import { usageLine, useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 
@@ -44,14 +44,6 @@ function outcomeLine(outcome: AiOutcome): string {
     return `Demo mode (no AI). ${Math.round(outcome.ms)} ms, ${formatCost(outcome)}.${cut}`;
   }
   return `Answered by AI in ${Math.round(outcome.ms)} ms for ${formatCost(outcome)}.${cut}`;
-}
-
-function usageLine(usage: UsageInfo): string | null {
-  if (usage.limit === null || usage.remaining === null) {
-    return null;
-  }
-  const who = usage.kind === 'visitor' ? 'free AI requests' : 'AI requests';
-  return `${usage.remaining} of ${usage.limit} ${who} left today`;
 }
 
 function citedParagraphs(outcome: AiOutcome): number[] {
@@ -129,14 +121,12 @@ export function ArticleReader({
             }
             setPhase('done');
           } else if (event.code === 'cap_reached') {
-            setUsage(
-              event.usage ?? {
-                kind: usage?.kind ?? 'visitor',
-                limit: usage?.limit ?? null,
-                used: usage?.limit ?? 0,
-                remaining: 0,
-              },
-            );
+            // The server sends the usage with a cap refusal. Without it,
+            // keep what is known and show no requests left.
+            const known = event.usage ?? (usage && { ...usage, remaining: 0 });
+            if (known) {
+              setUsage(known);
+            }
             setCapOpen(true);
             setPhase('idle');
           } else {
@@ -384,6 +374,8 @@ export function ArticleReader({
       <CapDialog
         open={capOpen}
         limit={usage?.limit ?? null}
+        budgetUsd={usage?.budgetUsd ?? null}
+        reached={usage?.reached}
         kind={usage?.kind === 'user' ? 'user' : 'visitor'}
         onClose={() => setCapOpen(false)}
         turnstileSiteKey={turnstileSiteKey}

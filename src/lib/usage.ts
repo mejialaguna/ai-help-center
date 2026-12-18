@@ -9,23 +9,30 @@ export function utcDay(now: Date = new Date()): string {
 }
 
 /**
- * Adds one to a counter and returns the new count. One statement, so two
- * requests at the same moment cannot both read the old count.
+ * Adds to a counter (never below zero) and returns the new count. One
+ * statement, so two requests at the same moment cannot both read the old
+ * count.
  */
-export async function increment(
+export async function addTo(
   db: Db,
   key: string,
   day: string,
+  amount: number,
 ): Promise<number> {
   const [row] = await db
     .insert(usageDaily)
-    .values({ key, day, count: 1 })
+    .values({ key, day, count: Math.max(amount, 0) })
     .onConflictDoUpdate({
       target: [usageDaily.key, usageDaily.day],
-      set: { count: sql`${usageDaily.count} + 1` },
+      set: { count: sql`greatest(${usageDaily.count} + ${amount}, 0)` },
     })
     .returning({ count: usageDaily.count });
-  return row?.count ?? 1;
+  return row?.count ?? Math.max(amount, 0);
+}
+
+/** Adds one to a counter and returns the new count. */
+export function increment(db: Db, key: string, day: string): Promise<number> {
+  return addTo(db, key, day, 1);
 }
 
 /**

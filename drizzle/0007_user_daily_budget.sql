@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "daily_budget_micro_usd" bigint;

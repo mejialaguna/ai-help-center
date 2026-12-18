@@ -242,7 +242,16 @@ describe('LessonReader', () => {
         type: 'error',
         message: 'You have used all 10 of today’s AI requests.',
         code: 'cap_reached',
-        usage: { kind: 'visitor', limit: 10, used: 10, remaining: 0 },
+        usage: {
+          kind: 'visitor',
+          limit: 10,
+          used: 10,
+          remaining: 0,
+          budgetUsd: 1,
+          spentUsd: 0.4,
+          budgetRemainingUsd: 0.6,
+          reached: 'requests',
+        },
       },
     ]);
     render(
