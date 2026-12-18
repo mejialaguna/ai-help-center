@@ -1,6 +1,8 @@
-import { z } from 'zod';
+import nodemailer from 'nodemailer';
 
 import { env } from '@/env';
+
+import type { Transporter } from 'nodemailer';
 
 export interface EmailMessage {
   to: string;
@@ -11,15 +13,32 @@ export interface EmailMessage {
 export type SendResult =
   { sent: true } | { sent: false; reason: 'not_configured' | 'failed' };
 
-const resendReply = z.object({ id: z.string() });
+// One SMTP connection setup per process, reused by every send.
+const holder = globalThis as { __mailer?: Transporter };
+
+function mailer(host: string, user: string, password: string): Transporter {
+  holder.__mailer ??= nodemailer.createTransport({
+    host,
+    port: env.SMTP_PORT,
+    secure: env.SMTP_PORT === 465,
+    // Port 587 must upgrade to TLS: never send the password in the clear.
+    requireTLS: env.SMTP_PORT !== 465,
+    auth: { user, pass: password },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+  });
+  return holder.__mailer;
+}
 
 /**
- * Sends a plain-text email through Resend. With no RESEND_API_KEY it sends
- * nothing; in development it prints the message to the server log so the
- * sign-in flow can be tried on a laptop.
+ * Sends a plain-text email over SMTP with Nodemailer. With no SMTP settings
+ * it sends nothing; in development it prints the message to the server log
+ * so the flows can be tried on a laptop.
  */
 export async function sendEmail(message: EmailMessage): Promise<SendResult> {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
+  const { SMTP_HOST, SMTP_USER, SMTP_PASSWORD } = env;
+  if (!SMTP_HOST || !SMTP_USER || !SMTP_PASSWORD) {
     if (env.NODE_ENV === 'development') {
       // eslint-disable-next-line no-console -- dev stand-in for an email
       console.info(
@@ -30,29 +49,20 @@ export async function sendEmail(message: EmailMessage): Promise<SendResult> {
   }
 
   try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-      }),
-      signal: AbortSignal.timeout(10_000),
+    await mailer(SMTP_HOST, SMTP_USER, SMTP_PASSWORD).sendMail({
+      from: env.EMAIL_FROM ?? SMTP_USER,
+      to: message.to,
+      subject: message.subject,
+      text: message.text,
     });
-    if (!response.ok || !resendReply.safeParse(await response.json()).success) {
-      // eslint-disable-next-line no-console -- server log for a failed send
-      console.error('Email send failed with status', response.status);
-      return { sent: false, reason: 'failed' };
-    }
     return { sent: true };
   } catch (error) {
+    // The error names the SMTP step that failed. It never holds the password.
     // eslint-disable-next-line no-console -- server log for a failed send
-    console.error('Email send failed', error);
+    console.error(
+      'Email send failed:',
+      error instanceof Error ? error.message : error,
+    );
     return { sent: false, reason: 'failed' };
   }
 }

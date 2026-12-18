@@ -31,49 +31,146 @@ made up.
 
 ## Run it
 
+You need Node.js 22 (the version CI uses) and npm. Nothing else: no
+database server, no API key, no email account.
+
+**1. Install and copy the settings file.**
+
 ```bash
 npm install
+cp .env.example .env
+```
+
+`.env` is ignored by git, so your keys stay on your computer. With the
+values in `.env.example`, the site runs in **demo mode**: a small extractive
+provider answers with quotes from the article, for free. Data goes to a local
+database in `.data/pglite` (PGlite: Postgres compiled to WebAssembly). The
+app makes the folder and the tables on the first start.
+
+**2. Create the first admin.** Run it in your own terminal, because it prints
+a temporary password. Stop `npm run dev` first if it is running: only one
+program can open the local database at a time.
+
+```bash
+npm run admin:create -- you@example.com
+```
+
+It prints a username and a temporary password once. Run it again with the
+same email to get a new temporary password.
+
+**3. Start the site.**
+
+```bash
 npm run dev
 ```
 
 Open http://localhost:3000. The home page explains the project, and
-http://localhost:3000/demo has the help center. With no setup the site runs
-in **demo mode**: a small extractive provider answers with quotes from the
-article. It needs no API key and costs nothing.
+http://localhost:3000/demo has the help center. Sign in at
+http://localhost:3000/login and choose your own password. The admin menu
+(**Admin ▾** → Settings) opens the request inbox at `/admin/requests`.
 
-To use Claude, create `.env.local`:
+**4. Try the account flow (optional).** In a private window, click
+**Request a seat** on `/login` and enter a new email. Approve it in the
+inbox. The new username and temporary password show once on the admin page.
+Each network can send 3 requests a day.
+
+### Optional settings
+
+Edit `.env`, then restart `npm run dev`. The app reads `.env` only at start.
+
+**Claude instead of demo mode.** It costs money per request.
 
 ```bash
 AI_PROVIDER=anthropic
 ANTHROPIC_API_KEY=your-key
 ```
 
-| Variable                   | Default           | What it does                                 |
-| -------------------------- | ----------------- | -------------------------------------------- |
-| `AI_PROVIDER`              | `mock`            | `mock` (free, no key) or `anthropic`         |
-| `AI_MODEL`                 | `claude-opus-5-5` | Model used when the provider is `anthropic`  |
-| `AI_RATE_LIMIT_PER_MINUTE` | `10`              | AI requests allowed per visitor per minute   |
-| `ANTHROPIC_API_KEY`        | none              | Read by the SDK. Needed only for `anthropic` |
-| `ANON_DAILY_LIMIT`         | `10`              | AI requests per day for a visitor            |
-| `USER_DAILY_LIMIT`         | `100`             | AI requests per day for a signed-in user     |
-| `DAILY_BUDGET_USD`         | `2`               | Site-wide AI spend per day before demo mode  |
-| `DATABASE_URL`             | none              | Postgres (Neon). Unset: local PGlite         |
-| `IP_HASH_SECRET`           | none              | Key for IP hashes. Required in production    |
-| `ADMIN_EMAILS`             | none              | Who gets an email about a new seat request   |
-| `RESEND_API_KEY`           | none              | Email sending. Optional                      |
-| `EMAIL_FROM`               | none              | Sender for emails. Optional                  |
-| `TURNSTILE_SECRET_KEY`     | none              | Bot check on the request form. Optional      |
+**Email.** Without these settings, nothing is sent: each email prints in the
+`npm run dev` terminal, and new credentials show only on the admin page.
+Any mailbox works through SMTP. With Gmail:
 
-`.env.example` lists them all with notes. With no `DATABASE_URL`, the site
-keeps its data in a local PGlite database in `.data/` (Postgres compiled to
-WebAssembly), so it runs with no setup. To use Neon:
+1. Turn on 2-step verification on the Google account.
+2. Make an app password at https://myaccount.google.com/apppasswords.
+3. Set these lines (use the app password, never the account password):
 
-1. Put `DATABASE_URL` and `IP_HASH_SECRET` in `.env.local`.
+```bash
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=you@gmail.com
+SMTP_PASSWORD=your-app-password
+EMAIL_FROM=AI Help Center <you@gmail.com>
+ADMIN_EMAILS=you@gmail.com
+```
+
+`ADMIN_EMAILS` gets a notice about each new request. It does not make anyone
+an admin; `npm run admin:create` does. A failed send prints
+`Email send failed:` and the reason in the terminal; `Invalid login` means a
+wrong app password.
+
+**Bot check.** Cloudflare's test keys always pass, so the form works locally:
+
+```bash
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
+```
+
+**Neon instead of the local database.**
+
+1. Set `DATABASE_URL` (the Neon connection string) and `IP_HASH_SECRET`
+   (`openssl rand -hex 32`) in `.env`.
 2. Run `npm run db:migrate` once. It creates the tables from `drizzle/`.
-3. Create the first admin: `npm run admin:create -- you@example.com`. It
-   prints a username and a temporary password. Sign in at `/login` and
-   choose your own password. With the local database, stop `npm run dev`
-   first: only one program can open it at a time.
+3. Run `npm run admin:create -- you@example.com` against it.
+
+Keep a separate database for local work. `DATABASE_URL` must be a Neon
+URL: the app talks to it with Neon's HTTP driver, so a plain local Postgres
+URL does not work. Leave it unset for the local database.
+
+### Every setting
+
+| Variable                         | Default           | What it does                                 |
+| -------------------------------- | ----------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`            | localhost:3000    | Public site address, used in emails          |
+| `AI_PROVIDER`                    | `mock`            | `mock` (free, no key) or `anthropic`         |
+| `AI_MODEL`                       | `claude-opus-5-5` | Model used when the provider is `anthropic`  |
+| `AI_RATE_LIMIT_PER_MINUTE`       | `10`              | AI requests allowed per visitor per minute   |
+| `ANTHROPIC_API_KEY`              | none              | Read by the SDK. Needed only for `anthropic` |
+| `ANON_DAILY_LIMIT`               | `10`              | AI requests per day for a visitor            |
+| `USER_DAILY_LIMIT`               | `100`             | AI requests per day for a signed-in user     |
+| `DAILY_BUDGET_USD`               | `2`               | Site-wide AI spend per day before demo mode  |
+| `DATABASE_URL`                   | none              | Postgres (Neon). Unset: local PGlite         |
+| `IP_HASH_SECRET`                 | none              | Key for IP hashes. Required in production    |
+| `ADMIN_EMAILS`                   | none              | Who gets an email about a new request        |
+| `SMTP_HOST`                      | none              | Mail server for emails. Optional             |
+| `SMTP_PORT`                      | `465`             | `465` (TLS) or `587` (STARTTLS)              |
+| `SMTP_USER`                      | none              | Mailbox address that sends the emails        |
+| `SMTP_PASSWORD`                  | none              | App password for that mailbox                |
+| `EMAIL_FROM`                     | `SMTP_USER`       | From line for emails. Optional               |
+| `TURNSTILE_SECRET_KEY`           | none              | Bot check on the request form. Optional      |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | none              | The bot check's public key. Optional         |
+
+`.env.example` lists them all with notes.
+
+### Local database chores
+
+Stop `npm run dev` first for each of these.
+
+- Start over with an empty database (deletes every account, request and
+  event): `rm -rf .data/pglite`, then create the admin again.
+- Open it in a database app such as TablePlus:
+  `npx -p @electric-sql/pglite-socket@0.3.4 pglite-server --db=.data/pglite --port=5433 --max-connections=4`,
+  then connect to `127.0.0.1:5433`, user `postgres`, database `postgres`,
+  no password, SSL off.
+
+### Checks
+
+```bash
+npm run check       # typecheck, lint, and tests
+npm run eval:check  # the eval set on the mock provider
+npm run build       # production build
+```
+
+Tests never use `.env`: `jest.env.ts` forces the mock provider and removes
+every key and database URL before a test runs.
 
 ## How it works
 

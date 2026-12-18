@@ -53,9 +53,16 @@ const schema = z.object({
         .filter((email) => email !== ''),
     ),
 
-  // Email (Resend). Unset: new usernames and temporary passwords show only on
-  // the admin page, and emails print to the server log in development.
-  RESEND_API_KEY: optional(z.string().min(1)),
+  // Email over SMTP (a normal mailbox, such as Gmail or Yahoo, with an app
+  // password). Unset: new usernames and temporary passwords show only on the
+  // admin page, and emails print to the server log in development.
+  SMTP_HOST: optional(z.string().min(1)),
+  // 465 uses TLS from the start; 587 upgrades with STARTTLS.
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: optional(z.string().min(1)),
+  SMTP_PASSWORD: optional(z.string().min(1)),
+  // The From line. Unset: SMTP_USER. Gmail and Yahoo send only from the
+  // mailbox's own address.
   EMAIL_FROM: optional(z.string().min(3)),
 
   // Cloudflare Turnstile bot check on the account request form. Optional.

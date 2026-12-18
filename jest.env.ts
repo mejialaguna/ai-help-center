@@ -6,7 +6,9 @@
 process.env.AI_PROVIDER = 'mock';
 delete process.env.ANTHROPIC_API_KEY;
 delete process.env.DATABASE_URL;
-delete process.env.RESEND_API_KEY;
+delete process.env.SMTP_HOST;
+delete process.env.SMTP_USER;
+delete process.env.SMTP_PASSWORD;
 delete process.env.EMAIL_FROM;
 delete process.env.TURNSTILE_SECRET_KEY;
 delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
