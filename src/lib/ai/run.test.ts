@@ -85,6 +85,22 @@ describe('runAi', () => {
     });
   });
 
+  it('passes the model to the provider and keeps each model in its own cache entry', async () => {
+    const provider = fakeProvider(async () => result());
+    const task: AiTask = { kind: 'ask', article, question: 'Two models?' };
+
+    await runAi(task, { provider, model: 'claude-haiku-5-5' });
+    await runAi(task, { provider, model: 'claude-opus-5-5' });
+
+    expect(provider.run).toHaveBeenCalledTimes(2);
+    expect(provider.run.mock.calls[0]?.[1]).toMatchObject({
+      model: 'claude-haiku-5-5',
+    });
+    expect(provider.run.mock.calls[1]?.[1]).toMatchObject({
+      model: 'claude-opus-5-5',
+    });
+  });
+
   it('does not cache a declined answer', async () => {
     const provider = fakeProvider(async () =>
       result({ text: '', status: 'refused' }),

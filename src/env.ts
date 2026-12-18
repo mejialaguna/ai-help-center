@@ -26,7 +26,10 @@ const schema = z.object({
   // 'mock' needs no credentials and costs nothing (demo, tests, CI).
   // 'anthropic' calls the Claude API; the SDK reads ANTHROPIC_API_KEY itself.
   AI_PROVIDER: z.enum(['mock', 'anthropic']).default('mock'),
-  AI_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  AI_MODEL: z.string().min(1).default('claude-sonnet-5-5'),
+  // The Fernhill demo articles are short and invented, so a small model
+  // answers them well and costs far less. Visitor sessions use AI_MODEL.
+  AI_DEMO_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
 
   // Usage caps. A day is a UTC calendar day.

@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 
 import Link from 'next/link';
 
+import { DemoNotice } from '@/components/demo-notice';
+
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -25,10 +27,7 @@ export default function DemoLayout({
           <Link href='/demo' className='font-serif text-lg font-bold'>
             Fernhill Help Center
           </Link>
-          <p className='text-sm text-stone-700'>
-            Demo. Fernhill is a made-up product, and every rule and number in
-            these articles is made up.
-          </p>
+          <DemoNotice />
         </div>
       </div>
       {children}

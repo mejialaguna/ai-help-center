@@ -156,7 +156,7 @@ export default async function DashboardPage(): Promise<ReactNode> {
         <strong>
           {env.AI_PROVIDER === 'mock'
             ? 'demo mode (no AI model, no cost)'
-            : env.AI_MODEL}
+            : `${env.AI_MODEL} (demo articles: ${env.AI_DEMO_MODEL})`}
         </strong>
         .
       </p>

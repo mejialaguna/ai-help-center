@@ -33,6 +33,8 @@ export interface ProviderResult {
 }
 
 export interface ProviderOptions {
+  /** The model to ask. Unset: the provider's default (`AI_MODEL`). */
+  model?: string;
   onText: (delta: string) => void;
   signal?: AbortSignal;
 }

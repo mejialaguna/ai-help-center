@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
+import { env } from '@/env';
 
 import { anthropicProvider } from './anthropic-provider';
 
@@ -57,6 +58,35 @@ describe('anthropicProvider', () => {
       cache_control: { type: 'ephemeral' },
     });
     expect(question?.text).toContain('When do reminders stop?');
+  });
+
+  it('asks AI_MODEL with the server-side fallback by default', async () => {
+    reply({ content: [] });
+
+    await anthropicProvider.run(
+      { kind: 'summary', article },
+      { onText: () => {} },
+    );
+
+    expect(stream.mock.lastCall?.[0]).toMatchObject({
+      model: env.AI_MODEL,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+    });
+  });
+
+  it('asks the model it is given, with no fallback for Haiku', async () => {
+    reply({ content: [], model: 'claude-haiku-5-5' });
+
+    await anthropicProvider.run(
+      { kind: 'summary', article },
+      { onText: () => {}, model: 'claude-haiku-5-5' },
+    );
+
+    const [request] = stream.mock.lastCall as [Record<string, unknown>];
+    expect(request.model).toBe('claude-haiku-5-5');
+    expect(request).not.toHaveProperty('fallbacks');
+    expect(request).not.toHaveProperty('betas');
   });
 
   it('joins text blocks and maps each citation to its paragraph', async () => {
