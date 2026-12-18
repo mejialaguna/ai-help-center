@@ -44,10 +44,6 @@ export default function RootLayout({
           </div>
         </header>
         {children}
-        <footer className='mx-auto max-w-5xl px-4 py-8 text-sm text-stone-600'>
-          Portfolio project. Fernhill is not a real product, and every rule and
-          number in the demo is made up.
-        </footer>
       </body>
     </html>
   );
