@@ -77,7 +77,22 @@ pull request whose author has no write access. CI runs on all of them.
 1. Push the repo to GitHub.
 2. Install the Claude GitHub app on the repo. In Claude Code, run
    `/install-github-app`. You must be an admin of the repo.
-3. Check that the repo has a secret named `ANTHROPIC_API_KEY`.
+3. Connect the workflows to Anthropic with workload identity federation, so
+   no API key is stored in GitHub. Each job trades its GitHub OIDC token for a
+   short-lived Anthropic token. It is billed like an API key.
+   - In the Anthropic Console, open Workload identity
+     (`https://platform.claude.com/keys/workload-identity`), click
+     **Connect workload**, and pick **GitHub Actions**. You need the admin
+     role in the Anthropic organization.
+   - Scope the rule to this one repository: `repo:<owner>/<repo>:*`. Reviews
+     run on pull requests and the implement job runs from issues on `main`,
+     so a rule for `main` alone would block the reviews. Never use a rule
+     that covers every repository of the owner.
+   - In GitHub, under Settings → Secrets and variables → Actions →
+     **Variables**, add `ANTHROPIC_FEDERATION_RULE_ID` (starts with `fdrl_`)
+     and `ANTHROPIC_ORGANIZATION_ID`.
+   - Do not add an `ANTHROPIC_API_KEY` secret: the SDK prefers a key over
+     federation.
 4. Create a label named `ai-task`.
 5. Protect `main`: require a pull request and a passing CI run.
 6. Open an issue with the "Task for Claude" form, then add the label.
