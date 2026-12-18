@@ -119,6 +119,31 @@ describe('LessonReader', () => {
     ).toBeInTheDocument();
   });
 
+  it('marks a saved answer that was cut short, such as a quiz cut off with no text', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[
+          lessonTurn,
+          {
+            kind: 'ask',
+            question: QUIZ_ME_MESSAGE,
+            answer: '',
+            refused: false,
+            truncated: true,
+            fallback: false,
+          },
+        ]}
+      />,
+    );
+
+    expect(
+      screen.getByText('This answer was cut short. Ask again.'),
+    ).toBeInTheDocument();
+  });
+
   it('takes no more questions once the lesson has had all of them', () => {
     const asked: LessonTurn[] = Array.from(
       { length: MAX_LESSON_QUESTIONS },

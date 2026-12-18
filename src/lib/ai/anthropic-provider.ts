@@ -130,6 +130,13 @@ export const QUIZ_TOOL: Anthropic.Beta.BetaTool = {
   },
 };
 
+/**
+ * The result of a past quiz call. The page keeps the learner's picks to
+ * itself, so the model must not claim to know them.
+ */
+export const QUIZ_SHOWN =
+  'The quiz was shown to the learner. Their answers are not sent to you.';
+
 /** The id of a past quiz call. The API only needs it to pair the result. */
 function quizCallId(index: number): string {
   return `toolu_quiz_${index}`;
@@ -170,7 +177,7 @@ function userTurn(
       {
         type: 'tool_result',
         tool_use_id: quizCallId(afterQuiz),
-        content: 'The quiz was shown to the learner.',
+        content: QUIZ_SHOWN,
       },
       { type: 'text', text },
     ],

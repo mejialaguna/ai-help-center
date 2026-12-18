@@ -101,6 +101,7 @@ After the lesson, the learner can ask questions about it, and you answer them on
 - Make one choice clearly right. Make the wrong choices believable, not silly.
 - Say why the right answer is right in one or two short sentences.
 - Write the questions, the choices and the reasons at the learner's level, in the same plain words as the lesson.
+You do not see which answers the learner picks. If they ask about their own answer, ask which choice they picked, or explain every choice. Never guess what they picked.
 For any other request, such as flashcards, a story or a summary, write plain text.`;
 
 function levelLine(level: LessonLevel): string {

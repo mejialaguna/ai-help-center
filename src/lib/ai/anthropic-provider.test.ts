@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
 
-import { anthropicProvider, QUIZ_TOOL } from './anthropic-provider';
+import { anthropicProvider, QUIZ_SHOWN, QUIZ_TOOL } from './anthropic-provider';
 import { LEARN_SYSTEM_PROMPT } from './prompts';
 
 import type { Quiz } from './quiz';
@@ -302,7 +302,7 @@ describe('anthropicProvider', () => {
       {
         type: 'tool_result',
         tool_use_id: 'toolu_quiz_0',
-        content: 'The quiz was shown to the learner.',
+        content: QUIZ_SHOWN,
       },
       { type: 'text', text: expect.stringContaining('Why was 1 wrong?') },
     ]);

@@ -330,6 +330,12 @@ export function LessonReader({
                     <Paragraphs text={turn.answer} />
                   )}
                   {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
+                  {turn.truncated && !turn.fallback && !turn.quiz && (
+                    // A quiz cut off at the output limit has no text at all.
+                    <p className='mt-2 font-label text-sm font-semibold text-magenta-ink'>
+                      This answer was cut short. Ask again.
+                    </p>
+                  )}
                 </div>
               </li>
             ))}
