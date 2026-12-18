@@ -5,6 +5,7 @@ import {
   accountRequests,
   authSessions,
   events,
+  helpSessions,
   usageDaily,
 } from '@/lib/db/schema';
 import { utcDay } from '@/lib/usage';
@@ -16,8 +17,8 @@ const holder = globalThis as { __lastCleanup?: number };
 
 /**
  * Deletes what the site no longer needs: denied requests after 30 days (the
- * request form says so), expired sessions, old counters,
- * and events after 90 days. It runs at most once an hour per process.
+ * request form says so), expired sign-in sessions, expired help sessions
+ * (with their questions and answers), old counters, and events after 90 days. It runs at most once an hour per process.
  */
 export async function cleanupIfDue(
   db: Db,
@@ -41,6 +42,7 @@ export async function cleanupIfDue(
       ),
     );
   await db.delete(authSessions).where(lt(authSessions.expiresAt, now));
+  await db.delete(helpSessions).where(lt(helpSessions.expiresAt, now));
   await db.delete(usageDaily).where(lt(usageDaily.day, utcDay(ago(7))));
   await db.delete(events).where(lt(events.at, ago(90)));
   return true;

@@ -36,6 +36,20 @@
       "when": 1797607618280,
       "tag": "0004_temporary_password_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797608602471,
+      "tag": "0005_help_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797615184618,
+      "tag": "0006_turn_fallback",
+      "breakpoints": true
     }
   ]
 }

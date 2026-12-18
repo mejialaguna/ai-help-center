@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { findUserBySession, verifyCredentials } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
 import { users } from '@/lib/db/schema';
+import { createSession, getSession } from '@/lib/sources/sessions';
 import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
 
 import { POST } from './route';
@@ -117,5 +118,38 @@ describe('POST /api/auth/password', () => {
     expect(
       await verifyCredentials(db, 'stale', 'a long new password'),
     ).toBeNull();
+  });
+
+  it('moves this browser’s sessions to the user who replaces a temporary password', async () => {
+    const db = await getDb();
+    const { cookie, user } = await makeUser(db, 'newbie@example.com', 'user', {
+      mustChangePassword: true,
+    });
+    const visitorId = '7b3e2d4f-0c8e-4f6a-9b2c-3d4e5f6a7b8c';
+    const session = await createSession(
+      db,
+      { kind: 'visitor', visitorId },
+      {
+        title: 'Notes',
+        paragraphs: ['A note.'],
+        totalChars: 7,
+        truncated: false,
+      },
+      { kind: 'text' },
+    );
+    const response = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'a long new password' },
+        { cookie: `${cookie}; ahc_visitor=${visitorId}` },
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await getSession(db, session.article.slug, {
+        kind: 'user',
+        userId: user.id,
+      }),
+    ).toBeDefined();
   });
 });

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 
 import { AccountNav } from '@/components/account-nav';
+import { HomeLink } from '@/components/home-link';
 
 import type { Metadata } from 'next';
 
@@ -28,8 +29,12 @@ export default function RootLayout({
               AI Help Center
             </Link>
             <nav aria-label='Main' className='flex gap-5 text-sm'>
+              <HomeLink />
               <Link href='/demo' className='hover:underline'>
                 Demo
+              </Link>
+              <Link href='/sessions' className='hover:underline'>
+                My sessions
               </Link>
               <Link href='/dashboard' className='hover:underline'>
                 AI dashboard

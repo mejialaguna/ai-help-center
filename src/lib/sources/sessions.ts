@@ -1,18 +1,26 @@
 import { randomBytes } from 'node:crypto';
 
+import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+
 import type { Article } from '@/content/articles';
-import { ResponseCache } from '@/lib/ai/cache';
+import type { Db } from '@/lib/db/client';
+import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
+import type { Owner } from '@/lib/owner';
 
 import type { ExtractedDocument } from './extract';
 
 export type SessionSource = { kind: 'url'; url: string } | { kind: 'text' };
 
-/** A page or a paste a visitor brought, ready for the AI features. */
+/** A page or a paste someone brought, ready for the AI features. */
 export interface HelpSession {
+  id: string;
   article: Article;
+  /** The owner's own name for it. Null: the document title is shown. */
+  name: string | null;
   source: SessionSource;
   limits: SessionLimits;
-  createdAt: number;
+  createdAt: Date;
+  expiresAt: Date;
 }
 
 /** What the limits left out, so the page can warn the reader. */
@@ -25,31 +33,60 @@ export interface SessionLimits {
   pageCut: boolean;
 }
 
+/** One summary or question in a session, and its answer. */
+export interface SessionTurn {
+  id: string;
+  kind: 'summary' | 'ask';
+  question: string | null;
+  answer: string;
+  citedParagraphs: number[];
+  status: string;
+  /** No AI model wrote it: the answer is quoted from the document. */
+  fallback: boolean;
+  createdAt: Date;
+}
+
+/** One row of the My sessions list. */
+export interface SessionSummary {
+  slug: string;
+  name: string;
+  source: SessionSource;
+  turns: number;
+  createdAt: Date;
+  expiresAt: Date;
+}
+
 export function isPartial(limits: SessionLimits): boolean {
   return limits.pageCut || limits.keptChars < limits.totalChars;
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
 /**
- * Sessions expire, so the site cannot become a long-term host for text that
- * strangers paste. They live in memory in one server process, like the
- * response cache; a shared store with a TTL (Redis, Vercel KV) is the
- * production step.
+ * How long a session is kept, from when it was made. Sessions expire, so the
+ * site does not become a long-term host for text that strangers paste.
  */
-export const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const MAX_SESSIONS = 500;
+export const SESSION_TTL_MS: Record<Owner['kind'], number> = {
+  user: 30 * 24 * HOUR_MS,
+  visitor: 24 * HOUR_MS,
+};
+
+/** The most sessions one owner keeps. A new one past this drops the oldest. */
+export const MAX_SESSIONS: Record<Owner['kind'], number> = {
+  user: 50,
+  visitor: 10,
+};
+
+/**
+ * New sessions the whole site saves per UTC day. The per-owner cap does not
+ * bound the total: a client that drops its visitor cookie is a new owner
+ * each time. This one does.
+ */
+export const MAX_NEW_SESSIONS_PER_DAY = 2000;
+
+export const MAX_NAME_CHARS = 80;
 
 export const SESSION_SLUG = /^[a-z0-9-]{1,60}$/;
-
-// On globalThis so the API route and the page share one store in dev too.
-const holder = globalThis as { __helpSessions?: ResponseCache<HelpSession> };
-
-function store(): ResponseCache<HelpSession> {
-  holder.__helpSessions ??= new ResponseCache<HelpSession>(
-    MAX_SESSIONS,
-    SESSION_TTL_MS,
-  );
-  return holder.__helpSessions;
-}
 
 /** A readable start from the title, and a random end nobody can guess. */
 export function makeSlug(title: string): string {
@@ -64,33 +101,237 @@ export function makeSlug(title: string): string {
   return `${base || 'page'}-${suffix}`;
 }
 
-export function createSession(
+function ownedBy(owner: Owner): ReturnType<typeof and> {
+  return owner.kind === 'user'
+    ? eq(helpSessions.userId, owner.userId)
+    : and(
+        eq(helpSessions.visitorId, owner.visitorId),
+        isNull(helpSessions.userId),
+      );
+}
+
+type SessionRow = typeof helpSessions.$inferSelect;
+
+function toSession(row: SessionRow): HelpSession {
+  return {
+    id: row.id,
+    article: {
+      slug: row.slug,
+      section: row.section,
+      title: row.title,
+      intro: '',
+      paragraphs: row.paragraphs,
+    },
+    name: row.name,
+    source:
+      row.sourceKind === 'url' && row.sourceUrl
+        ? { kind: 'url', url: row.sourceUrl }
+        : { kind: 'text' },
+    limits: {
+      keptChars: row.keptChars,
+      totalChars: row.totalChars,
+      pageCut: row.pageCut,
+    },
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  };
+}
+
+export async function createSession(
+  db: Db,
+  owner: Owner,
   document: ExtractedDocument,
   source: SessionSource,
-  options: { pageCut?: boolean; now?: number } = {},
-): HelpSession {
-  const slug = makeSlug(document.title);
-  const session: HelpSession = {
-    article: {
-      slug,
+  options: { pageCut?: boolean; now?: Date } = {},
+): Promise<HelpSession> {
+  const now = options.now ?? new Date();
+  const [row] = await db
+    .insert(helpSessions)
+    .values({
+      slug: makeSlug(document.title),
+      userId: owner.kind === 'user' ? owner.userId : null,
+      visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
+      title: document.title,
       section:
         source.kind === 'url' ? new URL(source.url).hostname : 'Pasted text',
-      title: document.title,
-      intro: '',
+      sourceKind: source.kind,
+      sourceUrl: source.kind === 'url' ? source.url : null,
       paragraphs: document.paragraphs,
-    },
-    source,
-    limits: {
       keptChars: document.paragraphs.join('\n\n').length,
       totalChars: document.totalChars,
       pageCut: options.pageCut ?? false,
-    },
-    createdAt: options.now ?? Date.now(),
-  };
-  store().set(slug, session);
-  return session;
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + SESSION_TTL_MS[owner.kind]),
+    })
+    .returning();
+  if (!row) {
+    throw new Error('Session not created');
+  }
+  await dropOldest(db, owner);
+  return toSession(row);
 }
 
-export function getSession(slug: string): HelpSession | undefined {
-  return SESSION_SLUG.test(slug) ? store().get(slug) : undefined;
+/** Keeps the newest MAX_SESSIONS of an owner's sessions. */
+async function dropOldest(db: Db, owner: Owner): Promise<void> {
+  const extra = await db
+    .select({ id: helpSessions.id })
+    .from(helpSessions)
+    .where(ownedBy(owner))
+    .orderBy(desc(helpSessions.createdAt))
+    .offset(MAX_SESSIONS[owner.kind]);
+  if (extra.length > 0) {
+    await db.delete(helpSessions).where(
+      inArray(
+        helpSessions.id,
+        extra.map((row) => row.id),
+      ),
+    );
+  }
+}
+
+/** The owner's session for this slug, if it has not expired. */
+export async function getSession(
+  db: Db,
+  slug: string,
+  owner: Owner | null,
+): Promise<HelpSession | undefined> {
+  if (!owner || !SESSION_SLUG.test(slug)) {
+    return undefined;
+  }
+  const [row] = await db
+    .select()
+    .from(helpSessions)
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+      ),
+    );
+  return row ? toSession(row) : undefined;
+}
+
+/** The owner's sessions that have not expired, newest first. */
+export async function listSessions(
+  db: Db,
+  owner: Owner | null,
+): Promise<SessionSummary[]> {
+  if (!owner) {
+    return [];
+  }
+  const rows = await db
+    .select({
+      slug: helpSessions.slug,
+      title: helpSessions.title,
+      name: helpSessions.name,
+      sourceKind: helpSessions.sourceKind,
+      sourceUrl: helpSessions.sourceUrl,
+      createdAt: helpSessions.createdAt,
+      expiresAt: helpSessions.expiresAt,
+      turns: count(helpSessionTurns.id),
+    })
+    .from(helpSessions)
+    .leftJoin(helpSessionTurns, eq(helpSessionTurns.sessionId, helpSessions.id))
+    .where(and(ownedBy(owner), gt(helpSessions.expiresAt, new Date())))
+    .groupBy(helpSessions.id)
+    .orderBy(desc(helpSessions.createdAt));
+  return rows.map((row) => ({
+    slug: row.slug,
+    name: row.name ?? row.title,
+    source:
+      row.sourceKind === 'url' && row.sourceUrl
+        ? { kind: 'url', url: row.sourceUrl }
+        : { kind: 'text' },
+    turns: Number(row.turns),
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  }));
+}
+
+/** Gives a session the owner's own name. Null or blank goes back to the title. */
+export async function renameSession(
+  db: Db,
+  slug: string,
+  owner: Owner,
+  name: string | null,
+): Promise<boolean> {
+  const trimmed = name?.trim() ?? '';
+  const rows = await db
+    .update(helpSessions)
+    .set({ name: trimmed === '' ? null : trimmed.slice(0, MAX_NAME_CHARS) })
+    .where(and(eq(helpSessions.slug, slug), ownedBy(owner)))
+    .returning({ id: helpSessions.id });
+  return rows.length > 0;
+}
+
+/** Deletes a session and its questions and answers. */
+export async function deleteSession(
+  db: Db,
+  slug: string,
+  owner: Owner,
+): Promise<boolean> {
+  const rows = await db
+    .delete(helpSessions)
+    .where(and(eq(helpSessions.slug, slug), ownedBy(owner)))
+    .returning({ id: helpSessions.id });
+  return rows.length > 0;
+}
+
+/** A session's questions and answers, oldest first. */
+export async function listTurns(
+  db: Db,
+  sessionId: string,
+): Promise<SessionTurn[]> {
+  return db
+    .select({
+      id: helpSessionTurns.id,
+      kind: helpSessionTurns.kind,
+      question: helpSessionTurns.question,
+      answer: helpSessionTurns.answer,
+      citedParagraphs: helpSessionTurns.citedParagraphs,
+      status: helpSessionTurns.status,
+      fallback: helpSessionTurns.fallback,
+      createdAt: helpSessionTurns.createdAt,
+    })
+    .from(helpSessionTurns)
+    .where(eq(helpSessionTurns.sessionId, sessionId))
+    .orderBy(helpSessionTurns.createdAt);
+}
+
+export async function addTurn(
+  db: Db,
+  sessionId: string,
+  turn: Pick<
+    SessionTurn,
+    'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status' | 'fallback'
+  >,
+): Promise<void> {
+  await db.insert(helpSessionTurns).values({ sessionId, ...turn });
+}
+
+/**
+ * When a visitor signs in, their browser's sessions become theirs, kept as
+ * long as a user's (from when each was made).
+ */
+export async function claimVisitorSessions(
+  db: Db,
+  visitorId: string,
+  userId: string,
+): Promise<void> {
+  await db
+    .update(helpSessions)
+    .set({
+      userId,
+      visitorId: null,
+      expiresAt: sql`${helpSessions.createdAt} + ${`${SESSION_TTL_MS.user / 1000} seconds`}::interval`,
+    })
+    .where(
+      and(
+        eq(helpSessions.visitorId, visitorId),
+        isNull(helpSessions.userId),
+        // An expired session stays gone: sign-in must not bring it back.
+        gt(helpSessions.expiresAt, new Date()),
+      ),
+    );
+  await dropOldest(db, { kind: 'user', userId });
 }

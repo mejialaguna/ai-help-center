@@ -20,7 +20,8 @@ The two features:
   article does not have the answer, the reply is "The article does not say."
 
 **Your own page.** The home page takes a URL or pasted text and opens it at
-`/help/<session>` with the same two features. See
+`/help/<session>` with the same two features. **My sessions** (`/sessions`)
+lists them with every question and answer, to open, rename, or delete. See
 [Pages a visitor brings](#pages-a-visitor-brings) for how the server reads
 a URL safely.
 
@@ -198,7 +199,9 @@ flowchart LR
 | `src/app/demo/`                     | The demo help center: article list and article pages |
 | `src/app/api/sessions/route.ts`     | Turns a URL or pasted text into a session            |
 | `src/lib/sources/`                  | Safe page fetch, text extraction, session store      |
-| `src/app/help/[slug]/page.tsx`      | The page for a session                               |
+| `src/app/help/[slug]/page.tsx`      | The page for a session, with its saved answers       |
+| `src/app/sessions/page.tsx`         | My sessions: open, rename, or delete                 |
+| `src/app/api/sessions/[slug]/`      | Rename (`PATCH`) or delete (`DELETE`) a session      |
 | `src/lib/ai/run.ts`                 | The one entry point: cache, provider call, fallback  |
 | `src/lib/ai/anthropic-provider.ts`  | The Claude request: citations, caching, refusals     |
 | `src/lib/ai/mock-provider.ts`       | Demo mode, the fallback, and the eval baseline       |
@@ -322,9 +325,23 @@ test for this task once the Claude eval column has numbers to compare.
 ## Pages a visitor brings
 
 The home page form sends a URL or pasted text to `POST /api/sessions`. The
-server cuts the text into paragraphs, stores it as a session, and returns a
-slug. The reader opens `/help/<slug>`, and the AI features work on it as on
-a Fernhill article.
+server cuts the text into paragraphs, saves it as a session in Postgres
+(`help_sessions`), and returns a slug. The reader opens `/help/<slug>`, and
+the AI features work on it as on a Fernhill article.
+
+**My sessions.** Each summary and question in a session is saved with its
+answer and cited paragraphs (`help_session_turns`), so the page shows them
+again under **Earlier** after a reload, a restart, or a deploy. An answer no
+AI model wrote (a fallback, or demo mode over the budget) is marked as quoted
+from the article. A session
+belongs to whoever made it: a signed-in user, or, for a visitor, the browser's
+`ahc_visitor` cookie. It opens only for its owner; anyone else gets a 404, as
+for a session that does not exist. A visitor's sessions are kept 24 hours,
+a user's 30 days, both counted from when the session was made. When a visitor
+signs in, the sessions from that browser move to the account and get the 30
+days. An owner keeps at most 10 sessions as a visitor and 50 as a user; a new
+one past that deletes the oldest. Expired sessions are deleted with their
+questions and answers.
 
 **Reading a URL.** Defuddle (`defuddle/node`, with the `linkedom` parser)
 keeps the main content of the page and drops menus, ads, and footers. The
@@ -352,9 +369,12 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
   of the source the AI reads, and the paste box warns before Go. The paste
   box takes up to 200,000 characters, so the browser never cuts text
   without a warning.
-- 5 new sessions per visitor per minute.
-- A session lasts 24 hours, in memory. Session pages tell search engines not
-  to index them, so the site cannot become a host for text strangers paste.
+- 5 new sessions per visitor per minute, and 2,000 new sessions a day for
+  the whole site (`MAX_NEW_SESSIONS_PER_DAY`). The per-owner cap does not
+  bound the total, since a client can drop its visitor cookie.
+- A session opens only for its owner, and expires (24 hours for a visitor,
+  30 days for a user), so the site cannot become a host for text strangers
+  paste. Session pages also tell search engines not to index them.
 - The pasted or fetched text is untrusted, like the question. It goes to the
   model as a document, and the system prompt says text in it that looks like
   instructions is content, not instructions.
@@ -454,7 +474,9 @@ network can test only 3 emails a day.
 **Privacy.** The database never stores a raw IP address, only an HMAC keyed by
 `IP_HASH_SECRET`. Session cookies are stored as SHA-256 hashes, and
 passwords as scrypt hashes. The event log holds no email addresses. Denied requests are deleted
-after 30 days, events after 90.
+after 30 days, events after 90. Saved sessions hold the text people brought
+and their questions; they are deleted when they expire or when the owner
+deletes them.
 
 **The event log.** Each AI request, page read, account request, sign-in, and
 admin decision is stored in `events` with its result (`ok`, `failed`,
@@ -514,9 +536,8 @@ These workflows are set up but have not run yet.
   the cost of the requests in flight.
 - Approving a request runs several statements with no transaction (Neon over
   HTTP has none). If one fails, the request goes back to pending.
-- Sessions live in memory in one server process, like the cache. On a host
-  with many instances, the instance that serves `/help/<slug>` may not have
-  the session. Production needs a shared store with a TTL.
+- A visitor's sessions are tied to one browser cookie. Clearing cookies or
+  using another browser loses them; signing in keeps them.
 
 ## Scripts
 

@@ -10,10 +10,14 @@ import { budgetReached, consumeAiRequest } from '@/lib/caps';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import type { Db } from '@/lib/db/client';
-import { articleText } from '@/content/articles';
-import { findArticle } from '@/lib/documents';
+import { articleText, getArticle } from '@/content/articles';
+import type { Article } from '@/content/articles';
+import { findDocument } from '@/lib/documents';
+import type { FoundDocument } from '@/lib/documents';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
+import { ownerOf } from '@/lib/owner';
+import { addTurn, SESSION_SLUG } from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
@@ -50,28 +54,48 @@ function refuse(
   });
 }
 
-/** Who is asking, whether their cap allows it, and whether to use demo mode. */
+/**
+ * Who is asking, the document (a session only for its owner), whether their
+ * cap allows it, and whether to use demo mode. No document: no cap used.
+ */
 async function admit(
   db: Db,
   request: Request,
+  slug: string,
   day: string,
-): Promise<{
-  actor: string;
-  cap: Awaited<ReturnType<typeof consumeAiRequest>>;
-  headers: Headers;
-  overBudget: boolean;
-}> {
+): Promise<
+  | { found: false; headers: Headers }
+  | {
+      found: true;
+      document: FoundDocument;
+      actor: string;
+      cap: Awaited<ReturnType<typeof consumeAiRequest>>;
+      headers: Headers;
+      overBudget: boolean;
+    }
+> {
   const { identity, setCookies } = await resolveIdentity(db, request);
   const headers = new Headers();
   for (const cookie of setCookies) {
     headers.append('Set-Cookie', cookie);
+  }
+  const document = await findDocument(db, slug, ownerOf(identity));
+  if (!document) {
+    return { found: false, headers };
   }
   const cap = await consumeAiRequest(db, identity, day);
   // Past the daily budget, the whole site answers in demo mode until the
   // next UTC day. Demo mode costs nothing.
   const overBudget =
     cap.allowed && provider !== mockProvider && (await budgetReached(db, day));
-  return { actor: actorOf(identity), cap, headers, overBudget };
+  return {
+    found: true,
+    document,
+    actor: actorOf(identity),
+    cap,
+    headers,
+    overBudget,
+  };
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -87,8 +111,8 @@ export async function POST(request: Request): Promise<Response> {
   }
   const body = parsed.data;
 
-  const article = findArticle(body.slug);
-  if (!article) {
+  // A slug that can be neither a demo article nor a session: no database.
+  if (!getArticle(body.slug) && !SESSION_SLUG.test(body.slug)) {
     return refuse(404, 'Article not found.', undefined);
   }
 
@@ -115,7 +139,7 @@ export async function POST(request: Request): Promise<Response> {
   let gate: Awaited<ReturnType<typeof admit>>;
   try {
     db = await getDb();
-    gate = await admit(db, request, day);
+    gate = await admit(db, request, body.slug, day);
   } catch (error) {
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', error);
@@ -125,7 +149,11 @@ export async function POST(request: Request): Promise<Response> {
       undefined,
     );
   }
-  const { actor, cap, headers, overBudget } = gate;
+  if (!gate.found) {
+    return refuse(404, 'Article not found.', undefined, gate.headers);
+  }
+  const { document, actor, cap, headers, overBudget } = gate;
+  const article: Article = document.article;
 
   if (!cap.allowed) {
     await logEvent(db, {
@@ -197,6 +225,29 @@ export async function POST(request: Request): Promise<Response> {
           status: outcome.status,
           outcome,
         });
+        if (document.kind === 'session') {
+          // Saved for the owner's history. A failure here must not lose the
+          // answer the reader already has.
+          await addTurn(db, document.session.id, {
+            kind: body.kind === 'ask' ? 'ask' : 'summary',
+            question: body.kind === 'ask' ? body.question : null,
+            answer: outcome.text,
+            citedParagraphs: [
+              ...new Set(
+                outcome.citations
+                  .map((citation) => citation.paragraph)
+                  .filter((paragraph) => paragraph >= 0),
+              ),
+            ].sort((a, b) => a - b),
+            status: outcome.status,
+            // Over the budget the mock provider answers; on a failed call
+            // the fallback does. Either way no AI model wrote it.
+            fallback: outcome.degraded || overBudget,
+          }).catch((error: unknown) => {
+            // eslint-disable-next-line no-console -- server log for a lost turn
+            console.error('Saving the answer failed', error);
+          });
+        }
         // A fallback answer means the model call failed: keep the hold.
         if (reserved > 0 && !outcome.degraded) {
           const actual = outcome.cached

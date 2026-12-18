@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import type { EventStatus } from '@/lib/events';
+import { actorOf, resolveIdentity } from '@/lib/identity';
+import { ownerOf } from '@/lib/owner';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
@@ -15,8 +18,13 @@ import type { ExtractedDocument } from '@/lib/sources/extract';
 import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
 import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
-import { createSession, isPartial } from '@/lib/sources/sessions';
+import {
+  createSession,
+  isPartial,
+  MAX_NEW_SESSIONS_PER_DAY,
+} from '@/lib/sources/sessions';
 import type { SessionSource } from '@/lib/sources/sessions';
+import { increment, utcDay } from '@/lib/usage';
 
 const bodySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('url'), url: z.string().trim().min(1).max(2048) }),
@@ -97,19 +105,25 @@ async function fromUrl(url: string, signal: AbortSignal): Promise<Created> {
   };
 }
 
-/**
- * Turns a URL or pasted text into a session the AI features can use, and
- * returns its slug. The page lives at /help/<slug>.
- */
-/** Logs the outcome. Pages work without the database, so a failure is ignored. */
+/** Logs the outcome. A logging failure is ignored. */
 async function log(
   status: EventStatus,
   detail: Record<string, unknown> = {},
+  actor?: string,
 ): Promise<void> {
   const db = await getDb().catch(() => null);
-  await logEvent(db, { type: 'session.create', status, detail });
+  await logEvent(db, {
+    type: 'session.create',
+    status,
+    detail,
+    ...(actor ? { actor } : {}),
+  });
 }
 
+/**
+ * Turns a URL or pasted text into a session the AI features can use, saved
+ * for its owner, and returns its slug. The page lives at /help/<slug>.
+ */
 export async function POST(request: Request): Promise<Response> {
   // Only this site's own JSON requests: see the same check in /api/ai.
   if (!isSameOrigin(request) || !isJson(request)) {
@@ -142,6 +156,24 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
+  // The site-wide daily cap, checked before any page is fetched. Counted
+  // first, in one statement, so requests at the same moment cannot all pass.
+  try {
+    const db = await getDb();
+    const today = await increment(db, 'sessions-total', utcDay());
+    if (today > MAX_NEW_SESSIONS_PER_DAY) {
+      await log('cap_reached', { source: body.type });
+      return error(
+        429,
+        'The site has saved all the new sessions it can today. Try again tomorrow (UTC).',
+      );
+    }
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a database failure
+    console.error('Database unavailable', caught);
+    return error(503, 'The service is not available right now. Try again.');
+  }
+
   let result: Created;
   try {
     result =
@@ -169,16 +201,54 @@ export async function POST(request: Request): Promise<Response> {
     return error(422, NO_TEXT);
   }
 
-  const session = createSession(result.document, result.source, {
-    pageCut: result.pageCut,
-  });
-  await log('ok', {
-    source: body.type,
-    partial: isPartial(session.limits),
-    chars: session.limits.keptChars,
-  });
+  // Sessions are saved for their owner: a signed-in user, or this browser.
+  let saved: {
+    slug: string;
+    partial: boolean;
+    actor: string;
+    cookies: string[];
+  };
+  try {
+    const db = await getDb();
+    const { identity, setCookies } = await resolveIdentity(db, request);
+    const session = await createSession(
+      db,
+      ownerOf(identity),
+      result.document,
+      result.source,
+      { pageCut: result.pageCut },
+    );
+    // Deletes expired sessions (and other old rows), at most once an hour.
+    // Here because new sessions are what fills the table.
+    await cleanupIfDue(db).catch(() => false);
+    saved = {
+      slug: session.article.slug,
+      partial: isPartial(session.limits),
+      actor: actorOf(identity),
+      cookies: setCookies,
+    };
+    await log(
+      'ok',
+      {
+        source: body.type,
+        partial: saved.partial,
+        chars: session.limits.keptChars,
+      },
+      saved.actor,
+    );
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a failed save
+    console.error('Session save failed', caught);
+    await log('failed', { source: body.type, reason: 'database' });
+    return error(503, 'The service is not available right now. Try again.');
+  }
+
+  const headers = new Headers();
+  for (const cookie of saved.cookies) {
+    headers.append('Set-Cookie', cookie);
+  }
   return Response.json(
-    { slug: session.article.slug, partial: isPartial(session.limits) },
-    { status: 201 },
+    { slug: saved.slug, partial: saved.partial },
+    { status: 201, headers },
   );
 }

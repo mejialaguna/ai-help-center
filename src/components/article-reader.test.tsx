@@ -173,4 +173,81 @@ describe('ArticleReader', () => {
     );
     expect(await screen.findByText('Demo mode for today.')).toBeInTheDocument();
   });
+
+  it('shows saved questions under Earlier, and adds each new answer to it', async () => {
+    respondWith([
+      { type: 'text', text: 'Reminders are off by default.' },
+      { type: 'done', outcome },
+    ]);
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          {
+            kind: 'ask',
+            question: 'Are reminders on?',
+            answer: 'Saved answer text.',
+            citedParagraphs: [2],
+            refused: false,
+          },
+        ]}
+      />,
+    );
+
+    const earlier = screen.getByRole('region', {
+      name: 'Earlier in this session',
+    });
+    expect(earlier.textContent).toContain('Are reminders on?');
+    expect(earlier.textContent).toContain('Saved answer text.');
+    await userEvent.click(screen.getByRole('button', { name: 'Paragraph 3' }));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+
+    // A new summary shows above; the saved question stays under Earlier.
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+    expect(
+      await screen.findByText('Reminders are off by default.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('region', { name: 'Earlier in this session' })
+        .textContent,
+    ).not.toContain('Summary');
+
+    // The next request moves the summary down into Earlier.
+    await userEvent.type(
+      screen.getByLabelText('Your question'),
+      'Who can change it?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    const items = screen
+      .getByRole('region', { name: 'Earlier in this session' })
+      .querySelectorAll('summary');
+    expect([...items].map((item) => item.textContent)).toEqual([
+      'Summary',
+      'Are reminders on?',
+    ]);
+  });
+
+  it('marks a saved fallback answer as quoted', () => {
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          {
+            kind: 'summary',
+            question: null,
+            answer: 'Quoted text.',
+            citedParagraphs: [],
+            refused: false,
+            fallback: true,
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole('region', { name: 'Earlier in this session' })
+        .textContent,
+    ).toContain('Quoted from the article: no AI model wrote this answer.');
+  });
 });

@@ -20,6 +20,7 @@ import {
 } from '@/lib/login-guard';
 import { hashIp } from '@/lib/security/ip';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
+import { claimBrowserSessions } from '@/lib/owner';
 import { passwordInputSchema, usernameSchema } from '@/lib/validation';
 
 const bodySchema = z.object({
@@ -101,6 +102,12 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const session = await createAuthSession(db, user.id);
+    // Sessions this browser made before signing in become the user's. A user
+    // on a temporary password has no account rights yet: the password route
+    // moves them once the password is replaced.
+    if (!user.mustChangePassword) {
+      await claimBrowserSessions(db, request.headers.get('cookie'), user.id);
+    }
     await logEvent(db, {
       type: 'auth.signin',
       status: 'ok',
