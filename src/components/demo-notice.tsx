@@ -11,24 +11,28 @@ export const DEMO_NOTICE_MS = 5000;
 
 /**
  * The demo banner: says the demo content is invented, then hides itself.
- * It shows again for the same time on each new page, so a reader who opens
- * an article late still sees it there.
+ * It shows again for the same time on every page the reader opens, also on
+ * one they saw before, so a reader who opens an article late still sees it.
  */
 export function DemoNotice(): ReactNode {
-  const pathname = usePathname();
-  // The page the banner timed out on. A new page shows it again.
-  const [hiddenOn, setHiddenOn] = useState<string | null>(null);
+  // The demo layout stays mounted between pages. A new key on each page
+  // starts the banner fresh there.
+  return <TimedBanner key={usePathname()} />;
+}
+
+function TimedBanner(): ReactNode {
+  const [visible, setVisible] = useState(true);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setHiddenOn(pathname);
+      setVisible(false);
     }, DEMO_NOTICE_MS);
     return (): void => {
       clearTimeout(timer);
     };
-  }, [pathname]);
+  }, []);
 
-  if (hiddenOn === pathname) {
+  if (!visible) {
     return null;
   }
   return (

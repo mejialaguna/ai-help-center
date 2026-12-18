@@ -54,4 +54,21 @@ describe('DemoNotice', () => {
     wait(DEMO_NOTICE_MS);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('shows again on a page the reader saw before', () => {
+    const { container, rerender } = render(<DemoNotice />);
+    wait(DEMO_NOTICE_MS);
+
+    pathname.mockReturnValue('/demo/articles/payment-reminders');
+    rerender(<DemoNotice />);
+    wait(1000);
+
+    // Back to /demo before the article's timer ends.
+    pathname.mockReturnValue('/demo');
+    rerender(<DemoNotice />);
+    expect(screen.getByText(/made up for testing/)).toBeInTheDocument();
+
+    wait(DEMO_NOTICE_MS);
+    expect(container).toBeEmptyDOMElement();
+  });
 });
