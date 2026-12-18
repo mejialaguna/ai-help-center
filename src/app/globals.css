@@ -1,8 +1,8 @@
 @import 'tailwindcss';
 
 /*
- * The "proof sheet" look: the site is a printer's proof on a grey bench.
- * Black ink on a white sheet, magenta for editor's marks (links, the cited
+ * The "proof sheet" look, after a printer's proof: black ink on white,
+ * magenta for editor's marks (links, the cited
  * paragraph, the active choice), cyan for tables and the approval steps.
  * Spectral sets the reading text; Barlow Semi Condensed sets labels and
  * controls. The font variables come from next/font in src/app/layout.tsx.
@@ -15,7 +15,6 @@
 @theme {
   --color-ink: #000000;
   --color-muted: #595959;
-  --color-bench: #d9dadb;
   --color-sheet: #ffffff;
   /* Lines and marks. As text it fails contrast: use magenta-ink. */
   --color-magenta: #e6007e;
