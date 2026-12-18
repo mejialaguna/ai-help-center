@@ -1,6 +1,7 @@
 /** @jest-environment node */
-import { findArticle } from '@/lib/documents';
-import { getSession } from '@/lib/sources/sessions';
+import { getDb } from '@/lib/db/client';
+import type { Owner } from '@/lib/owner';
+import { getSession, listTurns } from '@/lib/sources/sessions';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
@@ -40,33 +41,59 @@ async function errorOf(response: Response): Promise<string> {
   return ((await response.json()) as { error: string }).error;
 }
 
+/** The visitor cookie a response set, as a Cookie header and an owner. */
+function visitorOf(response: Response): { cookie: string; owner: Owner } {
+  const match = /ahc_visitor=([0-9a-f-]{36})/.exec(
+    response.headers.get('set-cookie') ?? '',
+  );
+  if (!match?.[1]) {
+    throw new Error('no visitor cookie');
+  }
+  return {
+    cookie: `ahc_visitor=${match[1]}`,
+    owner: { kind: 'visitor', visitorId: match[1] },
+  };
+}
+
+function ask(slug: string, cookie?: string): Promise<Response> {
+  return askAi(
+    new Request('http://localhost/api/ai', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        origin: 'http://localhost',
+        'x-forwarded-for': `198.51.100.${ip}`,
+        ...(cookie ? { cookie } : {}),
+      },
+      body: JSON.stringify({
+        kind: 'ask',
+        slug,
+        question: 'How long can I refund a payment?',
+      }),
+    }),
+  );
+}
+
 describe('POST /api/sessions', () => {
-  it('turns pasted text into a session the AI route can read', async () => {
+  it('saves pasted text as a session for this browser, and the AI route reads it', async () => {
     const response = await post({ type: 'text', text: TEXT });
     expect(response.status).toBe(201);
     const { slug } = (await response.json()) as { slug: string };
     expect(slug).toMatch(/^refund-rules-[0-9a-f]{12}$/);
+    const { cookie, owner } = visitorOf(response);
 
-    const session = getSession(slug);
+    const db = await getDb();
+    const session = await getSession(db, slug, owner);
     expect(session?.source).toEqual({ kind: 'text' });
     expect(session?.article.title).toBe('Refund rules');
-    expect(findArticle(slug)?.paragraphs).toHaveLength(2);
+    expect(session?.article.paragraphs).toHaveLength(2);
+    const hours =
+      ((session?.expiresAt.getTime() ?? 0) -
+        (session?.createdAt.getTime() ?? 0)) /
+      3_600_000;
+    expect(hours).toBe(24);
 
-    const answer = await askAi(
-      new Request('http://localhost/api/ai', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          origin: 'http://localhost',
-          'x-forwarded-for': `198.51.100.${ip}`,
-        },
-        body: JSON.stringify({
-          kind: 'ask',
-          slug,
-          question: 'How long can I refund a payment?',
-        }),
-      }),
-    );
+    const answer = await ask(slug, cookie);
     const events = (await answer.text())
       .trim()
       .split('\n')
@@ -76,6 +103,34 @@ describe('POST /api/sessions', () => {
     if (done?.type === 'done') {
       expect(done.outcome.citations[0]?.paragraph).toBe(0);
     }
+
+    // The question and its answer are saved with the session.
+    const turns = await listTurns(db, session?.id ?? '');
+    expect(turns).toEqual([
+      expect.objectContaining({
+        kind: 'ask',
+        question: 'How long can I refund a payment?',
+        citedParagraphs: [0],
+      }),
+    ]);
+  });
+
+  it('does not open a session for another browser', async () => {
+    const response = await post({ type: 'text', text: TEXT });
+    const { slug } = (await response.json()) as { slug: string };
+    const { owner } = visitorOf(response);
+
+    const stranger = await ask(slug);
+    expect(stranger.status).toBe(404);
+    const other = await ask(
+      slug,
+      'ahc_visitor=00000000-0000-4000-8000-000000000000',
+    );
+    expect(other.status).toBe(404);
+    // Nothing was saved for them.
+    const db = await getDb();
+    const session = await getSession(db, slug, owner);
+    expect(await listTurns(db, session?.id ?? '')).toHaveLength(0);
   });
 
   it('accepts text over the AI limit, keeps the start, and says so', async () => {
@@ -92,7 +147,12 @@ describe('POST /api/sessions', () => {
       partial: boolean;
     };
     expect(partial).toBe(true);
-    const limits = getSession(slug)?.limits;
+    const session = await getSession(
+      await getDb(),
+      slug,
+      visitorOf(response).owner,
+    );
+    const limits = session?.limits;
     expect(limits?.totalChars).toBe(text.length);
     expect(limits?.keptChars).toBeLessThanOrEqual(20_000);
     expect(limits?.pageCut).toBe(false);

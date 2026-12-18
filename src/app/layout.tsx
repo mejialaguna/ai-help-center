@@ -31,6 +31,9 @@ export default function RootLayout({
               <Link href='/demo' className='hover:underline'>
                 Demo
               </Link>
+              <Link href='/sessions' className='hover:underline'>
+                My sessions
+              </Link>
               <Link href='/dashboard' className='hover:underline'>
                 AI dashboard
               </Link>

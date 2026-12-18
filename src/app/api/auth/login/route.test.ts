@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { users } from '@/lib/db/schema';
 import { hashPassword } from '@/lib/security/password';
+import { createSession, getSession } from '@/lib/sources/sessions';
 import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
 
 import { POST } from './route';
@@ -183,6 +184,37 @@ describe('POST /api/auth/login', () => {
       .from(users)
       .where(eq(users.id, user.id));
     expect(row?.passwordHash).toMatch(/^scrypt\$131072\$8\$1\$/);
+  });
+
+  it('moves this browser’s sessions to the user who signs in', async () => {
+    const db = await getDb();
+    const { user } = await makeUser(db, 'mover@example.com');
+    const visitorId = '6a2f1c3e-9b7d-4e5f-8a1b-2c3d4e5f6a7b';
+    const session = await createSession(
+      db,
+      { kind: 'visitor', visitorId },
+      {
+        title: 'Notes',
+        paragraphs: ['A note.'],
+        totalChars: 7,
+        truncated: false,
+      },
+      { kind: 'text' },
+    );
+    const response = await POST(
+      jsonRequest(
+        URL,
+        { username: 'mover', password: TEST_PASSWORD },
+        { cookie: `ahc_visitor=${visitorId}` },
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      await getSession(db, session.article.slug, {
+        kind: 'user',
+        userId: user.id,
+      }),
+    ).toBeDefined();
   });
 
   it('refuses a request from another site', async () => {

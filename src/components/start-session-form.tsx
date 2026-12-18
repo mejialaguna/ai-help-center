@@ -156,8 +156,9 @@ export function StartSessionForm(): ReactNode {
         </p>
       )}
       <p className='mt-4 text-xs text-stone-600'>
-        Do not paste private or personal information. A session lasts 24 hours,
-        and anyone with its link can open it.
+        Do not paste private or personal information. Your sessions are saved in
+        My sessions, where only you can open them: 24 hours in this browser, or
+        30 days when you are signed in.
       </p>
     </form>
   );

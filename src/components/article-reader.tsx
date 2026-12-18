@@ -13,6 +13,15 @@ import { useUsage } from './use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 
+/** One finished summary or question, shown in the list of earlier ones. */
+export interface ReaderTurn {
+  kind: 'summary' | 'ask';
+  question: string | null;
+  answer: string;
+  citedParagraphs: number[];
+  refused: boolean;
+}
+
 function formatCost(outcome: AiOutcome): string {
   if (outcome.cached) {
     return 'no cost (cached)';
@@ -40,11 +49,14 @@ function citedParagraphs(outcome: AiOutcome): number[] {
 
 export function ArticleReader({
   article,
+  history = [],
   notice,
   demoMode = false,
   turnstileSiteKey,
 }: {
   article: Article;
+  /** Saved questions and answers of a session, oldest first. */
+  history?: ReaderTurn[];
   /** Shown under the title, e.g. where a visitor's page came from. */
   notice?: ReactNode;
   /** True when no AI model is on (AI_PROVIDER=mock). */
@@ -61,6 +73,7 @@ export function ArticleReader({
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [highlight, setHighlight] = useState<number | null>(null);
+  const [turns, setTurns] = useState<ReaderTurn[]>(history);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -84,6 +97,16 @@ export function ArticleReader({
             setText((previous) => previous + event.text);
           } else if (event.type === 'done') {
             setOutcome(event.outcome);
+            setTurns((previous) => [
+              ...previous,
+              {
+                kind: body.kind,
+                question: body.kind === 'ask' ? body.question : null,
+                answer: event.outcome.text,
+                citedParagraphs: citedParagraphs(event.outcome),
+                refused: event.outcome.status === 'refused',
+              },
+            ]);
             setBudgetReached(event.budgetReached === true);
             if (event.usage) {
               setUsage(event.usage);
@@ -129,6 +152,10 @@ export function ArticleReader({
 
   const busy = phase === 'streaming';
   const refused = outcome?.status === 'refused';
+  // The newest turn is on show above while its answer is the current one.
+  const earlier = (phase === 'done' ? turns.slice(0, -1) : turns)
+    .slice()
+    .reverse();
 
   return (
     <main className='mx-auto grid max-w-5xl gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_22rem]'>
@@ -279,6 +306,52 @@ export function ArticleReader({
             </p>
           )}
         </div>
+
+        {earlier.length > 0 && (
+          <section aria-label='Earlier in this session' className='mt-6'>
+            <h3 className='border-t border-stone-200 pt-4 text-sm font-bold'>
+              Earlier
+            </h3>
+            <ol className='mt-2 space-y-2 text-sm'>
+              {earlier.map((turn, index) => (
+                <li
+                  // Newest first; the list only grows at the top.
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={earlier.length - index}
+                  className='rounded border border-stone-200'
+                >
+                  <details>
+                    <summary className='cursor-pointer px-3 py-2 font-semibold'>
+                      {turn.kind === 'ask' ? turn.question : 'Summary'}
+                    </summary>
+                    <div className='px-3 pb-3'>
+                      <p className='leading-relaxed'>
+                        {turn.refused
+                          ? 'The AI model declined this request.'
+                          : turn.answer}
+                      </p>
+                      {turn.citedParagraphs.length > 0 && (
+                        <ul className='mt-2 flex flex-wrap gap-2'>
+                          {turn.citedParagraphs.map((paragraph) => (
+                            <li key={paragraph}>
+                              <button
+                                type='button'
+                                onClick={() => showParagraph(paragraph)}
+                                className='rounded border border-stone-400 px-2 py-1 text-xs hover:bg-amber-100'
+                              >
+                                Paragraph {paragraph + 1}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
       </aside>
       <CapDialog
         open={capOpen}

@@ -6,6 +6,8 @@ import { events } from '@/lib/db/schema';
 export type EventType =
   | 'ai.request'
   | 'session.create'
+  | 'session.rename'
+  | 'session.delete'
   | 'account.request'
   | 'auth.signin'
   | 'auth.signout'

@@ -20,7 +20,8 @@ import {
  *
  * Privacy: no table holds a raw IP address (see src/lib/security/ip.ts) or a
  * password (only scrypt hashes), and only users and account_requests hold an
- * email address.
+ * email address. help_sessions holds the text people brought, and
+ * help_session_turns their questions; both are deleted when they expire.
  */
 
 export const users = pgTable(
@@ -132,5 +133,72 @@ export const events = pgTable(
   (table) => [
     index('events_at_idx').on(table.at),
     index('events_type_idx').on(table.type, table.at),
+  ],
+);
+
+/**
+ * A page or a paste someone brought, with its text, so they can come back to
+ * it. Owned by a signed-in user (kept 30 days) or by a visitor's browser
+ * cookie (kept 24 hours). Exactly one of user_id and visitor_id is set.
+ */
+export const helpSessions = pgTable(
+  'help_sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The URL part: /help/<slug>. A readable start and a random end.
+    slug: text('slug').notNull(),
+    userId: uuid('user_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    visitorId: uuid('visitor_id'),
+    // The title found in the document. The AI reads this one.
+    title: text('title').notNull(),
+    // The owner's own name for it, from Rename. Null: show the title.
+    name: text('name'),
+    section: text('section').notNull(),
+    sourceKind: text('source_kind', { enum: ['url', 'text'] }).notNull(),
+    sourceUrl: text('source_url'),
+    paragraphs: jsonb('paragraphs').$type<string[]>().notNull(),
+    keptChars: integer('kept_chars').notNull(),
+    totalChars: integer('total_chars').notNull(),
+    pageCut: boolean('page_cut').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('help_sessions_slug_idx').on(table.slug),
+    index('help_sessions_user_idx').on(table.userId, table.createdAt),
+    index('help_sessions_visitor_idx').on(table.visitorId, table.createdAt),
+    index('help_sessions_expires_idx').on(table.expiresAt),
+  ],
+);
+
+/** Each summary or question in a help session, and its answer. */
+export const helpSessionTurns = pgTable(
+  'help_session_turns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => helpSessions.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['summary', 'ask'] }).notNull(),
+    // Null for a summary.
+    question: text('question'),
+    answer: text('answer').notNull(),
+    // The paragraphs the answer cites, by index, for the source buttons.
+    citedParagraphs: jsonb('cited_paragraphs').$type<number[]>().notNull(),
+    // 'ok', 'truncated' or 'refused', from the AI outcome.
+    status: text('status').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('help_session_turns_session_idx').on(
+      table.sessionId,
+      table.createdAt,
+    ),
   ],
 );
