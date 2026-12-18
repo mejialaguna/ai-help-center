@@ -432,8 +432,8 @@ export async function POST(request: Request): Promise<Response> {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         };
 
-        // Set once the answer exists: after that, a failure is in the
-        // bookkeeping, and the person has their answer and keeps the charge.
+        // Set once any answer text has reached the person: after that they
+        // keep the charge, even if the call or the bookkeeping fails later.
         let answered = false;
         try {
           const outcome = await runAi(task, {
@@ -443,6 +443,7 @@ export async function POST(request: Request): Promise<Response> {
             signal: request.signal,
             onText: (text) => {
               send({ type: 'text', text });
+              answered = true;
             },
           });
           answered = true;
@@ -528,7 +529,7 @@ export async function POST(request: Request): Promise<Response> {
           // eslint-disable-next-line no-console -- server log for a failed AI call
           console.error('AI request failed', error);
           if (!answered) {
-            // No answer reached the person: their hold goes back.
+            // No text reached the person: their hold goes back.
             await chargePerson(db, identity, day, 0 - personHeld).catch(
               () => undefined,
             );
