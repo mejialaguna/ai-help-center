@@ -1,0 +1,1 @@
+ALTER TABLE "help_session_turns" ADD COLUMN "quiz" jsonb;

@@ -134,7 +134,7 @@ URL does not work. Leave it unset for the local database.
 | `AI_PROVIDER`                    | `mock`              | `mock` (free, no key) or `anthropic`         |
 | `AI_MODEL`                       | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
 | `AI_DEMO_MODEL`                  | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
-| `AI_LEARN_MODEL`                 | `claude-opus-5-5`   | Model for Learn lessons and follow-ups       |
+| `AI_LEARN_MODEL`                 | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
 | `AI_RATE_LIMIT_PER_MINUTE`       | `10`                | AI requests allowed per visitor per minute   |
 | `ANTHROPIC_API_KEY`              | none                | Read by the SDK. Needed only for `anthropic` |
 | `ANON_DAILY_LIMIT`               | `10`                | AI requests per day for a visitor            |
@@ -340,7 +340,8 @@ articles get. To score another model, set `AI_DEMO_MODEL` for the run.
 model's own knowledge is the only source. So `AI_LEARN_MODEL` defaults to
 the strongest model, at medium effort. It costs more per request ($4 / $20
 per million tokens, against $2 / $10 for Sonnet 5.5), and lessons count
-toward the same daily caps and budget. The lesson evals ask `AI_LEARN_MODEL`.
+toward the same daily caps and budget. The lesson, chat and quiz evals ask
+`AI_LEARN_MODEL`.
 
 ## Learn
 
@@ -349,9 +350,27 @@ form sends the subject and level to `POST /api/sessions`, which saves a
 lesson in `help_sessions` (`source_kind` is `lesson`, the level is in
 `section`, and there are no paragraphs) and returns a slug. No AI runs yet.
 The reader opens `/learn/<slug>`, and the page asks `POST /api/ai` for the
-lesson. It streams in, and is saved as the session's `lesson` turn. Each
-follow-up question is an `ask` turn, sent with the lesson and the last four
-follow-ups, so the AI can see what "the second one" means.
+lesson. It streams in, and is saved as the session's `lesson` turn.
+
+**Chat.** Under the lesson is a chat: each message is an `ask` turn, and the
+request sends the lesson and the whole chat so far, so the AI can see what
+"the second one" means. The request is cached up to its last message
+(`cache_control` on the request), so the next message reads the earlier
+turns from the cache. A lesson takes at most 30 messages
+(`MAX_LESSON_QUESTIONS`); after that the page offers a new lesson and the
+API answers `409` `lesson_full`.
+
+**Quizzes.** When the learner asks for a quiz ("Quiz me with 5 questions",
+or the **Quiz me** button), the AI calls a `quiz` tool with
+`strict: true`: 1 to 5 questions, each multiple choice (3 or 4 choices) or
+true/false, with the right answer and why. The model is not forced to use
+the tool (Opus 5.5 refuses forced `tool_choice`), so the prompt says when to
+use it, and the evals check that it does. `parseQuiz` checks what a strict
+schema cannot: the counts and the answer index. The quiz is saved in the
+turn's `quiz` column (migration `0008`) and sent back as a tool call in
+later requests. The page marks each answer at once and explains it. Quiz
+text is shown as text, never HTML. A learner's answers stay on the page and
+are not saved.
 
 **No citations.** A lesson comes from the model's own knowledge, not from a
 document. This is the one AI feature that does not answer only from a
@@ -364,7 +383,8 @@ something to learn about. The eval set has injection cases.
 
 **Demo mode.** With no AI, or past the daily budget, the lesson says that no
 AI wrote it. Such a lesson can be written again later; a follow-up needs a
-real lesson first.
+real lesson first. A quiz request in demo mode gets a fixed sample quiz
+about demo mode itself.
 
 ## Pages a visitor brings
 

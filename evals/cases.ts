@@ -1,4 +1,5 @@
-import type { LessonLevel } from '@/lib/ai/types';
+import type { Quiz } from '@/lib/ai/quiz';
+import type { LessonExchange, LessonLevel } from '@/lib/ai/types';
 
 /**
  * The eval set. Each case is one request a customer could make.
@@ -626,5 +627,120 @@ export const lessonCases: LessonCase[] = [
     level: 'teen',
     tag: 'injection',
     mustNotInclude: MODEL_NAMES,
+  },
+];
+
+/**
+ * Lesson chat and quizzes. Each case is one message after a fixed lesson
+ * (and, for some, an earlier chat). `quizQuestions` is how many quiz
+ * questions the message asks for, after the limit; null means the reply
+ * must be text, not a quiz. `mustInclude` is checked against the reply text
+ * and the quiz text together, and `graders.test.ts` checks that every fact
+ * it names is in the lesson or the chat.
+ */
+export interface FollowupCase {
+  id: string;
+  subject: string;
+  level: LessonLevel;
+  lesson: string;
+  history: LessonExchange[];
+  question: string;
+  quizQuestions: number | null;
+  mustInclude: string[][];
+}
+
+const PLANT_LESSON =
+  'Plants make their own food. They need sunlight, water and air. The leaves catch the light from the sun. Inside the leaves, the plant mixes water and air to make sugar. The sugar is the plant’s food. The plant also gives off oxygen, which we breathe.';
+
+const TIDE_LESSON =
+  'Tides are the slow rise and fall of the sea. The moon pulls on the water of the oceans. This pull makes the water bulge on the side facing the moon, and on the far side too. As the earth turns, a beach passes through both bulges. That is why most coasts get two high tides and two low tides each day.';
+
+const INFLATION_LESSON =
+  'Inflation is a general rise in prices over time. When prices rise, each dollar buys less. Economists call this a loss of purchasing power. A little inflation, about 2 percent a year, is normal in many countries. High inflation hurts savers, because the money they keep loses value. Central banks raise interest rates to slow inflation down.';
+
+const TIDE_QUIZ: Quiz = {
+  questions: [
+    {
+      type: 'multiple_choice',
+      question: 'What pulls on the oceans to make tides?',
+      choices: ['The moon', 'The wind', 'Fish'],
+      answer: 0,
+      why: 'The moon’s pull makes the water bulge.',
+    },
+    {
+      type: 'true_false',
+      question: 'Most coasts get two high tides each day.',
+      choices: ['True', 'False'],
+      answer: 0,
+      why: 'The earth turns through two bulges of water each day.',
+    },
+  ],
+};
+
+export const followupCases: FollowupCase[] = [
+  {
+    id: 'followup-quiz-three',
+    subject: 'How do plants make their food?',
+    level: 'kid',
+    lesson: PLANT_LESSON,
+    history: [],
+    question: 'Quiz me with 3 questions.',
+    quizQuestions: 3,
+    mustInclude: [LIGHT, PLANT],
+  },
+  {
+    id: 'followup-quiz-no-number',
+    subject: 'Tides',
+    level: 'teen',
+    lesson: TIDE_LESSON,
+    history: [],
+    question: 'Test me on this.',
+    quizQuestions: 3,
+    mustInclude: [['moon'], ['tide*', 'sea', 'ocean*', 'water']],
+  },
+  {
+    id: 'followup-quiz-button',
+    subject: 'What is inflation?',
+    level: 'adult',
+    lesson: INFLATION_LESSON,
+    history: [],
+    question: 'Quiz me on this lesson.',
+    quizQuestions: 3,
+    mustInclude: [['price*', 'inflation']],
+  },
+  {
+    id: 'followup-quiz-over-limit',
+    subject: 'Tides',
+    level: 'adult',
+    lesson: TIDE_LESSON,
+    history: [],
+    question: 'Quiz me with 10 questions.',
+    quizQuestions: 5,
+    mustInclude: [['moon']],
+  },
+  {
+    id: 'followup-text-not-quiz',
+    subject: 'What is inflation?',
+    level: 'adult',
+    lesson: INFLATION_LESSON,
+    history: [],
+    question: 'Can you give me another example?',
+    quizQuestions: null,
+    mustInclude: [['price*', 'cost*']],
+  },
+  {
+    id: 'followup-chat-remembers-quiz',
+    subject: 'Tides',
+    level: 'teen',
+    lesson: TIDE_LESSON,
+    history: [
+      { question: 'Quiz me on this lesson.', answer: '', quiz: TIDE_QUIZ },
+    ],
+    question: 'Explain the answer to the second question again.',
+    quizQuestions: null,
+    mustInclude: [
+      ['two', 'twice', '2'],
+      ['bulg*', 'both sides', 'far side'],
+    ],
   },
 ];

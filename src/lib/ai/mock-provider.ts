@@ -1,6 +1,7 @@
 import { ABSTAIN_SENTENCE, LEVELS } from './prompts';
 import { isLessonTask } from './types';
 
+import type { Quiz } from './quiz';
 import type {
   AiProvider,
   AiTask,
@@ -94,12 +95,43 @@ function answer(task: ArticleTask & { kind: 'ask' }): {
   };
 }
 
+/** A follow-up that asks for a quiz. The model decides; demo mode guesses. */
+export function asksForQuiz(question: string): boolean {
+  return /\b(quiz|test me|test my)\b/i.test(question);
+}
+
+/**
+ * The demo quiz. No AI wrote it, so it asks about demo mode itself and
+ * shows how a quiz works.
+ */
+export const DEMO_QUIZ: Quiz = {
+  questions: [
+    {
+      type: 'true_false',
+      question: 'An AI wrote this quiz.',
+      choices: ['True', 'False'],
+      answer: 1,
+      why: 'This is demo mode. The AI is off, so the site shows this sample quiz.',
+    },
+    {
+      type: 'multiple_choice',
+      question: 'With the AI on, what is a quiz about?',
+      choices: ['Your lesson', 'The weather', 'Nothing'],
+      answer: 0,
+      why: 'With the AI on, the questions come from your lesson and your chat.',
+    },
+  ],
+};
+
 /**
  * A lesson has no document to quote, so demo mode says what the AI would do.
  * It repeats the subject so the page still reads as this learner's lesson.
  */
 function teach(task: LessonTask): string {
   if (task.kind === 'followup') {
+    if (asksForQuiz(task.question)) {
+      return 'This is demo mode, so no AI wrote this quiz.';
+    }
     return 'This is demo mode, so no AI answered. With the AI on, you get a short answer to your question here, at the same level as the lesson.';
   }
   return `This is demo mode, so no AI wrote this lesson. With the AI on, you get a short lesson here about ${task.subject.trim()}, written for the ${LEVELS[task.level].label} level.`;
@@ -143,9 +175,15 @@ export function createMockProvider(config: {
         options.onText(chunk);
       }
 
+      const quiz =
+        task.kind === 'followup' && asksForQuiz(task.question)
+          ? DEMO_QUIZ
+          : undefined;
+
       return {
         text,
         citations,
+        ...(quiz ? { quiz } : {}),
         usage: {
           inputTokens: 0,
           outputTokens: 0,

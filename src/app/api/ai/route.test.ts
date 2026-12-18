@@ -10,6 +10,8 @@ import {
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import { utcDay } from '@/lib/usage';
+import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
+import { MAX_LESSON_QUESTIONS, QUIZ_ME_MESSAGE } from '@/lib/ai/prompts';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST } from './route';
@@ -407,6 +409,77 @@ describe('POST /api/ai with Learn lessons', () => {
         question: 'Why is a sunset red?',
       }),
     ]);
+  });
+
+  it('saves a quiz answer with its quiz, and sends it back as part of the chat', async () => {
+    const owner = 'a4b4c4d4-4444-4444-8444-444444444444';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'adult',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.9'));
+
+    const done = (
+      await readEvents(
+        await postAs(
+          { kind: 'followup', slug, question: QUIZ_ME_MESSAGE },
+          owner,
+          '10.0.8.9',
+        ),
+      )
+    ).at(-1);
+    if (done?.type !== 'done') {
+      throw new Error('The last line must be the done event');
+    }
+    expect(done.outcome.quiz).toEqual(DEMO_QUIZ);
+    expect((await listTurns(db, lesson.id)).at(-1)).toMatchObject({
+      kind: 'ask',
+      question: QUIZ_ME_MESSAGE,
+      quiz: DEMO_QUIZ,
+    });
+  });
+
+  it(`refuses question ${MAX_LESSON_QUESTIONS + 1} of a lesson before it uses any cap`, async () => {
+    const owner = 'a5b5c5d5-5555-4555-8555-555555555555';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Clouds',
+      'kid',
+    );
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    };
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'lesson',
+      question: null,
+      answer: 'Clouds are water.',
+    });
+    for (let index = 0; index < MAX_LESSON_QUESTIONS; index += 1) {
+      await addTurn(db, lesson.id, {
+        ...turn,
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+      });
+    }
+
+    const full = await postAs(
+      { kind: 'followup', slug: lesson.article.slug, question: 'One more?' },
+      owner,
+      '10.0.8.10',
+    );
+    expect(full.status).toBe(409);
+    expect(await full.json()).toMatchObject({ code: 'lesson_full' });
+    expect(await usedToday(owner, '10.0.8.10')).toBe(1);
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {

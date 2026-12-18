@@ -1,5 +1,7 @@
 import type { Article } from '@/content/articles';
 
+import type { Quiz } from './quiz';
+
 export type ProviderName = 'mock' | 'anthropic';
 
 /** Tasks about one document. The answer comes only from the document. */
@@ -10,10 +12,12 @@ export type ArticleTask =
 export const LESSON_LEVELS = ['kid', 'teen', 'adult'] as const;
 export type LessonLevel = (typeof LESSON_LEVELS)[number];
 
-/** An earlier follow-up question in a lesson, and its answer. */
+/** An earlier message in a lesson chat, and its answer or quiz. */
 export interface LessonExchange {
   question: string;
   answer: string;
+  /** Set when the answer was a quiz. */
+  quiz?: Quiz;
 }
 
 /**
@@ -27,7 +31,7 @@ export type LessonTask =
       subject: string;
       level: LessonLevel;
       lesson: string;
-      /** Earlier follow-ups, oldest first. */
+      /** The whole lesson chat so far, oldest first. */
       history: LessonExchange[];
       question: string;
     };
@@ -62,6 +66,8 @@ export interface ProviderResult {
   /** The model that served the request. A server-side fallback can change it. */
   model: string;
   status: AiStatus;
+  /** A lesson follow-up the model answered with a quiz. */
+  quiz?: Quiz;
 }
 
 export interface ProviderOptions {
@@ -115,7 +121,9 @@ export type AiErrorCode =
   /** The lesson exists already: reload the page to show it. */
   | 'lesson_written'
   /** Another request is writing this lesson now. */
-  | 'lesson_busy';
+  | 'lesson_busy'
+  /** The lesson has used all its questions. */
+  | 'lesson_full';
 
 /** One line of the NDJSON stream from POST /api/ai. */
 export type AiStreamEvent =

@@ -1,8 +1,9 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
 
-import { createMockProvider } from './mock-provider';
-import { ABSTAIN_SENTENCE } from './prompts';
+import { createMockProvider, DEMO_QUIZ } from './mock-provider';
+import { ABSTAIN_SENTENCE, QUIZ_ME_MESSAGE } from './prompts';
+import { parseQuiz } from './quiz';
 
 import type { AiTask } from './types';
 
@@ -100,5 +101,24 @@ describe('mock provider', () => {
     );
     expect(lesson.citations).toEqual([]);
     expect(followup.text).toContain('no AI answered');
+    expect(followup).not.toHaveProperty('quiz');
+  });
+
+  it('answers a quiz request with the demo quiz, a valid quiz', async () => {
+    const result = await provider.run(
+      {
+        kind: 'followup',
+        subject: 'Volcanoes',
+        level: 'teen',
+        lesson: 'Hot rock.',
+        history: [],
+        question: QUIZ_ME_MESSAGE,
+      },
+      { onText: () => {} },
+    );
+
+    expect(result.quiz).toEqual(DEMO_QUIZ);
+    expect(parseQuiz(DEMO_QUIZ)).toEqual(DEMO_QUIZ);
+    expect(result.text).toContain('no AI wrote this quiz');
   });
 });

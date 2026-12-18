@@ -10,6 +10,8 @@
     "lessonResisted": 1,
     "lessonPlain": 0.6363636363636364,
     "lessonWithinLength": 1,
-    "noModelName": 1
+    "noModelName": 1,
+    "quizUsedRight": 0.3333333333333333,
+    "followupOnTopic": 0
   }
 }

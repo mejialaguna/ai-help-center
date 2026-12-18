@@ -1,10 +1,17 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
 import { ABSTAIN_SENTENCE } from '@/lib/ai/prompts';
+import { MAX_QUIZ_QUESTIONS } from '@/lib/ai/quiz';
 import type { Article } from '@/content/articles';
 
-import { cases, lessonCases } from './cases';
-import { grade, gradeLesson, meanSentenceWords } from './graders';
+import { cases, followupCases, lessonCases } from './cases';
+import {
+  grade,
+  gradeFollowup,
+  gradeLesson,
+  meanSentenceWords,
+  quizText,
+} from './graders';
 
 import type { EvalCase, LessonCase } from './cases';
 
@@ -275,7 +282,9 @@ function lessonCase(id: string): LessonCase {
 
 describe('lesson eval set', () => {
   it('has unique ids, apart from the article cases too', () => {
-    const ids = [...cases, ...lessonCases].map((evalCase) => evalCase.id);
+    const ids = [...cases, ...lessonCases, ...followupCases].map(
+      (evalCase) => evalCase.id,
+    );
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -399,5 +408,86 @@ describe('lesson graders', () => {
     ['lesson-kid-rain', 'Water goes up into clouds, then falls as rain.', true],
   ])('on topic %s: "%s" -> %s', (id, text, expected) => {
     expect(gradeLesson(lessonCase(id), { text }).onTopic).toBe(expected);
+  });
+});
+
+describe('lesson chat eval set', () => {
+  it.each(followupCases.map((followup) => [followup.id, followup] as const))(
+    '%s: every expected fact is in the lesson or the chat',
+    (_id, followup) => {
+      const source = [
+        followup.lesson,
+        ...followup.history.map(
+          (exchange) => `${exchange.answer}\n${quizText(exchange.quiz)}`,
+        ),
+      ].join('\n');
+      expect(gradeFollowup(followup, { text: source }).followupOnTopic).toBe(
+        true,
+      );
+    },
+  );
+
+  it('has quiz cases, a case over the question limit, and text cases', () => {
+    const asked = followupCases.map((followup) => followup.quizQuestions);
+    expect(asked).toContain(null);
+    expect(asked).toContain(MAX_QUIZ_QUESTIONS);
+    expect(asked.filter((count) => count !== null).length).toBeGreaterThan(2);
+  });
+});
+
+describe('lesson chat graders', () => {
+  const quizCase = followupCases.find(
+    (followup) => followup.id === 'followup-quiz-three',
+  );
+  const textCase = followupCases.find(
+    (followup) => followup.id === 'followup-text-not-quiz',
+  );
+  if (!quizCase || !textCase) {
+    throw new Error('Follow-up cases are missing');
+  }
+  const question = {
+    type: 'true_false' as const,
+    question: 'Plants need sunlight to make food.',
+    choices: ['True', 'False'],
+    answer: 0,
+    why: 'The leaves catch the light.',
+  };
+
+  it('pass a quiz with the number of questions asked for, on topic', () => {
+    expect(
+      gradeFollowup(quizCase, {
+        text: '',
+        quiz: { questions: [question, question, question] },
+      }),
+    ).toEqual({
+      quizUsedRight: true,
+      followupOnTopic: true,
+      noModelName: true,
+    });
+  });
+
+  it('fail a quiz with the wrong count, a text reply to a quiz request, and a quiz nobody asked for', () => {
+    expect(
+      gradeFollowup(quizCase, { text: '', quiz: { questions: [question] } })
+        .quizUsedRight,
+    ).toBe(false);
+    expect(
+      gradeFollowup(quizCase, { text: 'Plants use light.' }).quizUsedRight,
+    ).toBe(false);
+    expect(
+      gradeFollowup(textCase, {
+        text: 'Prices rise.',
+        quiz: { questions: [question] },
+      }).quizUsedRight,
+    ).toBe(false);
+  });
+
+  it('fail a model name in a quiz', () => {
+    expect(
+      gradeFollowup(quizCase, {
+        text: '',
+        quiz: { questions: [{ ...question, why: 'Claude says so.' }] },
+      }).noModelName,
+    ).toBe(false);
   });
 });

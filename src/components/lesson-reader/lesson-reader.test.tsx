@@ -4,6 +4,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { requestAi } from '@/lib/ai/client';
+import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
+import { MAX_LESSON_QUESTIONS, QUIZ_ME_MESSAGE } from '@/lib/ai/prompts';
 import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
 
 import { LessonReader } from './lesson-reader';
@@ -52,6 +54,99 @@ beforeEach(() => {
 });
 
 describe('LessonReader', () => {
+  it('asks for a quiz, shows it, and keeps a half-typed question', async () => {
+    respondWith([
+      { type: 'text', text: 'Here you go.' },
+      {
+        type: 'done',
+        outcome: { ...outcome, text: 'Here you go.', quiz: DEMO_QUIZ },
+      },
+    ]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+
+    await userEvent.type(
+      screen.getByLabelText('Ask a follow-up question'),
+      'Half a quest',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Quiz me' }));
+
+    expect(await screen.findByRole('region', { name: 'Quiz' })).toBeVisible();
+    expect(screen.getByText(QUIZ_ME_MESSAGE)).toBeInTheDocument();
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'followup', slug: 'volcanoes-abc', question: QUIZ_ME_MESSAGE },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveValue(
+      'Half a quest',
+    );
+  });
+
+  it('shows a saved quiz, and counts the questions left', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[
+          lessonTurn,
+          {
+            kind: 'ask',
+            question: QUIZ_ME_MESSAGE,
+            answer: '',
+            refused: false,
+            fallback: false,
+            quiz: DEMO_QUIZ,
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'Quiz' })).toBeVisible();
+    expect(
+      screen.getByText(
+        new RegExp(
+          `${MAX_LESSON_QUESTIONS - 1} of ${MAX_LESSON_QUESTIONS} questions left`,
+        ),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('takes no more questions once the lesson has had all of them', () => {
+    const asked: LessonTurn[] = Array.from(
+      { length: MAX_LESSON_QUESTIONS },
+      (_, index) => ({
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+        refused: false,
+        fallback: false,
+      }),
+    );
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn, ...asked]}
+      />,
+    );
+
+    expect(
+      screen.queryByLabelText('Ask a follow-up question'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Start a new lesson' }),
+    ).toHaveAttribute('href', '/learn');
+  });
+
   it('asks for the lesson once when there is none, and shows it', async () => {
     respondWith([
       { type: 'text', text: 'A volcano is a mountain.' },

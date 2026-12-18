@@ -14,6 +14,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import type { Quiz } from '@/lib/ai/quiz';
+
 /**
  * The database tables. `npm run db:generate` turns a change here into a SQL
  * migration in drizzle/, and `npm run db:migrate` applies it.
@@ -208,6 +210,9 @@ export const helpSessionTurns = pgTable(
     // True when no AI model wrote the answer: the model failed, or the daily
     // budget was spent, and the answer is quoted from the document.
     fallback: boolean('fallback').notNull().default(false),
+    // A Learn follow-up the AI answered with a quiz: the questions, choices,
+    // right answers and reasons. Null for every other turn.
+    quiz: jsonb('quiz').$type<Quiz>(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
