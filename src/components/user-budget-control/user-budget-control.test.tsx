@@ -73,6 +73,18 @@ describe('UserBudgetControl', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it('does not save $0 from an empty field', async () => {
+    renderRow();
+    const field = screen.getByLabelText(
+      'Daily AI allowance for ana, in dollars',
+    );
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect((field as HTMLInputElement).checkValidity()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('goes back to the default allowance', async () => {
     fetchMock.mockReturnValueOnce(reply(200, { dailyBudgetUsd: null }));
     renderRow(true, 5);

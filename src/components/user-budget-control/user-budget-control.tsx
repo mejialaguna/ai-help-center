@@ -76,7 +76,8 @@ export function UserBudgetControl({
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    const usd = Number(value);
+    // Number('') is 0: an empty field must not save a $0 allowance.
+    const usd = value.trim() === '' ? NaN : Number(value);
     if (!Number.isFinite(usd) || usd < 0 || usd > MAX_USD) {
       setError(`Enter an amount from $0 to ${dollars(MAX_USD)}.`);
       return;
@@ -103,6 +104,7 @@ export function UserBudgetControl({
           id={inputId}
           type='number'
           inputMode='decimal'
+          required
           min={0}
           max={MAX_USD}
           step={0.01}

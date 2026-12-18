@@ -443,9 +443,11 @@ cookie and by a hash of the IP address, and the higher one wins: clearing
 cookies does not reset them. The AI panel shows what is left on both ("7 of
 10 free AI requests and $0.62 of $1.00 left today"). The request counter
 goes up before the check, in one SQL statement, so two clicks at the same
-moment cannot both use the last request. The allowance is checked before
-the call, and a call's cost is known only after it, so the last request of
-the day can take a person a few cents past it.
+moment cannot both use the last request. The allowance works the same way:
+the most a call can cost is held against it in the same step as the check,
+so requests at the same moment see each other's holds. A call's real cost
+is known only after it runs, so the last request of the day can still take
+a person a few cents past it.
 
 **A user's allowance is set on `/admin/requests`.** Each user row shows what
 they spent today and their allowance, with a field to change it (stored in

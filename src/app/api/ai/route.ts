@@ -274,13 +274,27 @@ async function admit(
   let cap: Awaited<ReturnType<typeof consumeAiRequest>>;
   let overBudget: boolean;
   try {
-    cap = await consumeAiRequest(db, identity, day);
+    // The most this call can cost, held against the person's allowance as
+    // part of the cap check. Demo mode costs nothing.
+    const hold =
+      provider === mockProvider
+        ? 0
+        : reserveCostUsd(
+            prepared.inputChars,
+            maxTokensFor(prepared.task),
+            prepared.model,
+          );
+    cap = await consumeAiRequest(db, identity, day, hold);
     // Past the daily budget, the whole site answers in demo mode until the
-    // next UTC day. Demo mode costs nothing.
+    // next UTC day. Demo mode costs nothing, so the person's hold goes back.
     overBudget =
       cap.allowed &&
       provider !== mockProvider &&
       (await budgetReached(db, day));
+    if (overBudget && cap.heldUsd > 0) {
+      await chargePerson(db, identity, day, 0 - cap.heldUsd);
+      cap = { ...cap, heldUsd: 0 };
+    }
   } catch (error) {
     release(prepared);
     throw error;
@@ -381,20 +395,24 @@ export async function POST(request: Request): Promise<Response> {
 
   const served = overBudget ? mockProvider : provider;
 
-  // Hold the most this call can cost against today's site budget and the
-  // person's allowance before it runs. Requests in flight then count.
-  // Corrected to the real cost on success. A call that fails or is
-  // cancelled keeps the site's hold, since the API may bill it; the person
-  // gets theirs back when the call fails, since they got no AI answer.
+  // Hold the most this call can cost against today's site budget before it
+  // runs; the person's allowance already holds it (`cap.heldUsd`). Requests
+  // in flight then count. Both are corrected to the real cost on success. A
+  // call that fails or is cancelled keeps the site's hold, since the API may
+  // bill it. The person gets theirs back when the call fails, since they got
+  // no AI answer; a cancelled call keeps it, since it may still be billed.
   const reserved =
     served === mockProvider
       ? 0
       : reserveCostUsd(prepared.inputChars, maxTokensFor(task), model);
+  const personHeld = cap.heldUsd;
   try {
     await addSpend(db, day, reserved);
-    await chargePerson(db, identity, day, reserved);
   } catch (error) {
     release(prepared);
+    await chargePerson(db, identity, day, 0 - personHeld).catch(
+      () => undefined,
+    );
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', error);
     return refuse(
@@ -414,6 +432,9 @@ export async function POST(request: Request): Promise<Response> {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         };
 
+        // Set once the answer exists: after that, a failure is in the
+        // bookkeeping, and the person has their answer and keeps the charge.
+        let answered = false;
         try {
           const outcome = await runAi(task, {
             provider: served,
@@ -424,6 +445,7 @@ export async function POST(request: Request): Promise<Response> {
               send({ type: 'text', text });
             },
           });
+          answered = true;
           recordMetric({
             at: Date.now(),
             kind: body.kind,
@@ -467,13 +489,13 @@ export async function POST(request: Request): Promise<Response> {
             if (outcome.degraded) {
               // The model call failed: the site keeps its hold, and the
               // person, who got no AI answer, pays nothing.
-              await chargePerson(db, identity, day, 0 - reserved);
+              await chargePerson(db, identity, day, 0 - personHeld);
             } else {
               const actual = outcome.cached
                 ? 0
                 : budgetCostUsd(outcome.usage, outcome.model);
               await addSpend(db, day, actual - reserved);
-              await chargePerson(db, identity, day, actual - reserved);
+              await chargePerson(db, identity, day, actual - personHeld);
             }
           }
           await logEvent(db, {
@@ -505,10 +527,12 @@ export async function POST(request: Request): Promise<Response> {
           }
           // eslint-disable-next-line no-console -- server log for a failed AI call
           console.error('AI request failed', error);
-          // No answer reached the person: their hold goes back.
-          await chargePerson(db, identity, day, 0 - reserved).catch(
-            () => undefined,
-          );
+          if (!answered) {
+            // No answer reached the person: their hold goes back.
+            await chargePerson(db, identity, day, 0 - personHeld).catch(
+              () => undefined,
+            );
+          }
           recordMetric({
             at: Date.now(),
             kind: body.kind,

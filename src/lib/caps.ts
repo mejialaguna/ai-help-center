@@ -2,7 +2,7 @@ import { env } from '@/env';
 import type { UsageInfo } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import type { Identity } from '@/lib/identity';
-import { addTo, increment, peek, spentOn } from '@/lib/usage';
+import { addTo, peek, spentOn } from '@/lib/usage';
 
 export type UsageStatus = UsageInfo;
 
@@ -99,45 +99,74 @@ export async function usageStatus(
   return status(identity, caps, used, spent);
 }
 
+async function addToAll(
+  db: Db,
+  keys: string[],
+  day: string,
+  amount: number,
+): Promise<number> {
+  const values = await Promise.all(
+    keys.map((key) => addTo(db, key, day, amount)),
+  );
+  return Math.max(0, ...values);
+}
+
 /**
- * Counts one AI request and says whether it may run. Each click counts,
- * cached answers too: that is easy to explain to a visitor.
+ * Counts one AI request, holds `holdUsd` (the most the call can cost)
+ * against the person's allowance, and says whether it may run. Each click
+ * counts, cached answers too: that is easy to explain to a visitor.
  *
- * The allowance is checked first: someone with no money left is refused
- * and their request count stays as it was. The allowance can go over by
- * the cost of the last request, since a request's cost is known only after
- * it runs. The request counter goes up first and is checked after, so two
- * requests at once cannot both pass on the last free request.
+ * Both counters go up first and are checked after, each in one statement,
+ * so requests at the same moment see each other: two cannot both pass on
+ * the last free request, or on the last of the allowance. A refused request
+ * takes its hold and its count back. The allowance can still go over by the
+ * difference between a call's hold and its real cost, which is known only
+ * after it runs. `heldUsd` is what the caller must correct or give back.
  */
 export async function consumeAiRequest(
   db: Db,
   identity: Identity,
   day: string,
-): Promise<{ allowed: boolean; usage: UsageStatus }> {
+  holdUsd = 0,
+): Promise<{ allowed: boolean; usage: UsageStatus; heldUsd: number }> {
   const caps = capsFor(identity);
-  const spent = await highest(db, caps.spendKeys, day);
-  if (caps.budgetMicro !== null && spent >= caps.budgetMicro) {
+  const holdMicro =
+    caps.budgetMicro === null ? 0 : Math.max(0, Math.round(holdUsd * MICRO));
+  const spentBefore =
+    holdMicro > 0
+      ? (await addToAll(db, caps.spendKeys, day, holdMicro)) - holdMicro
+      : await highest(db, caps.spendKeys, day);
+  const giveBack = async (): Promise<void> => {
+    if (holdMicro > 0) {
+      await addToAll(db, caps.spendKeys, day, -holdMicro);
+    }
+  };
+
+  if (caps.budgetMicro !== null && spentBefore >= caps.budgetMicro) {
+    await giveBack();
     const used = await highest(db, caps.countKeys, day);
     return {
       allowed: false,
-      usage: status(identity, caps, used, spent, 'budget'),
+      usage: status(identity, caps, used, spentBefore, 'budget'),
+      heldUsd: 0,
     };
   }
 
-  const counts = await Promise.all(
-    caps.countKeys.map((key) => increment(db, key, day)),
-  );
-  const used = Math.max(0, ...counts);
+  const used = await addToAll(db, caps.countKeys, day, 1);
   const allowed = caps.limit === null || used <= caps.limit;
+  if (!allowed) {
+    await giveBack();
+  }
   return {
     allowed,
     usage: status(
       identity,
       caps,
       Math.min(used, caps.limit ?? used),
-      spent,
+      spentBefore,
       allowed ? undefined : 'requests',
     ),
+    heldUsd: allowed ? holdMicro / MICRO : 0,
   };
 }
 

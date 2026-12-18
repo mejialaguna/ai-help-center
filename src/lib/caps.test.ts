@@ -74,6 +74,7 @@ describe('consumeAiRequest', () => {
     const result = await consumeAiRequest(db, asAdmin, DAY);
     expect(result).toEqual({
       allowed: true,
+      heldUsd: 0,
       usage: {
         kind: 'admin',
         limit: null,
@@ -174,6 +175,38 @@ describe('the daily dollar allowance', () => {
     expect(allowed.allowed).toBe(true);
     expect(allowed.usage).toMatchObject({ budgetUsd: 5 });
     expect(allowed.usage.budgetRemainingUsd).toBeCloseTo(2.99);
+  });
+
+  it('holds the cost as part of the check, so two requests at once cannot both use the last of it', async () => {
+    const db = await getDb();
+    const who = visitor();
+    await chargePerson(db, who, DAY, env.ANON_DAILY_BUDGET_USD - 0.05);
+
+    const [first, second] = await Promise.all([
+      consumeAiRequest(db, who, DAY, 0.06),
+      consumeAiRequest(db, who, DAY, 0.06),
+    ]);
+    const results = [first, second];
+    expect(results.filter((result) => result.allowed)).toHaveLength(1);
+    expect(results.find((result) => !result.allowed)?.usage.reached).toBe(
+      'budget',
+    );
+    expect(results.map((result) => result.heldUsd).sort()).toEqual([0, 0.06]);
+    // The refused one took its hold back; the allowed one's hold stays.
+    expect((await usageStatus(db, who, DAY)).spentUsd).toBeCloseTo(
+      env.ANON_DAILY_BUDGET_USD + 0.01,
+    );
+  });
+
+  it('gives the hold back when the request count stops the request', async () => {
+    const db = await getDb();
+    const who = visitor();
+    for (let i = 0; i < env.ANON_DAILY_LIMIT; i += 1) {
+      await consumeAiRequest(db, who, DAY);
+    }
+    const over = await consumeAiRequest(db, who, DAY, 0.2);
+    expect(over).toMatchObject({ allowed: false, heldUsd: 0 });
+    expect((await usageStatus(db, who, DAY)).spentUsd).toBe(0);
   });
 
   it('refills at the start of a new UTC day', async () => {
