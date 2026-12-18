@@ -17,17 +17,19 @@ describe('DemoNotice', () => {
     expect(screen.getByText(/made up for testing/)).toBeInTheDocument();
   });
 
-  it('hides itself after five seconds', () => {
-    render(<DemoNotice />);
+  it('hides the whole banner after five seconds', () => {
+    const { container } = render(<DemoNotice />);
 
     act(() => {
       jest.advanceTimersByTime(DEMO_NOTICE_MS - 1);
     });
-    expect(screen.getByText(/made up for testing/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Fernhill Help Center' }),
+    ).toBeInTheDocument();
 
     act(() => {
       jest.advanceTimersByTime(1);
     });
-    expect(screen.queryByText(/made up for testing/)).not.toBeInTheDocument();
+    expect(container).toBeEmptyDOMElement();
   });
 });
