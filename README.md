@@ -372,7 +372,9 @@ later requests. The page marks each answer at once and explains it. Quiz
 text is shown as text, never HTML. A learner's answers stay on the page:
 they are not saved, and the AI does not see them. The tool result says so,
 and the prompt tells the AI to ask which choice the learner picked rather
-than guess. A quiz cut off at the output limit is marked as cut short.
+than guess. A quiz cut off at the output limit, or one with no question
+that fits the rules, is dropped and the answer is marked as cut short; the
+person keeps the charge for the billed call.
 
 **No citations.** A lesson comes from the model's own knowledge, not from a
 document. This is the one AI feature that does not answer only from a

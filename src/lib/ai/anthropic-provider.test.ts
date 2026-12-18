@@ -329,7 +329,7 @@ describe('anthropicProvider', () => {
     expect(result).toMatchObject({ text: 'Here you go.', quiz, status: 'ok' });
   });
 
-  it('fails a whole quiz that breaks the rules', async () => {
+  it('reports a quiz with no question that fits the rules as cut short, with no quiz', async () => {
     reply({
       stop_reason: 'tool_use',
       content: [
@@ -344,12 +344,37 @@ describe('anthropicProvider', () => {
       ],
     });
 
-    await expect(
-      anthropicProvider.run(
-        { ...tides, history: [], question: 'Quiz me' },
-        { onText: () => {} },
-      ),
-    ).rejects.toThrow('not valid');
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result.status).toBe('truncated');
+    expect(result).not.toHaveProperty('quiz');
+  });
+
+  it('drops a quiz cut off at the token limit even when its questions so far fit', async () => {
+    reply({
+      stop_reason: 'max_tokens',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'quiz',
+          input: {
+            questions: [{ ...quiz.questions[0], why: 'The moon pulls the' }],
+          },
+        },
+      ],
+    });
+
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result.status).toBe('truncated');
+    expect(result).not.toHaveProperty('quiz');
   });
 
   it('reports a quiz cut off at the token limit as cut short, with no quiz', async () => {

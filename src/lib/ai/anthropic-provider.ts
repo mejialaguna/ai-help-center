@@ -285,12 +285,12 @@ export const anthropicProvider: AiProvider = {
     let text = '';
     const citations: Citation[] = [];
     let quiz: Quiz | undefined;
-    let quizInvalid = false;
+    let quizUnusable = false;
     for (const block of message.content) {
       if (block.type === 'tool_use' && block.name === QUIZ_TOOL_NAME) {
         const parsed = parseQuiz(block.input);
         quiz = parsed ?? undefined;
-        quizInvalid = parsed === null;
+        quizUnusable = parsed === null;
         continue;
       }
       if (block.type !== 'text') {
@@ -311,12 +311,19 @@ export const anthropicProvider: AiProvider = {
       }
     }
 
-    const status = toStatus(message.stop_reason);
-    // A quiz cut off at the output limit is reported as cut short. One that
-    // is whole but has no question that fits the rules is a failed call:
-    // there is nothing to show.
-    if (quizInvalid && status !== 'truncated') {
-      throw new Error('The model returned a quiz that is not valid.');
+    let status = toStatus(message.stop_reason);
+    // At the output limit the SDK fills a tool call from the JSON it has so
+    // far, so a quiz can look whole while its last question is cut off. Such
+    // a quiz, or one with no question that fits the rules, is dropped and the
+    // answer is reported as cut short: the page says to ask again, the chat
+    // history leaves it out, and the person keeps the charge for the billed
+    // call. (Throwing instead would let the demo fallback answer and refund
+    // the person for a real call.)
+    if (status === 'truncated' || quizUnusable) {
+      quiz = undefined;
+    }
+    if (quizUnusable) {
+      status = 'truncated';
     }
 
     return {
