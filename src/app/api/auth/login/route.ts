@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   createAuthSession,
   isDeactivated,
+  isTemporaryPasswordExpired,
   SESSION_TTL_SECONDS,
   verifyCredentials,
 } from '@/lib/auth';
@@ -11,10 +12,11 @@ import { serializeCookie, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import {
+  counterKey,
   countAttempt,
   FAILURES_PER_USERNAME,
+  FAILURES_PER_USERNAME_AND_NETWORK,
   LOCKED,
-  usernameKey,
 } from '@/lib/login-guard';
 import { hashIp } from '@/lib/security/ip';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
@@ -44,9 +46,14 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const db = await getDb();
+    const network = hashIp(clientKey(request));
     const attempt = await countAttempt(db, [
-      { key: `login-ip:${hashIp(clientKey(request))}`, max: FAILURES_PER_IP },
-      { key: usernameKey(username), max: FAILURES_PER_USERNAME },
+      { key: `login-ip:${network}`, max: FAILURES_PER_IP },
+      {
+        key: counterKey('login-user-ip', username, network),
+        max: FAILURES_PER_USERNAME_AND_NETWORK,
+      },
+      { key: counterKey('login-user', username), max: FAILURES_PER_USERNAME },
     ]);
     if (!attempt.allowed) {
       await logEvent(db, { type: 'auth.signin', status: 'rate_limited' });
@@ -71,6 +78,24 @@ export async function POST(request: Request): Promise<Response> {
       });
       return Response.json(
         { error: 'This account is deactivated. Contact the admin.' },
+        { status: 403 },
+      );
+    }
+
+    if (
+      user.mustChangePassword &&
+      (await isTemporaryPasswordExpired(db, user.id))
+    ) {
+      await logEvent(db, {
+        type: 'auth.signin',
+        status: 'expired',
+        actor: `user:${user.id}`,
+      });
+      return Response.json(
+        {
+          error:
+            'This temporary password has expired. Ask the admin for a new one.',
+        },
         { status: 403 },
       );
     }

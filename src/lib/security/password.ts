@@ -12,10 +12,13 @@ import type { ScryptOptions } from 'node:crypto';
  * are stored with the hash, so they can be raised later without breaking
  * old passwords.
  */
-const N = 16384;
+// OWASP's minimum for scrypt: N=2^17, r=8, p=1. That needs 128 MiB per
+// hash, so maxmem (32 MiB by default in Node) is raised to fit it.
+const N = 131072;
 const R = 8;
 const P = 1;
 const KEY_LENGTH = 64;
+const MAXMEM = 256 * 1024 * 1024;
 
 function derive(
   password: string,
@@ -27,7 +30,7 @@ function derive(
       password.normalize('NFKC'),
       salt,
       KEY_LENGTH,
-      options,
+      { ...options, maxmem: MAXMEM },
       (error, key) => {
         if (error) {
           reject(error);
@@ -39,12 +42,16 @@ function derive(
   });
 }
 
-export async function hashPassword(password: string): Promise<string> {
+/** `cost` is for tests that need a hash made with older settings. */
+export async function hashPassword(
+  password: string,
+  cost: number = N,
+): Promise<string> {
   const salt = randomBytes(16);
-  const key = await derive(password, salt, { N, r: R, p: P });
+  const key = await derive(password, salt, { N: cost, r: R, p: P });
   return [
     'scrypt',
-    N,
+    cost,
     R,
     P,
     salt.toString('base64'),
@@ -69,6 +76,14 @@ export async function verifyPassword(
   // Compares in constant time, so the answer time does not leak how many
   // leading bytes matched.
   return key.length === expected.length && timingSafeEqual(key, expected);
+}
+
+/** Whether a stored hash uses older settings and should be made again. */
+export function needsRehash(stored: string): boolean {
+  const [scheme, n, r, p] = stored.split('$');
+  return (
+    scheme !== 'scrypt' || Number(n) !== N || Number(r) !== R || Number(p) !== P
+  );
 }
 
 /**

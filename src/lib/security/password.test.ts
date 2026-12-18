@@ -1,10 +1,15 @@
 /** @jest-environment node */
-import { hashPassword, temporaryPassword, verifyPassword } from './password';
+import {
+  hashPassword,
+  needsRehash,
+  temporaryPassword,
+  verifyPassword,
+} from './password';
 
 describe('passwords', () => {
   it('verifies the right password and refuses a wrong one', async () => {
     const stored = await hashPassword('correct horse battery staple');
-    expect(stored).toMatch(/^scrypt\$16384\$8\$1\$[^$]+\$[^$]+$/);
+    expect(stored).toMatch(/^scrypt\$131072\$8\$1\$[^$]+\$[^$]+$/);
     expect(stored).not.toContain('correct horse');
     expect(await verifyPassword('correct horse battery staple', stored)).toBe(
       true,
@@ -18,6 +23,14 @@ describe('passwords', () => {
     expect(await hashPassword('same password')).not.toBe(
       await hashPassword('same password'),
     );
+  });
+
+  it('still verifies a hash made with the older settings, and flags it', async () => {
+    const old = await hashPassword('an older password', 16384);
+    expect(old).toMatch(/^scrypt\$16384\$/);
+    expect(await verifyPassword('an older password', old)).toBe(true);
+    expect(needsRehash(old)).toBe(true);
+    expect(needsRehash(await hashPassword('a new password'))).toBe(false);
   });
 
   it('refuses a stored value it does not understand', async () => {

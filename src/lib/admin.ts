@@ -1,7 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm';
 
 import { env } from '@/env';
-import { findUserBySession, issueTemporaryPassword } from '@/lib/auth';
+import {
+  findUserBySession,
+  issueTemporaryPassword,
+  TEMPORARY_PASSWORD_DAYS,
+} from '@/lib/auth';
 import type { Credentials, User } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import type { Db } from '@/lib/db/client';
@@ -194,7 +198,7 @@ async function emailCredentials(
       `Username: ${credentials.username}`,
       `Temporary password: ${credentials.temporaryPassword}`,
       '',
-      'The temporary password works for your first sign-in only. You will choose your own password right away.',
+      `The temporary password works for ${TEMPORARY_PASSWORD_DAYS} days. When you sign in, you will choose your own password right away.`,
     ].join('\n'),
   });
   return result.sent;

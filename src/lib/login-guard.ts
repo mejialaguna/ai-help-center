@@ -3,15 +3,27 @@ import { createHash } from 'node:crypto';
 import type { Db } from '@/lib/db/client';
 import { decrement, increment, utcDay } from '@/lib/usage';
 
-/** Wrong passwords allowed per username per day: stops guessing one account. */
-export const FAILURES_PER_USERNAME = 10;
+/**
+ * Wrong passwords allowed per day for one username from one network. Most
+ * guessing stops here, and a stranger on another network cannot lock the
+ * real user out with it.
+ */
+export const FAILURES_PER_USERNAME_AND_NETWORK = 10;
+/** Wrong passwords allowed per day for one username from all networks. */
+export const FAILURES_PER_USERNAME = 50;
+/** Wrong current passwords allowed per day on Change password. */
+export const FAILURES_PER_PASSWORD_CHANGE = 10;
 
 export const LOCKED =
   'Too many wrong passwords today. Try again tomorrow, or ask the admin to reset your password.';
 
-/** The counter key for one username. A hash, so the table lists no usernames. */
-export function usernameKey(username: string): string {
-  return `login-user:${createHash('sha256').update(username).digest('hex').slice(0, 32)}`;
+/** A counter key. Hashed, so the counter table lists no usernames. */
+export function counterKey(prefix: string, ...parts: string[]): string {
+  const digest = createHash('sha256')
+    .update(parts.join('\n'))
+    .digest('hex')
+    .slice(0, 32);
+  return `${prefix}:${digest}`;
 }
 
 /**

@@ -29,6 +29,13 @@
       "when": 1797556450414,
       "tag": "0003_user_deactivated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797607618280,
+      "tag": "0004_temporary_password_expiry",
+      "breakpoints": true
     }
   ]
 }

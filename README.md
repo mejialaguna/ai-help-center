@@ -383,9 +383,10 @@ a seat" opens the same dialog as the cap. An admin approves a request at
 `/admin/requests`. That creates the account with a username (from the email)
 and a temporary password, which the admin sees once and sends on. With email
 set up, they are also emailed. Denying a request emails the person that the
-answer is no, with no reason given. The temporary password works for the first
-sign-in only: until the person chooses their own password, the account has
-no rights beyond a visitor's. Changing a password signs out every other
+answer is no, with no reason given. The temporary password works for 7
+days; after that the admin must issue a new one. At the first sign-in the
+person must choose their own password: until then, the account has no rights
+beyond a visitor's. Changing a password signs out every other
 browser. The header menu (**Admin** or **Account**) has Settings and Sign
 out; it never shows the username. A user's Settings page, `/account`, has
 Change password (needs the current one) and Request a password reset. The
@@ -407,13 +408,17 @@ for one that has none, is refused; deny it instead. Signed-in users get
 `USER_DAILY_LIMIT`.
 Admins have no cap.
 
-**Passwords** are hashed with scrypt (built into Node) and a random salt per
-password. A sign-in with an unknown username checks a decoy hash, so it takes
-as long as a wrong password, and both get the same answer. A username is
-locked for the day after 10 wrong passwords, and a network after 30. Each
-check is counted before it runs, so guesses sent at the same moment cannot
-get past the limit together. A wrong current password on Change password
-counts toward the same username limit.
+**Passwords** are hashed with scrypt (built into Node; N=2^17, r=8, p=1,
+OWASP's minimum) and a random salt per password. A hash made with older
+settings is replaced at the next sign-in. A sign-in with an unknown username
+checks a decoy hash, so it takes as long as a wrong password, and both get
+the same answer. Wrong passwords per day: 10 for one username from one
+network, 50 for one username from all networks, and 30 for one network. So a
+stranger cannot lock the real user out with a few guesses. Each check is
+counted before it runs, so guesses sent at the same moment cannot get past
+the limit together. Change password allows 10 wrong current passwords a day.
+An expired temporary password is refused only after the right password, so
+strangers learn nothing from it.
 
 **Daily budget.** Before each Claude call, the site holds the most that call
 can cost against a daily total, and corrects it to the real cost when the

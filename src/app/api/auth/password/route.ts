@@ -5,10 +5,10 @@ import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import {
+  counterKey,
   countAttempt,
-  FAILURES_PER_USERNAME,
+  FAILURES_PER_PASSWORD_CHANGE,
   LOCKED,
-  usernameKey,
 } from '@/lib/login-guard';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
@@ -48,12 +48,12 @@ export async function POST(request: Request): Promise<Response> {
     if (!user) {
       return Response.json({ error: 'Sign in first.' }, { status: 401 });
     }
-    // Wrong current passwords count toward the same daily limit as sign-in,
-    // so a stolen session cookie cannot be used to guess the password.
+    // Wrong current passwords have a daily limit too, so a stolen session
+    // cookie cannot be used to guess the password.
     const attempt = await countAttempt(db, [
       {
-        key: usernameKey(user.username ?? user.id),
-        max: FAILURES_PER_USERNAME,
+        key: counterKey('password-change', user.id),
+        max: FAILURES_PER_PASSWORD_CHANGE,
       },
     ]);
     if (!attempt.allowed) {
@@ -84,6 +84,15 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(
         { error: 'The current password is wrong.' },
         { status: 400 },
+      );
+    }
+    if (result === 'temporary_expired') {
+      return Response.json(
+        {
+          error:
+            'This temporary password has expired. Ask the admin for a new one.',
+        },
+        { status: 403 },
       );
     }
     if (result === 'same_as_current') {

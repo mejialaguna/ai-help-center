@@ -27,6 +27,7 @@ export type EventStatus =
   | 'account_exists'
   | 'no_account'
   | 'deactivated'
+  | 'expired'
   | 'forbidden';
 
 export interface EventInput {

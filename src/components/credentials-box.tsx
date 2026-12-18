@@ -35,7 +35,7 @@ export function CredentialsBox({
         </dd>
       </dl>
       <p className='mt-2 text-xs text-stone-700'>
-        Shown once. It works for the first sign-in only; the person then chooses
+        Shown once. It works for 7 days; at the first sign-in the person chooses
         their own password.
       </p>
     </div>
