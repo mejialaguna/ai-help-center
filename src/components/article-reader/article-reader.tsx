@@ -7,9 +7,8 @@ import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
 import type { AiRequest } from '@/lib/ai/client';
 import type { AiOutcome, UsageInfo } from '@/lib/ai/types';
-
-import { CapDialog } from './cap-dialog';
-import { useUsage } from './use-usage';
+import { CapDialog } from '@/components/cap-dialog';
+import { useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 

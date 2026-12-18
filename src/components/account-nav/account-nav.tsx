@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import Link from 'next/link';
 
-import { useUsage } from './use-usage';
+import { useUsage } from '@/components/use-usage';
 
 async function signOut(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
