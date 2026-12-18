@@ -8,12 +8,7 @@ import {
   verifyCredentials,
 } from '@/lib/auth';
 import { clientKey } from '@/lib/client-key';
-import {
-  parseCookies,
-  serializeCookie,
-  SESSION_COOKIE,
-  VISITOR_COOKIE,
-} from '@/lib/cookies';
+import { serializeCookie, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import {
@@ -25,12 +20,8 @@ import {
 } from '@/lib/login-guard';
 import { hashIp } from '@/lib/security/ip';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
-import { claimVisitorSessions } from '@/lib/sources/sessions';
-import {
-  passwordInputSchema,
-  usernameSchema,
-  uuidSchema,
-} from '@/lib/validation';
+import { claimBrowserSessions } from '@/lib/owner';
+import { passwordInputSchema, usernameSchema } from '@/lib/validation';
 
 const bodySchema = z.object({
   username: usernameSchema,
@@ -112,17 +103,10 @@ export async function POST(request: Request): Promise<Response> {
 
     const session = await createAuthSession(db, user.id);
     // Sessions this browser made before signing in become the user's. A user
-    // on a temporary password has no account rights yet, so not then.
-    const visitor = uuidSchema.safeParse(
-      parseCookies(request.headers.get('cookie'))[VISITOR_COOKIE],
-    );
-    if (visitor.success && !user.mustChangePassword) {
-      await claimVisitorSessions(db, visitor.data, user.id).catch(
-        (error: unknown) => {
-          // eslint-disable-next-line no-console -- server log; sign-in goes on
-          console.error('Moving visitor sessions failed', error);
-        },
-      );
+    // on a temporary password has no account rights yet: the password route
+    // moves them once the password is replaced.
+    if (!user.mustChangePassword) {
+      await claimBrowserSessions(db, request.headers.get('cookie'), user.id);
     }
     await logEvent(db, {
       type: 'auth.signin',

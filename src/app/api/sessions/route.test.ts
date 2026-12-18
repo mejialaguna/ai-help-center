@@ -1,7 +1,15 @@
 /** @jest-environment node */
+import { eq } from 'drizzle-orm';
+
 import { getDb } from '@/lib/db/client';
+import { helpSessions } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
-import { getSession, listTurns } from '@/lib/sources/sessions';
+import {
+  addTurn,
+  createSession,
+  getSession,
+  listTurns,
+} from '@/lib/sources/sessions';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
@@ -131,6 +139,43 @@ describe('POST /api/sessions', () => {
     const db = await getDb();
     const session = await getSession(db, slug, owner);
     expect(await listTurns(db, session?.id ?? '')).toHaveLength(0);
+  });
+
+  it('deletes expired sessions when a new one is made', async () => {
+    const db = await getDb();
+    const owner: Owner = {
+      kind: 'visitor',
+      visitorId: '8c4f3e5a-1d9f-4a7b-8c3d-4e5f6a7b8c9d',
+    };
+    const old = await createSession(
+      db,
+      owner,
+      {
+        title: 'Old',
+        paragraphs: ['Old text.'],
+        totalChars: 9,
+        truncated: false,
+      },
+      { kind: 'text' },
+      { now: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) },
+    );
+    await addTurn(db, old.id, {
+      kind: 'summary',
+      question: null,
+      answer: 'Old answer.',
+      citedParagraphs: [],
+      status: 'ok',
+    });
+    // Cleanup runs at most once an hour per process; start fresh.
+    (globalThis as { __lastCleanup?: number }).__lastCleanup = undefined;
+
+    expect((await post({ type: 'text', text: TEXT })).status).toBe(201);
+    const rows = await db
+      .select()
+      .from(helpSessions)
+      .where(eq(helpSessions.id, old.id));
+    expect(rows).toHaveLength(0);
+    expect(await listTurns(db, old.id)).toHaveLength(0);
   });
 
   it('accepts text over the AI limit, keeps the start, and says so', async () => {

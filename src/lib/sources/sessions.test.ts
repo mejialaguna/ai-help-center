@@ -212,4 +212,27 @@ describe('help sessions', () => {
     expect(claimed?.expiresAt.getTime()).toBe(now.getTime() + 30 * DAY_MS);
     expect(await getSession(db, session.article.slug, owner)).toBeUndefined();
   });
+
+  it('does not bring back an expired visitor session at sign-in', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    if (owner.kind !== 'visitor') {
+      throw new Error('visitor expected');
+    }
+    const expired = await createSession(
+      db,
+      owner,
+      DOCUMENT,
+      { kind: 'text' },
+      { now: new Date(Date.now() - 2 * DAY_MS) },
+    );
+    const { user } = await makeUser(db, 'late-claimer@example.com');
+    await claimVisitorSessions(db, owner.visitorId, user.id);
+    expect(
+      await getSession(db, expired.article.slug, {
+        kind: 'user',
+        userId: user.id,
+      }),
+    ).toBeUndefined();
+  });
 });

@@ -4,6 +4,7 @@ import { changePassword, findUserBySession } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
+import { claimBrowserSessions } from '@/lib/owner';
 import {
   counterKey,
   countAttempt,
@@ -73,6 +74,11 @@ export async function POST(request: Request): Promise<Response> {
     );
     if (result !== 'wrong_current') {
       await attempt.undo();
+    }
+    if (result === 'ok' && user.mustChangePassword) {
+      // The user gets account rights now, so this browser's visitor
+      // sessions become theirs, as at a normal sign-in.
+      await claimBrowserSessions(db, request.headers.get('cookie'), user.id);
     }
     await logEvent(db, {
       type: 'auth.password',

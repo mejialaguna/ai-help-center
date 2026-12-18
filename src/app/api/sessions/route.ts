@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
@@ -194,6 +195,9 @@ export async function POST(request: Request): Promise<Response> {
       result.source,
       { pageCut: result.pageCut },
     );
+    // Deletes expired sessions (and other old rows), at most once an hour.
+    // Here because new sessions are what fills the table.
+    await cleanupIfDue(db).catch(() => false);
     saved = {
       slug: session.article.slug,
       partial: isPartial(session.limits),

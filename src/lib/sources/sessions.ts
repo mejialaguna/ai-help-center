@@ -316,7 +316,12 @@ export async function claimVisitorSessions(
       expiresAt: sql`${helpSessions.createdAt} + ${`${SESSION_TTL_MS.user / 1000} seconds`}::interval`,
     })
     .where(
-      and(eq(helpSessions.visitorId, visitorId), isNull(helpSessions.userId)),
+      and(
+        eq(helpSessions.visitorId, visitorId),
+        isNull(helpSessions.userId),
+        // An expired session stays gone: sign-in must not bring it back.
+        gt(helpSessions.expiresAt, new Date()),
+      ),
     );
   await dropOldest(db, { kind: 'user', userId });
 }
