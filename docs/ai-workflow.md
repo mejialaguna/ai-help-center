@@ -84,10 +84,24 @@ pull request whose author has no write access. CI runs on all of them.
      (`https://platform.claude.com/keys/workload-identity`), click
      **Connect workload**, and pick **GitHub Actions**. You need the admin
      role in the Anthropic organization.
-   - Scope the rule to this one repository: `repo:<owner>/<repo>:*`. Reviews
-     run on pull requests and the implement job runs from issues on `main`,
-     so a rule for `main` alone would block the reviews. Never use a rule
-     that covers every repository of the owner.
+   - The rule here covers every repository of the owner: GitHub
+     organization set to the owner, Repository blank, and the owner's
+     numeric ID set. Branch / ref stays blank: reviews run on pull requests
+     (`refs/pull/<n>/merge`) and the implement job runs from issues on
+     `main`, so a branch filter would block the reviews. To limit it to one
+     repository, fill in Repository.
+   - An owner-wide rule lets any workflow in any of the owner's repositories,
+     now or later, get an Anthropic token, so anyone with write access to
+     one of them can spend the credits. Keep it safe:
+     - Allow only the events the Claude jobs use: `pull_request`, `issues`,
+       `issue_comment` and `pull_request_review_comment`. Never allow
+       `pull_request_target`: it runs with the repository's permissions on
+       a stranger's pull request.
+     - Set a monthly spend limit, ideally on a workspace used only by
+       GitHub.
+   - GitHub user accounts have no account-wide variables, so each
+     repository that uses Claude needs its own two variables (next step)
+     and the federation inputs in its workflow files.
    - In GitHub, under Settings → Secrets and variables → Actions →
      **Variables**, add `ANTHROPIC_FEDERATION_RULE_ID` (starts with `fdrl_`)
      and `ANTHROPIC_ORGANIZATION_ID`.
