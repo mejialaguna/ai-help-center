@@ -291,7 +291,29 @@ describe('help sessions', () => {
         name: 'How rainbows form',
         source: { kind: 'lesson', level: 'kid' },
         turns: 1,
+        questions: 0,
       }),
+    ]);
+
+    // A rewrite adds a second lesson turn; it is not a question.
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Rain bends light into colors.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    await addTurn(db, lesson.id, {
+      kind: 'ask',
+      question: 'Why is red on top?',
+      answer: 'It bends least.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    expect(await listSessions(db, owner)).toEqual([
+      expect.objectContaining({ turns: 3, questions: 1 }),
     ]);
   });
 });

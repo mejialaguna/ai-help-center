@@ -39,8 +39,7 @@ function sourceLine(source: SessionSummary['source']): string {
 
 function countLine(session: SessionSummary): string {
   if (session.source.kind === 'lesson') {
-    // The lesson itself is one turn; the rest are follow-up questions.
-    const questions = Math.max(session.turns - 1, 0);
+    const { questions } = session;
     return questions === 1
       ? '1 follow-up question.'
       : `${questions} follow-up questions.`;

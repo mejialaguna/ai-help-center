@@ -60,6 +60,8 @@ export interface SessionSummary {
   name: string;
   source: SessionSource;
   turns: number;
+  /** Questions asked: 'ask' turns. A lesson's follow-ups. */
+  questions: number;
   createdAt: Date;
   expiresAt: Date;
 }
@@ -293,6 +295,8 @@ export async function listSessions(
       createdAt: helpSessions.createdAt,
       expiresAt: helpSessions.expiresAt,
       turns: count(helpSessionTurns.id),
+      // A rewritten lesson has two 'lesson' turns, so count questions apart.
+      questions: sql<number>`count(*) filter (where ${helpSessionTurns.kind} = 'ask')`,
     })
     .from(helpSessions)
     .leftJoin(helpSessionTurns, eq(helpSessionTurns.sessionId, helpSessions.id))
@@ -304,6 +308,7 @@ export async function listSessions(
     name: row.name ?? row.title,
     source: toSource(row),
     turns: Number(row.turns),
+    questions: Number(row.questions),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
   }));
