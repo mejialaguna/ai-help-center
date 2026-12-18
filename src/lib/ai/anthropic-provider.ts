@@ -313,8 +313,8 @@ export const anthropicProvider: AiProvider = {
 
     const status = toStatus(message.stop_reason);
     // A quiz cut off at the output limit is reported as cut short. One that
-    // is whole but breaks the rules is a failed call: there is nothing to
-    // show.
+    // is whole but has no question that fits the rules is a failed call:
+    // there is nothing to show.
     if (quizInvalid && status !== 'truncated') {
       throw new Error('The model returned a quiz that is not valid.');
     }

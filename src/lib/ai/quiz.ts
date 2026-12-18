@@ -53,16 +53,24 @@ const questionSchema = z
       : question.choices.length >= 3,
   );
 
-const quizSchema = z.object({
-  questions: z.array(questionSchema).min(1).max(MAX_QUIZ_QUESTIONS),
-});
+const quizSchema = z.object({ questions: z.array(z.unknown()) });
 
 /**
- * The quiz in a tool call or a saved turn, or null when it does not fit the
- * rules. The strict tool schema checks the shape; the counts, the answer
- * index and the true/false choices are checked here.
+ * The quiz in a tool call, or null when no question in it fits the rules.
+ * The strict tool schema checks the shape; the counts, the answer index and
+ * the true/false choices are checked here. A strict schema cannot cap the
+ * number of questions, so a quiz with too many keeps the first
+ * `MAX_QUIZ_QUESTIONS` that fit, and a broken question is dropped rather
+ * than failing the quiz.
  */
 export function parseQuiz(input: unknown): Quiz | null {
   const parsed = quizSchema.safeParse(input);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) {
+    return null;
+  }
+  const questions = parsed.data.questions
+    .map((question) => questionSchema.safeParse(question))
+    .flatMap((result) => (result.success ? [result.data] : []))
+    .slice(0, MAX_QUIZ_QUESTIONS);
+  return questions.length > 0 ? { questions } : null;
 }

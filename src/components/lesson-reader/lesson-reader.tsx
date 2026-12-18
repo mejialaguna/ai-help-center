@@ -108,6 +108,9 @@ export function LessonReader({
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<LessonTurn[]>(history);
+  // Set when the server says the lesson has no questions left, e.g. after
+  // another tab used them up.
+  const [full, setFull] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
 
   async function run(body: LessonRequest): Promise<void> {
@@ -159,6 +162,9 @@ export function LessonReader({
               setUsage(known);
             }
             setCapOpen(true);
+            setPhase('idle');
+          } else if (event.code === 'lesson_full') {
+            setFull(true);
             setPhase('idle');
           } else if (event.code === 'lesson_written') {
             // Another tab wrote it: the saved lesson shows after a reload.
@@ -215,7 +221,9 @@ export function LessonReader({
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
   const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
   // The server counts the same turns and refuses past the limit.
-  const questionsLeft = Math.max(0, MAX_LESSON_QUESTIONS - followups.length);
+  const questionsLeft = full
+    ? 0
+    : Math.max(0, MAX_LESSON_QUESTIONS - followups.length);
   const lastWasLesson = pending?.kind === 'lesson';
 
   return (

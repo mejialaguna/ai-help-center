@@ -337,7 +337,9 @@ describe('anthropicProvider', () => {
           type: 'tool_use',
           id: 'toolu_1',
           name: 'quiz',
-          input: { questions: [{ ...quiz.questions[0], answer: 7 }] },
+          input: {
+            questions: [{ ...quiz.questions[0], answer: 7 }],
+          },
         },
       ],
     });

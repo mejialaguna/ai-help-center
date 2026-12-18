@@ -22,9 +22,19 @@ describe('parseQuiz', () => {
     });
   });
 
+  it('keeps the first 5 questions that fit, and drops a broken one', () => {
+    const broken = { ...choice, answer: 9 };
+    const parsed = parseQuiz({
+      questions: [broken, ...Array<typeof choice>(6).fill(choice)],
+    });
+    expect(parsed?.questions).toHaveLength(5);
+    expect(parsed?.questions.every((question) => question.answer === 0)).toBe(
+      true,
+    );
+  });
+
   it.each([
     ['no questions', { questions: [] }],
-    ['six questions', { questions: Array(6).fill(choice) }],
     ['an answer past the choices', { questions: [{ ...choice, answer: 3 }] }],
     ['a negative answer', { questions: [{ ...choice, answer: -1 }] }],
     [

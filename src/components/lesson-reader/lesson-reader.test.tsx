@@ -144,6 +144,33 @@ describe('LessonReader', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers a new lesson when the server says the questions are used up', async () => {
+    respondWith([
+      {
+        type: 'error',
+        code: 'lesson_full',
+        message: 'This lesson has had all 30 of its questions.',
+      },
+    ]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Quiz me' }));
+
+    expect(
+      await screen.findByRole('link', { name: 'Start a new lesson' }),
+    ).toHaveAttribute('href', '/learn');
+    expect(
+      screen.queryByLabelText('Ask a follow-up question'),
+    ).not.toBeInTheDocument();
+  });
+
   it('takes no more questions once the lesson has had all of them', () => {
     const asked: LessonTurn[] = Array.from(
       { length: MAX_LESSON_QUESTIONS },
