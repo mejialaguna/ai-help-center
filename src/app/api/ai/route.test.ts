@@ -407,6 +407,30 @@ describe('POST /api/ai with Learn lessons', () => {
     ]);
   });
 
+  it('writes one lesson when two tabs ask at the same moment', async () => {
+    const owner = 'a7a7a7a7-7777-4777-8777-777777777777';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Comets',
+      'teen',
+    );
+    const body = { kind: 'lesson', slug: lesson.article.slug };
+
+    const responses = await Promise.all([
+      postAs(body, owner, '10.0.8.7'),
+      postAs(body, owner, '10.0.8.7'),
+    ]);
+    const statuses = responses.map((response) => response.status).sort();
+    expect(statuses).toEqual([200, 409]);
+    await Promise.all(responses.map((response) => response.text()));
+
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+    // Once it is written, the saved lesson answers the check instead.
+    expect((await postAs(body, owner, '10.0.8.7')).status).toBe(409);
+  });
+
   it('lets a demo-mode lesson be written again', async () => {
     const owner = 'a3a3a3a3-3333-4333-8333-333333333333';
     const db = await getDb();

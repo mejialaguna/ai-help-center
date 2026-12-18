@@ -177,6 +177,7 @@ describe('anthropicProvider', () => {
     expect(request.system).toBe(LEARN_SYSTEM_PROMPT);
     expect(request.system).not.toContain('Photosynthesis');
     expect(request.output_config).toEqual({ effort: 'medium' });
+    expect(stream.mock.lastCall?.[0]).toMatchObject({ max_tokens: 2048 });
     expect(request.messages).toHaveLength(1);
     expect(request.messages[0]?.content).toEqual(
       expect.stringContaining('Subject: Photosynthesis'),

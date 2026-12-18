@@ -29,6 +29,18 @@ import type {
  * so it is well above the two or three sentences the prompt asks for.
  */
 export const MAX_TOKENS = 4096;
+
+/**
+ * A lesson is at most 250 words and a follow-up 120, so a lower cap keeps
+ * room for medium-effort thinking and halves the cost held before the call
+ * on the most expensive model.
+ */
+export const LESSON_MAX_TOKENS = 2048;
+
+/** The output cap for a task, also used to hold its cost before the call. */
+export function maxTokensFor(task: AiTask): number {
+  return isLessonTask(task) ? LESSON_MAX_TOKENS : MAX_TOKENS;
+}
 const TIMEOUT_MS = 30_000;
 
 let client: Anthropic | undefined;
@@ -133,7 +145,7 @@ export const anthropicProvider: AiProvider = {
     const stream = getClient().beta.messages.stream(
       {
         model,
-        max_tokens: MAX_TOKENS,
+        max_tokens: maxTokensFor(task),
         // If the model declines, the API retries on the model Anthropic
         // recommends, inside the same call.
         ...(hasServerFallback(model)

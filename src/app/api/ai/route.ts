@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { env } from '@/env';
-import { anthropicProvider, MAX_TOKENS } from '@/lib/ai/anthropic-provider';
+import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
@@ -46,6 +46,13 @@ const bodySchema = z.discriminatedUnion('kind', [
 type Body = z.infer<typeof bodySchema>;
 
 /**
+ * Lessons being written now, by session id. Two tabs opened on a new lesson
+ * would otherwise both pass the "no lesson yet" check and pay for two. This
+ * guards one server instance; across instances the caps bound the cost.
+ */
+const writingLessons = new Set<string>();
+
+/**
  * Earlier follow-ups sent with a new one, so "what about the second one?"
  * makes sense. Older ones are left out to bound the cost.
  */
@@ -77,6 +84,15 @@ interface Prepared {
   model: string;
   /** Characters of input, for the cost held before the call. */
   inputChars: number;
+  /** Set for a new lesson: its session id in `writingLessons`. */
+  lessonLock?: string;
+}
+
+/** Frees a lesson for writing again. Safe to call more than once. */
+function release(prepared: Prepared): void {
+  if (prepared.lessonLock) {
+    writingLessons.delete(prepared.lessonLock);
+  }
 }
 
 interface Refusal {
@@ -109,10 +125,16 @@ async function prepareLesson(
     if (lesson) {
       return { status: 409, message: 'This lesson is already written.' };
     }
+    if (writingLessons.has(document.session.id)) {
+      return { status: 409, message: 'This lesson is being written.' };
+    }
+    // No await between the check and this line, so a second request sees it.
+    writingLessons.add(document.session.id);
     return {
       task: { kind: 'lesson', subject, level },
       model,
       inputChars: subject.length,
+      lessonLock: document.session.id,
     };
   }
 
@@ -214,11 +236,20 @@ async function admit(
   if (!('task' in prepared)) {
     return { found: false, refusal: prepared, headers };
   }
-  const cap = await consumeAiRequest(db, identity, day);
-  // Past the daily budget, the whole site answers in demo mode until the
-  // next UTC day. Demo mode costs nothing.
-  const overBudget =
-    cap.allowed && provider !== mockProvider && (await budgetReached(db, day));
+  let cap: Awaited<ReturnType<typeof consumeAiRequest>>;
+  let overBudget: boolean;
+  try {
+    cap = await consumeAiRequest(db, identity, day);
+    // Past the daily budget, the whole site answers in demo mode until the
+    // next UTC day. Demo mode costs nothing.
+    overBudget =
+      cap.allowed &&
+      provider !== mockProvider &&
+      (await budgetReached(db, day));
+  } catch (error) {
+    release(prepared);
+    throw error;
+  }
   return {
     found: true,
     document,
@@ -293,6 +324,7 @@ export async function POST(request: Request): Promise<Response> {
   const { task, model } = prepared;
 
   if (!cap.allowed) {
+    release(prepared);
     await logEvent(db, {
       type: 'ai.request',
       status: 'cap_reached',
@@ -316,10 +348,11 @@ export async function POST(request: Request): Promise<Response> {
   const reserved =
     served === mockProvider
       ? 0
-      : reserveCostUsd(prepared.inputChars, MAX_TOKENS, model);
+      : reserveCostUsd(prepared.inputChars, maxTokensFor(task), model);
   try {
     await addSpend(db, day, reserved);
   } catch (error) {
+    release(prepared);
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', error);
     return refuse(
@@ -332,111 +365,117 @@ export async function POST(request: Request): Promise<Response> {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller): Promise<void> {
-      const send = (event: AiStreamEvent): void => {
-        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-      };
-
+      // finally: after the lesson turn is saved, or after a failure, a new
+      // request for this lesson may go ahead.
       try {
-        const outcome = await runAi(task, {
-          provider: served,
-          model,
-          fallback: overBudget ? undefined : fallback,
-          signal: request.signal,
-          onText: (text) => {
-            send({ type: 'text', text });
-          },
-        });
-        recordMetric({
-          at: Date.now(),
-          kind: body.kind,
-          slug: body.slug,
-          status: outcome.status,
-          outcome,
-        });
-        if (document.kind !== 'demo') {
-          // Saved for the owner's history. A failure here must not lose the
-          // answer the reader already has.
-          await addTurn(db, document.session.id, {
-            kind:
-              body.kind === 'followup'
-                ? 'ask'
-                : body.kind === 'lesson'
-                  ? 'lesson'
-                  : body.kind,
-            question:
-              body.kind === 'ask' || body.kind === 'followup'
-                ? body.question
-                : null,
-            answer: outcome.text,
-            citedParagraphs: [
-              ...new Set(
-                outcome.citations
-                  .map((citation) => citation.paragraph)
-                  .filter((paragraph) => paragraph >= 0),
-              ),
-            ].sort((a, b) => a - b),
-            status: outcome.status,
-            // Over the budget the mock provider answers; on a failed call
-            // the fallback does. Either way no AI model wrote it. A lesson
-            // has no citations.
-            fallback: outcome.degraded || overBudget,
-          }).catch((error: unknown) => {
-            // eslint-disable-next-line no-console -- server log for a lost turn
-            console.error('Saving the answer failed', error);
+        const send = (event: AiStreamEvent): void => {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        };
+
+        try {
+          const outcome = await runAi(task, {
+            provider: served,
+            model,
+            fallback: overBudget ? undefined : fallback,
+            signal: request.signal,
+            onText: (text) => {
+              send({ type: 'text', text });
+            },
           });
-        }
-        // A fallback answer means the model call failed: keep the hold.
-        if (reserved > 0 && !outcome.degraded) {
-          const actual = outcome.cached
-            ? 0
-            : budgetCostUsd(outcome.usage, outcome.model);
-          await addSpend(db, day, actual - reserved);
-        }
-        await logEvent(db, {
-          type: 'ai.request',
-          status: overBudget ? 'budget_demo' : 'ok',
-          actor,
-          detail: {
+          recordMetric({
+            at: Date.now(),
             kind: body.kind,
             slug: body.slug,
-            provider: outcome.provider,
-            result: outcome.status,
-            cached: outcome.cached,
-            degraded: outcome.degraded,
-            costUsd: outcome.costUsd,
-          },
-        });
-        send({
-          type: 'done',
-          outcome,
-          usage: cap.usage,
-          ...(overBudget ? { budgetReached: true } : {}),
-        });
-        controller.close();
-      } catch (error) {
-        if (request.signal.aborted) {
-          // The reader left. There is no one to answer and nothing failed.
-          return;
+            status: outcome.status,
+            outcome,
+          });
+          if (document.kind !== 'demo') {
+            // Saved for the owner's history. A failure here must not lose the
+            // answer the reader already has.
+            await addTurn(db, document.session.id, {
+              kind:
+                body.kind === 'followup'
+                  ? 'ask'
+                  : body.kind === 'lesson'
+                    ? 'lesson'
+                    : body.kind,
+              question:
+                body.kind === 'ask' || body.kind === 'followup'
+                  ? body.question
+                  : null,
+              answer: outcome.text,
+              citedParagraphs: [
+                ...new Set(
+                  outcome.citations
+                    .map((citation) => citation.paragraph)
+                    .filter((paragraph) => paragraph >= 0),
+                ),
+              ].sort((a, b) => a - b),
+              status: outcome.status,
+              // Over the budget the mock provider answers; on a failed call
+              // the fallback does. Either way no AI model wrote it. A lesson
+              // has no citations.
+              fallback: outcome.degraded || overBudget,
+            }).catch((error: unknown) => {
+              // eslint-disable-next-line no-console -- server log for a lost turn
+              console.error('Saving the answer failed', error);
+            });
+          }
+          // A fallback answer means the model call failed: keep the hold.
+          if (reserved > 0 && !outcome.degraded) {
+            const actual = outcome.cached
+              ? 0
+              : budgetCostUsd(outcome.usage, outcome.model);
+            await addSpend(db, day, actual - reserved);
+          }
+          await logEvent(db, {
+            type: 'ai.request',
+            status: overBudget ? 'budget_demo' : 'ok',
+            actor,
+            detail: {
+              kind: body.kind,
+              slug: body.slug,
+              provider: outcome.provider,
+              result: outcome.status,
+              cached: outcome.cached,
+              degraded: outcome.degraded,
+              costUsd: outcome.costUsd,
+            },
+          });
+          send({
+            type: 'done',
+            outcome,
+            usage: cap.usage,
+            ...(overBudget ? { budgetReached: true } : {}),
+          });
+          controller.close();
+        } catch (error) {
+          if (request.signal.aborted) {
+            // The reader left. There is no one to answer and nothing failed.
+            return;
+          }
+          // eslint-disable-next-line no-console -- server log for a failed AI call
+          console.error('AI request failed', error);
+          recordMetric({
+            at: Date.now(),
+            kind: body.kind,
+            slug: body.slug,
+            status: 'error',
+          });
+          await logEvent(db, {
+            type: 'ai.request',
+            status: 'failed',
+            actor,
+            detail: { kind: body.kind, slug: body.slug },
+          });
+          send({
+            type: 'error',
+            message: 'The AI service is not available right now. Try again.',
+          });
+          controller.close();
         }
-        // eslint-disable-next-line no-console -- server log for a failed AI call
-        console.error('AI request failed', error);
-        recordMetric({
-          at: Date.now(),
-          kind: body.kind,
-          slug: body.slug,
-          status: 'error',
-        });
-        await logEvent(db, {
-          type: 'ai.request',
-          status: 'failed',
-          actor,
-          detail: { kind: body.kind, slug: body.slug },
-        });
-        send({
-          type: 'error',
-          message: 'The AI service is not available right now. Try again.',
-        });
-        controller.close();
+      } finally {
+        release(prepared);
       }
     },
   });

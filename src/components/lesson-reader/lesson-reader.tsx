@@ -265,6 +265,17 @@ export function LessonReader({
             </>
           )
         )}
+        {!lesson && !busy && lastWasLesson && (
+          // The first request failed (error, cap, cut-off stream): there is
+          // no lesson to show, so offer to ask again.
+          <button
+            type='button'
+            onClick={() => void run({ kind: 'lesson', slug })}
+            className='btn btn-outline'
+          >
+            Try again
+          </button>
+        )}
         {outcome && lastWasLesson && phase === 'done' && (
           <p className='mt-4 border-t border-ink pt-2.5 font-label text-sm text-muted'>
             {outcomeLine(outcome, 'Written')}

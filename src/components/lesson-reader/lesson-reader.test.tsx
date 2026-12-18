@@ -184,6 +184,28 @@ describe('LessonReader', () => {
     );
   });
 
+  it('offers to try again when the first lesson request fails', async () => {
+    respondWith([{ type: 'error', message: 'Too many requests.' }]);
+    render(
+      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+    );
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+
+    respondWith([
+      { type: 'text', text: 'A volcano is a mountain.' },
+      { type: 'done', outcome },
+    ]);
+    await userEvent.click(retry);
+
+    expect(
+      await screen.findByText('Hot rock comes out of it.'),
+    ).toBeInTheDocument();
+    expect(mockedRequestAi).toHaveBeenCalledTimes(2);
+    expect(
+      screen.queryByRole('button', { name: 'Try again' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('says so when the request fails', async () => {
     mockedRequestAi.mockRejectedValueOnce(new Error('offline'));
     render(
