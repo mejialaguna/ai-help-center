@@ -28,11 +28,11 @@
     "defuddle": "^0.19.13",
     "drizzle-orm": "^0.45.4",
     "linkedom": "^0.18.15",
-    "next": "16.2.10",
+    "next": "16.5.3",
     "nodemailer": "^10.6.7",
     "react": "19.2.1",
     "react-dom": "19.2.1",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -48,7 +48,7 @@
     "@typescript-eslint/parser": "^8.49.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
+    "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",

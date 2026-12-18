@@ -12,9 +12,9 @@ import { z } from 'zod';
  */
 
 /** An optional var. An empty string counts as unset. */
-const optional = (
-  inner: z.ZodString,
-): z.ZodEffects<z.ZodOptional<z.ZodString>, string | undefined, unknown> =>
+const optional = <T extends z.ZodType<string>>(
+  inner: T,
+): z.ZodPreprocess<z.ZodOptional<T>> =>
   z.preprocess((value) => (value === '' ? undefined : value), inner.optional());
 
 const schema = z.object({
@@ -37,7 +37,7 @@ const schema = z.object({
 
   // Postgres (Neon). Unset: a local PGlite database in .data/. Production
   // needs it; the database module refuses to start without it there.
-  DATABASE_URL: optional(z.string().url()),
+  DATABASE_URL: optional(z.url()),
   // Keys the IP hashes, so the database never holds a raw IP address.
   // Production needs it; see src/lib/security/ip.ts.
   IP_HASH_SECRET: optional(z.string().min(32)),
@@ -69,7 +69,7 @@ const schema = z.object({
   TURNSTILE_SECRET_KEY: optional(z.string().min(1)),
 
   // --- Public / client-safe (must start with NEXT_PUBLIC_) ---
-  NEXT_PUBLIC_APP_URL: z.string().url().default('http://localhost:3000'),
+  NEXT_PUBLIC_APP_URL: z.url().default('http://localhost:3000'),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: optional(z.string().min(1)),
 });
 

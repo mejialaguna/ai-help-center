@@ -18,12 +18,12 @@ export const emailSchema = z
   .toLowerCase()
   .max(254, 'That email address is too long.')
   .refine((value) => !CONTROL.test(value), 'Enter a valid email address.')
-  .pipe(z.string().email('Enter a valid email address.'));
+  .pipe(z.email('Enter a valid email address.'));
 
 /** A token from newToken(): 43 URL-safe characters. */
 export const tokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-export const uuidSchema = z.string().uuid();
+export const uuidSchema = z.uuid();
 
 /** What people type to sign in. Stored lowercase. */
 export const usernameSchema = z
