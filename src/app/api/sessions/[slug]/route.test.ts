@@ -19,16 +19,20 @@ const DOCUMENT = {
   truncated: false,
 };
 
+let ip = 0;
+
 function call(
   method: 'PATCH' | 'DELETE',
   slug: string,
   cookie: string | undefined,
-  options: { body?: unknown; origin?: string } = {},
+  options: { body?: unknown; origin?: string; ip?: string } = {},
 ): Promise<Response> {
+  ip += 1;
   const request = new Request(`http://localhost/api/sessions/${slug}`, {
     method,
     headers: {
       origin: options.origin ?? 'http://localhost',
+      'x-forwarded-for': options.ip ?? `203.0.113.${ip}`,
       ...(options.body === undefined
         ? {}
         : { 'Content-Type': 'application/json' }),
@@ -107,5 +111,19 @@ describe('/api/sessions/[slug]', () => {
       (await call('PATCH', slug, cookie, { body: { name: 'x'.repeat(81) } }))
         .status,
     ).toBe(400);
+  });
+
+  it('rate limits changes per network', async () => {
+    const { slug, cookie } = await visitorSession();
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i += 1) {
+      const response = await call('PATCH', slug, cookie, {
+        body: { name: `Name ${i}` },
+        ip: '192.0.2.77',
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses.slice(0, 30).every((status) => status === 200)).toBe(true);
+    expect(statuses[30]).toBe(429);
   });
 });

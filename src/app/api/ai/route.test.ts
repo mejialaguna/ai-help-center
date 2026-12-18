@@ -1,5 +1,7 @@
 /** @jest-environment node */
 import { env } from '@/env';
+import { getDb } from '@/lib/db/client';
+import { createSession, listTurns } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
@@ -211,4 +213,91 @@ describe('POST /api/ai', () => {
       expect(response.headers.get('set-cookie')).toBeNull();
     },
   );
+});
+
+describe('POST /api/ai with saved sessions', () => {
+  const owner = '1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a';
+  const stranger = '9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a';
+  const document = {
+    title: 'Refund rules',
+    paragraphs: ['You can refund a payment for up to 180 days.'],
+    totalChars: 45,
+    truncated: false,
+  };
+
+  function postAs(
+    body: unknown,
+    visitorId: string,
+    ip: string,
+  ): Promise<Response> {
+    return POST(
+      new Request('http://localhost/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost',
+          'x-forwarded-for': ip,
+          cookie: `ahc_visitor=${visitorId}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  it("answers 404 for another owner's session and uses none of the daily cap", async () => {
+    const db = await getDb();
+    const session = await createSession(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      document,
+      { kind: 'text' },
+    );
+
+    const refused = await postAs(
+      { kind: 'summary', slug: session.article.slug },
+      stranger,
+      '10.0.9.1',
+    );
+    expect(refused.status).toBe(404);
+    expect(await listTurns(db, session.id)).toHaveLength(0);
+
+    // The stranger's first real request is still their first.
+    const allowed = await postAs(
+      { kind: 'summary', slug: 'payment-reminders' },
+      stranger,
+      '10.0.9.1',
+    );
+    const done = (await readEvents(allowed)).at(-1);
+    expect(done?.type).toBe('done');
+    if (done?.type === 'done') {
+      expect(done.usage?.used).toBe(1);
+    }
+  });
+
+  it("saves a finished answer to the owner's session", async () => {
+    const db = await getDb();
+    const session = await createSession(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      document,
+      { kind: 'text' },
+    );
+    const response = await postAs(
+      {
+        kind: 'ask',
+        slug: session.article.slug,
+        question: 'How long can I refund a payment?',
+      },
+      owner,
+      '10.0.9.2',
+    );
+    expect((await readEvents(response)).at(-1)?.type).toBe('done');
+    expect(await listTurns(db, session.id)).toEqual([
+      expect.objectContaining({
+        kind: 'ask',
+        question: 'How long can I refund a payment?',
+        fallback: false,
+      }),
+    ]);
+  });
 });

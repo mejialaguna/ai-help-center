@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
+import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   deleteSession,
@@ -23,6 +25,12 @@ const patchSchema = z.object({ name: z.string().max(MAX_NAME_CHARS) });
 
 const GONE = { error: 'That session does not exist.' };
 
+// Each call reads and writes the database and logs an event, so a script in
+// a loop must not get unlimited calls. A person renaming and deleting stays
+// far below this.
+const CHANGES_PER_MINUTE = 30;
+const limiter = new RateLimiter(CHANGES_PER_MINUTE, 60_000);
+
 /** Checks origin and slug, finds the owner, and hands the work to `act`. */
 async function asOwner(
   request: Request,
@@ -31,6 +39,16 @@ async function asOwner(
 ): Promise<Response> {
   if (!isSameOrigin(request)) {
     return Response.json({ error: 'Request refused.' }, { status: 403 });
+  }
+  const limit = limiter.check(clientKey(request));
+  if (!limit.allowed) {
+    return Response.json(
+      { error: 'Too many changes. Try again in a minute.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      },
+    );
   }
   const { slug } = await context.params;
   if (!SESSION_SLUG.test(slug)) {
