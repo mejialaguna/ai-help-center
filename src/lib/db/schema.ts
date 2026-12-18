@@ -39,6 +39,9 @@ export const users = pgTable(
     role: text('role', { enum: ['user', 'admin'] })
       .notNull()
       .default('user'),
+    // Set when an admin deactivates the seat: the account cannot sign in and
+    // has no sessions. Null means active. Admin accounts are never set.
+    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

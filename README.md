@@ -394,7 +394,12 @@ A user who forgets their password uses "Forgot your password? Request a
 reset" on `/login`. The request shows in the admin inbox as a
 password reset; approving it gives the same account a new temporary password
 and signs it out everywhere. The admin can also reset a password from the
-users table on the same page. Signed-in users get `USER_DAILY_LIMIT`.
+users table on the same page. The same table has a **Seat** select (Active or
+Deactivated) and a **Delete** button, each behind a confirm pop-up. A
+deactivated account is signed out everywhere and cannot sign in (it can
+still use the site as a visitor). Delete removes the account, its sessions
+and every request from its email. Admin accounts can be neither deactivated
+nor deleted. Signed-in users get `USER_DAILY_LIMIT`.
 Admins have no cap.
 
 **Passwords** are hashed with scrypt (built into Node) and a random salt per

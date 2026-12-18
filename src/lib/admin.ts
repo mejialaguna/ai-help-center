@@ -5,7 +5,7 @@ import { findUserBySession, issueTemporaryPassword } from '@/lib/auth';
 import type { Credentials, User } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import type { Db } from '@/lib/db/client';
-import { accountRequests, users } from '@/lib/db/schema';
+import { accountRequests, authSessions, users } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
 import { tokenSchema } from '@/lib/validation';
 
@@ -157,6 +157,7 @@ export interface UserRow {
   email: string;
   role: 'user' | 'admin';
   mustChangePassword: boolean;
+  deactivatedAt: Date | null;
   createdAt: Date;
 }
 
@@ -168,6 +169,7 @@ export async function listUsers(db: Db): Promise<UserRow[]> {
       email: users.email,
       role: users.role,
       mustChangePassword: users.mustChangePassword,
+      deactivatedAt: users.deactivatedAt,
       createdAt: users.createdAt,
     })
     .from(users)
@@ -192,4 +194,69 @@ export async function resetUserPassword(
     credentials,
     emailed: await emailCredentials(user.email, credentials, 'admin'),
   };
+}
+
+export type SeatChangeResult = 'ok' | 'not_found' | 'admin_protected';
+
+async function targetRole(
+  db: Db,
+  userId: string,
+): Promise<{ email: string; role: 'user' | 'admin' } | undefined> {
+  const [row] = await db
+    .select({ email: users.email, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row;
+}
+
+/**
+ * Activates or deactivates a user's seat. Deactivating ends every session at
+ * once, and the sign-in route refuses the account. Admin accounts are
+ * protected: they cannot be deactivated.
+ */
+export async function setSeatActive(
+  db: Db,
+  userId: string,
+  active: boolean,
+): Promise<SeatChangeResult> {
+  const target = await targetRole(db, userId);
+  if (!target) {
+    return 'not_found';
+  }
+  if (target.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .update(users)
+    .set({ deactivatedAt: active ? null : new Date() })
+    .where(and(eq(users.id, userId), eq(users.role, 'user')));
+  if (!active) {
+    await db.delete(authSessions).where(eq(authSessions.userId, userId));
+  }
+  return 'ok';
+}
+
+/**
+ * Deletes a user for good: the account, its sessions (by cascade), and every
+ * seat or reset request from its email, so no trace of the address stays.
+ * Admin accounts are protected: they cannot be deleted.
+ */
+export async function deleteUser(
+  db: Db,
+  userId: string,
+): Promise<SeatChangeResult> {
+  const target = await targetRole(db, userId);
+  if (!target) {
+    return 'not_found';
+  }
+  if (target.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .delete(users)
+    .where(and(eq(users.id, userId), eq(users.role, 'user')));
+  await db
+    .delete(accountRequests)
+    .where(eq(accountRequests.email, target.email));
+  return 'ok';
 }

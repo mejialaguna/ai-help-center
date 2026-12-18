@@ -34,7 +34,8 @@ const db = await getDb();
 const credentials = await issueTemporaryPassword(db, email.data);
 await db
   .update(users)
-  .set({ role: 'admin' })
+  // An admin is never deactivated: this also restores a deactivated account.
+  .set({ role: 'admin', deactivatedAt: null })
   .where(eq(users.email, email.data));
 
 // eslint-disable-next-line no-console -- a command-line tool

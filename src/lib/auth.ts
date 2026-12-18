@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { and, eq, gt, ne } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
 
 import type { Db } from '@/lib/db/client';
 import { authSessions, users } from '@/lib/db/schema';
@@ -54,9 +54,21 @@ export async function findUserBySession(
       and(
         eq(authSessions.tokenHash, hashToken(token)),
         gt(authSessions.expiresAt, new Date()),
+        // Deactivating ends every session; this also covers one made in
+        // the same moment.
+        isNull(users.deactivatedAt),
       ),
     );
   return row ?? null;
+}
+
+/** Whether an admin deactivated this account's seat. */
+export async function isDeactivated(db: Db, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ deactivatedAt: users.deactivatedAt })
+    .from(users)
+    .where(eq(users.id, userId));
+  return Boolean(row?.deactivatedAt);
 }
 
 export async function createAuthSession(

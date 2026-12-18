@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   createAuthSession,
+  isDeactivated,
   SESSION_TTL_SECONDS,
   verifyCredentials,
 } from '@/lib/auth';
@@ -72,6 +73,20 @@ export async function POST(request: Request): Promise<Response> {
       ]);
       await logEvent(db, { type: 'auth.signin', status: 'failed' });
       return Response.json({ error: WRONG }, { status: 401 });
+    }
+
+    // Checked only after the right password, so a stranger cannot learn
+    // which accounts are deactivated.
+    if (await isDeactivated(db, user.id)) {
+      await logEvent(db, {
+        type: 'auth.signin',
+        status: 'deactivated',
+        actor: `user:${user.id}`,
+      });
+      return Response.json(
+        { error: 'This account is deactivated. Contact the admin.' },
+        { status: 403 },
+      );
     }
 
     const session = await createAuthSession(db, user.id);
