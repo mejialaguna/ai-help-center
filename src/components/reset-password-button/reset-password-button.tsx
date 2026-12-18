@@ -3,9 +3,8 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { CredentialsBox } from './credentials-box';
-
-import type { IssuedCredentials } from './credentials-box';
+import { CredentialsBox } from '@/components/credentials-box';
+import type { IssuedCredentials } from '@/components/credentials-box';
 
 /** Gives one user a new temporary password. */
 export function ResetPasswordButton({

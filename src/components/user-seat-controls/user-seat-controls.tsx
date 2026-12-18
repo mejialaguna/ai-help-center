@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { ConfirmDialog } from './confirm-dialog';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 
 type Pending = { kind: 'status'; active: boolean } | { kind: 'delete' } | null;
 

@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 
 import Link from 'next/link';
 
-import { announceAccountChange } from './use-usage';
+import { announceAccountChange } from '@/components/use-usage';
 
 const MIN_LENGTH = 12;
 

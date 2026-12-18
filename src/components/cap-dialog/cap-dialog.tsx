@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
-import { Turnstile } from './turnstile';
+import { Turnstile } from '@/components/turnstile';
 
 type Step = 'limit' | 'form' | 'sent';
 type RequestKind = 'seat' | 'reset';

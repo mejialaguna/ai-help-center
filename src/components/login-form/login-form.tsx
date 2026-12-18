@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
-import { CapDialog } from './cap-dialog';
+import { CapDialog } from '@/components/cap-dialog';
 
 export function LoginForm({
   turnstileSiteKey,

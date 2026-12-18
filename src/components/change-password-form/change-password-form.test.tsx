@@ -1,8 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { ACCOUNT_CHANGED_EVENT } from '@/components/use-usage';
+
 import { ChangePasswordForm } from './change-password-form';
-import { ACCOUNT_CHANGED_EVENT } from './use-usage';
 
 const fetchMock = jest.fn();
 

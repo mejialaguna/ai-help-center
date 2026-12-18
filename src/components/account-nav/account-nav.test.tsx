@@ -1,8 +1,9 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { announceAccountChange } from '@/components/use-usage';
+
 import { AccountNav } from './account-nav';
-import { announceAccountChange } from './use-usage';
 
 const fetchMock = jest.fn();
 

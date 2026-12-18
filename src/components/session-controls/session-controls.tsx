@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { ConfirmDialog } from './confirm-dialog';
+import { ConfirmDialog } from '@/components/confirm-dialog';
 
 const MAX_NAME_CHARS = 80;
 

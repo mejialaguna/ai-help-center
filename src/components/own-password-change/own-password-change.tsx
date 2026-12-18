@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
-import { announceAccountChange } from './use-usage';
+import { announceAccountChange } from '@/components/use-usage';
 
 const MIN_LENGTH = 12;
 

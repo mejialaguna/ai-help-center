@@ -194,25 +194,25 @@ flowchart LR
   Evals[npm run eval] -->|cache off, no fallback| Run
 ```
 
-| Path                                | What is there                                        |
-| ----------------------------------- | ---------------------------------------------------- |
-| `src/app/page.tsx`                  | The home page: what the project shows                |
-| `src/app/demo/`                     | The demo help center: article list and article pages |
-| `src/app/api/sessions/route.ts`     | Turns a URL or pasted text into a session            |
-| `src/lib/sources/`                  | Safe page fetch, text extraction, session store      |
-| `src/app/help/[slug]/page.tsx`      | The page for a session, with its saved answers       |
-| `src/app/sessions/page.tsx`         | My sessions: open, rename, or delete                 |
-| `src/app/api/sessions/[slug]/`      | Rename (`PATCH`) or delete (`DELETE`) a session      |
-| `src/lib/ai/run.ts`                 | The one entry point: cache, provider call, fallback  |
-| `src/lib/ai/anthropic-provider.ts`  | The Claude request: citations, caching, refusals     |
-| `src/lib/ai/mock-provider.ts`       | Demo mode, the fallback, and the eval baseline       |
-| `src/lib/ai/prompts.ts`             | System prompt and task prompts                       |
-| `src/app/api/ai/route.ts`           | Input checks, rate limit, streaming, metrics         |
-| `src/components/article-reader.tsx` | The article page and the AI panel                    |
-| `src/app/dashboard/page.tsx`        | Cost, speed, cache, and error numbers                |
-| `evals/`                            | Eval cases, graders, runner, and the CI baseline     |
-| `.github/workflows/`                | CI and the two Claude workflows                      |
-| `docs/ai-workflow.md`               | The AI development loop and its guardrails           |
+| Path                               | What is there                                        |
+| ---------------------------------- | ---------------------------------------------------- |
+| `src/app/page.tsx`                 | The home page: what the project shows                |
+| `src/app/demo/`                    | The demo help center: article list and article pages |
+| `src/app/api/sessions/route.ts`    | Turns a URL or pasted text into a session            |
+| `src/lib/sources/`                 | Safe page fetch, text extraction, session store      |
+| `src/app/help/[slug]/page.tsx`     | The page for a session, with its saved answers       |
+| `src/app/sessions/page.tsx`        | My sessions: open, rename, or delete                 |
+| `src/app/api/sessions/[slug]/`     | Rename (`PATCH`) or delete (`DELETE`) a session      |
+| `src/lib/ai/run.ts`                | The one entry point: cache, provider call, fallback  |
+| `src/lib/ai/anthropic-provider.ts` | The Claude request: citations, caching, refusals     |
+| `src/lib/ai/mock-provider.ts`      | Demo mode, the fallback, and the eval baseline       |
+| `src/lib/ai/prompts.ts`            | System prompt and task prompts                       |
+| `src/app/api/ai/route.ts`          | Input checks, rate limit, streaming, metrics         |
+| `src/components/article-reader/`   | The article page and the AI panel                    |
+| `src/app/dashboard/page.tsx`       | Cost, speed, cache, and error numbers                |
+| `evals/`                           | Eval cases, graders, runner, and the CI baseline     |
+| `.github/workflows/`               | CI and the two Claude workflows                      |
+| `docs/ai-workflow.md`              | The AI development loop and its guardrails           |
 
 ## Eval results
 
@@ -494,14 +494,14 @@ admin decision is stored in `events` with its result (`ok`, `failed`,
 `cap_reached`, `blocked_bot`, ...). The dashboard shows the last 24 hours,
 today's spend against the budget, and the pending requests.
 
-| Path                            | What is there                                  |
-| ------------------------------- | ---------------------------------------------- |
-| `src/lib/db/schema.ts`          | Tables; `npm run db:generate` makes migrations |
-| `src/lib/caps.ts`               | Daily cap and budget check                     |
-| `src/lib/auth.ts`               | Passwords, temporary passwords, and sessions   |
-| `src/lib/admin.ts`              | Request list and approve or deny               |
-| `src/lib/security/`             | IP hashing, tokens, Origin check, Turnstile    |
-| `src/components/cap-dialog.tsx` | The dialog at the cap                          |
+| Path                         | What is there                                  |
+| ---------------------------- | ---------------------------------------------- |
+| `src/lib/db/schema.ts`       | Tables; `npm run db:generate` makes migrations |
+| `src/lib/caps.ts`            | Daily cap and budget check                     |
+| `src/lib/auth.ts`            | Passwords, temporary passwords, and sessions   |
+| `src/lib/admin.ts`           | Request list and approve or deny               |
+| `src/lib/security/`          | IP hashing, tokens, Origin check, Turnstile    |
+| `src/components/cap-dialog/` | The dialog at the cap                          |
 
 ## AI in the development loop
 
