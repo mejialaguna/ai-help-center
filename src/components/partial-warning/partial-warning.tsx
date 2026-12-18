@@ -28,9 +28,9 @@ export function PartialWarning({
     <div
       role='note'
       aria-label='Only part of the source is here'
-      className='mt-4 rounded border border-amber-400 bg-amber-50 p-3 text-sm text-stone-800'
+      className='note mt-5 font-label text-[1.0625rem]'
     >
-      <p className='font-semibold'>Only part of this {source} is here.</p>
+      <p className='font-bold'>Only part of this {source} is here.</p>
       {charCut && (
         <p className='mt-1'>
           The {source} has about {count(limits.totalChars)} characters. The AI
@@ -46,7 +46,8 @@ export function PartialWarning({
         </p>
       )}
       <p className='mt-1'>
-        To use a later part, copy that part and paste it with the Text option.
+        To use a later part, copy it, choose &ldquo;Text you paste&rdquo; on the
+        home page, and paste it there.
       </p>
     </div>
   );

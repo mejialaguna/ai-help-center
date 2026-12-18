@@ -76,5 +76,5 @@ export function Turnstile({
     };
   }, [siteKey, onToken]);
 
-  return siteKey ? <div ref={container} className='mt-3' /> : null;
+  return siteKey ? <div ref={container} className='mt-4' /> : null;
 }

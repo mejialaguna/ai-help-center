@@ -71,7 +71,7 @@ export function SessionControls({
   }
 
   return (
-    <div className='mt-2 text-sm'>
+    <div className='mt-3 font-label text-[1.0625rem]'>
       {renaming ? (
         <form
           onSubmit={(event) => void rename(event)}
@@ -85,13 +85,9 @@ export function SessionControls({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             maxLength={MAX_NAME_CHARS}
-            className='min-w-0 flex-1 rounded border border-stone-400 px-2 py-1'
+            className='field min-w-0 flex-1 min-h-10!'
           />
-          <button
-            type='submit'
-            disabled={busy}
-            className='rounded bg-stone-900 px-3 py-1 font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
-          >
+          <button type='submit' disabled={busy} className='btn btn-small'>
             Save
           </button>
           <button
@@ -101,13 +97,13 @@ export function SessionControls({
               setDraft(name);
               setError(null);
             }}
-            className='rounded border border-stone-400 px-3 py-1 hover:bg-stone-100'
+            className='btn btn-outline btn-small'
           >
             Cancel
           </button>
         </form>
       ) : (
-        <div className='flex gap-3'>
+        <div className='flex gap-5 font-semibold'>
           <button
             type='button'
             onClick={() => {
@@ -116,21 +112,21 @@ export function SessionControls({
               setDraft(name);
               setRenaming(true);
             }}
-            className='underline hover:text-stone-600'
+            className='link cursor-pointer'
           >
             Rename
           </button>
           <button
             type='button'
             onClick={() => setConfirming(true)}
-            className='text-red-800 underline hover:text-red-600'
+            className='cursor-pointer text-error underline decoration-2 underline-offset-4 hover:text-[#8c1d17]'
           >
             Delete
           </button>
         </div>
       )}
       {error && !confirming && (
-        <p role='alert' className='mt-1 text-red-700'>
+        <p role='alert' className='alert mt-2'>
           {error}
         </p>
       )}

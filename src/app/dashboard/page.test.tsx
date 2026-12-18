@@ -104,9 +104,22 @@ describe('DashboardPage', () => {
     expect(within(tile('Total cost')).getByText('—')).toBeInTheDocument();
     expect(
       within(tile('Total cost')).getByText(
-        'Not counted: 1 model calls with no known price',
+        'Not counted: 1 AI calls with no known price',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('never names the AI vendor or model', async () => {
+    recordMetric(modelCall({ model: 'claude-haiku-5-5' }));
+    recordMetric(modelCall({ model: 'claude-sonnet-5-5' }));
+
+    const { container } = render(await DashboardPage());
+
+    expect(container.textContent).not.toMatch(/claude|haiku|sonnet|opus/i);
+    const [recent] = screen.getAllByRole('table');
+    expect(
+      within(recent as HTMLElement).getAllByRole('cell', { name: 'AI' }),
+    ).toHaveLength(2);
   });
 
   it('shows the event log, spend, and pending requests from the database', async () => {
@@ -117,6 +130,6 @@ describe('DashboardPage', () => {
     expect(section).toHaveTextContent('$0.50 of the $2.00 daily budget');
     expect(section).toHaveTextContent('Pending account requests: 1');
     const row = within(section).getByRole('row', { name: /AI requests/ });
-    expect(row).toHaveTextContent('ok 7 · cap_reached 2');
+    expect(row).toHaveTextContent('ok 7, cap_reached 2');
   });
 });

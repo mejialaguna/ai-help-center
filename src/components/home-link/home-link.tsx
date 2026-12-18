@@ -15,7 +15,7 @@ export function HomeLink(): ReactNode {
       href='/'
       aria-label='Home'
       title='Home'
-      className='self-center hover:text-stone-600'
+      className='self-center hover:text-magenta-ink'
     >
       <svg
         aria-hidden='true'

@@ -60,20 +60,20 @@ export function ResetPasswordButton({
   }
   if (confirming) {
     return (
-      <div className='flex flex-wrap items-center gap-2 text-sm'>
+      <div className='flex flex-wrap items-center gap-2'>
         <span>Reset the password of {username} and sign them out?</span>
         <button
           type='button'
           disabled={busy}
           onClick={() => void reset()}
-          className='rounded bg-stone-900 px-3 py-1 font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
+          className='btn btn-small'
         >
           Yes, reset
         </button>
         <button
           type='button'
           onClick={() => setConfirming(false)}
-          className='rounded border border-stone-400 px-3 py-1 font-semibold hover:bg-stone-100'
+          className='btn btn-outline btn-small'
         >
           Cancel
         </button>
@@ -85,12 +85,12 @@ export function ResetPasswordButton({
       <button
         type='button'
         onClick={() => setConfirming(true)}
-        className='rounded border border-stone-400 px-3 py-1 text-sm font-semibold hover:bg-stone-100'
+        className='btn btn-outline btn-small'
       >
         Reset password
       </button>
       {error && (
-        <span role='alert' className='text-sm text-red-700'>
+        <span role='alert' className='alert'>
           {error}
         </span>
       )}

@@ -53,11 +53,8 @@ export function LoginForm({
 
   return (
     <>
-      <form
-        onSubmit={(event) => void submit(event)}
-        className='mt-6 max-w-md rounded-lg border border-stone-300 bg-white p-6'
-      >
-        <label htmlFor='login-username' className='text-sm font-semibold'>
+      <form onSubmit={(event) => void submit(event)} className='mt-8 max-w-md'>
+        <label htmlFor='login-username' className='label'>
           Username
         </label>
         <input
@@ -69,12 +66,9 @@ export function LoginForm({
           onChange={(event) => setUsername(event.target.value)}
           required
           maxLength={32}
-          className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+          className='field mt-1'
         />
-        <label
-          htmlFor='login-password'
-          className='mt-4 block text-sm font-semibold'
-        >
+        <label htmlFor='login-password' className='label mt-6 block'>
           Password
         </label>
         <input
@@ -85,38 +79,31 @@ export function LoginForm({
           onChange={(event) => setPassword(event.target.value)}
           required
           maxLength={200}
-          className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+          className='field mt-1'
         />
-        <button
-          type='submit'
-          disabled={busy}
-          className='mt-5 rounded-md bg-stone-900 px-5 py-2 text-sm font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
-        >
+        <button type='submit' disabled={busy} className='btn mt-6'>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
         {error && (
-          <p
-            role='alert'
-            className='mt-3 rounded border border-red-400 p-2 text-sm'
-          >
+          <p role='alert' className='alert mt-4'>
             {error}
           </p>
         )}
         <button
           type='button'
           onClick={() => setDialog('reset')}
-          className='mt-4 block text-sm underline hover:text-stone-600'
+          className='link mt-5 block cursor-pointer font-label text-[1.0625rem] font-semibold'
         >
           Forgot your password? Request a reset
         </button>
       </form>
 
-      <div className='mt-6 max-w-md'>
-        <p className='text-sm text-stone-700'>No account yet?</p>
+      <div className='mt-10 max-w-md border-t border-ink pt-6'>
+        <p>No account yet?</p>
         <button
           type='button'
           onClick={() => setDialog('seat')}
-          className='mt-2 rounded-md border border-stone-900 px-4 py-2 text-sm font-semibold hover:bg-stone-100'
+          className='btn btn-outline mt-3'
         >
           Request a seat
         </button>

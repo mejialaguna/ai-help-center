@@ -36,7 +36,7 @@ export function RequestResetButton(): ReactNode {
 
   if (message) {
     return (
-      <p role='status' className='mt-4 max-w-md text-sm text-stone-700'>
+      <p role='status' className='success mt-4 max-w-md'>
         {message}
       </p>
     );
@@ -47,12 +47,12 @@ export function RequestResetButton(): ReactNode {
         type='button'
         disabled={busy}
         onClick={() => void send()}
-        className='rounded-md border border-stone-900 px-4 py-2 text-sm font-semibold hover:bg-stone-100 disabled:opacity-50'
+        className='btn btn-outline'
       >
         {busy ? 'Sending…' : 'Request a password reset'}
       </button>
       {error && (
-        <p role='alert' className='mt-3 text-sm text-red-700'>
+        <p role='alert' className='alert mt-4 max-w-md'>
           {error}
         </p>
       )}

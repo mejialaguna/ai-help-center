@@ -57,17 +57,14 @@ export function ChangePasswordForm({
 
   if (done) {
     return (
-      <div
-        role='status'
-        className='mt-6 max-w-md rounded-lg border border-green-400 bg-green-50 p-4'
-      >
+      <div role='status' className='success mt-6 max-w-md'>
         <p className='font-semibold'>Your password is changed.</p>
-        <p className='mt-1 text-sm'>
+        <p className='mt-1'>
           Other browsers signed in to your account are signed out.
         </p>
         <Link
           href='/'
-          className='mt-3 inline-block text-sm font-semibold underline'
+          className='link mt-3 inline-block font-label text-[1.0625rem] font-semibold'
         >
           Go to the home page
         </Link>
@@ -76,11 +73,8 @@ export function ChangePasswordForm({
   }
 
   return (
-    <form
-      onSubmit={(event) => void submit(event)}
-      className='mt-6 max-w-md rounded-lg border border-stone-300 bg-white p-6'
-    >
-      <label htmlFor='current-password' className='text-sm font-semibold'>
+    <form onSubmit={(event) => void submit(event)} className='mt-6 max-w-md'>
+      <label htmlFor='current-password' className='label'>
         {required ? 'Temporary password' : 'Current password'}
       </label>
       <input
@@ -91,12 +85,9 @@ export function ChangePasswordForm({
         onChange={(event) => setCurrent(event.target.value)}
         required
         maxLength={200}
-        className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+        className='field mt-1'
       />
-      <label
-        htmlFor='new-password'
-        className='mt-4 block text-sm font-semibold'
-      >
+      <label htmlFor='new-password' className='label mt-6 block'>
         New password
       </label>
       <input
@@ -109,15 +100,12 @@ export function ChangePasswordForm({
         minLength={MIN_LENGTH}
         maxLength={200}
         aria-describedby='new-password-hint'
-        className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+        className='field mt-1'
       />
-      <p id='new-password-hint' className='mt-1 text-xs text-stone-600'>
+      <p id='new-password-hint' className='help mt-1.5'>
         At least {MIN_LENGTH} characters. A few words with spaces is fine.
       </p>
-      <label
-        htmlFor='confirm-password'
-        className='mt-4 block text-sm font-semibold'
-      >
+      <label htmlFor='confirm-password' className='label mt-6 block'>
         New password again
       </label>
       <input
@@ -128,20 +116,13 @@ export function ChangePasswordForm({
         onChange={(event) => setConfirm(event.target.value)}
         required
         maxLength={200}
-        className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+        className='field mt-1'
       />
-      <button
-        type='submit'
-        disabled={busy}
-        className='mt-5 rounded-md bg-stone-900 px-5 py-2 text-sm font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
-      >
+      <button type='submit' disabled={busy} className='btn mt-6'>
         {busy ? 'Saving…' : 'Change password'}
       </button>
       {error && (
-        <p
-          role='alert'
-          className='mt-3 rounded border border-red-400 p-2 text-sm'
-        >
+        <p role='alert' className='alert mt-4'>
           {error}
         </p>
       )}

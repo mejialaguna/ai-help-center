@@ -45,7 +45,7 @@ const SESSIONS_PER_MINUTE = 5;
 const limiter = new RateLimiter(SESSIONS_PER_MINUTE, 60_000);
 
 const NO_TEXT =
-  'We found no readable text on that page. It may need JavaScript or a login. Copy the text from the page and use the Text option.';
+  'We found no readable text on that page. It may need JavaScript or a login. Copy the text from the page and choose ‘Text you paste’.';
 
 const FETCH_ERRORS: Record<
   PageFetchErrorCode,

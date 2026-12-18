@@ -62,12 +62,12 @@ export function OwnPasswordChange(): ReactNode {
             setSaved(false);
             setEditing(true);
           }}
-          className='rounded border border-stone-400 px-3 py-1 text-sm font-semibold hover:bg-stone-100'
+          className='btn btn-outline btn-small'
         >
           Change
         </button>
         {saved && (
-          <span role='status' className='text-sm text-green-800'>
+          <span role='status' className='font-semibold text-cyan-ink'>
             Password changed.
           </span>
         )}
@@ -78,10 +78,10 @@ export function OwnPasswordChange(): ReactNode {
   return (
     <form
       onSubmit={(event) => void accept(event)}
-      className='max-w-xs space-y-2 text-sm'
+      className='max-w-xs space-y-3'
     >
       <label className='block'>
-        <span className='font-semibold'>Current password</span>
+        <span className='label'>Current password</span>
         <input
           type='password'
           autoComplete='current-password'
@@ -89,11 +89,11 @@ export function OwnPasswordChange(): ReactNode {
           onChange={(event) => setCurrent(event.target.value)}
           required
           maxLength={200}
-          className='mt-1 w-full rounded border border-stone-400 px-2 py-1'
+          className='field mt-0.5 min-h-10! text-base!'
         />
       </label>
       <label className='block'>
-        <span className='font-semibold'>New password</span>
+        <span className='label'>New password</span>
         <input
           type='password'
           autoComplete='new-password'
@@ -102,30 +102,26 @@ export function OwnPasswordChange(): ReactNode {
           required
           minLength={MIN_LENGTH}
           maxLength={200}
-          className='mt-1 w-full rounded border border-stone-400 px-2 py-1'
+          className='field mt-0.5 min-h-10! text-base!'
         />
-        <span className='text-xs text-stone-600'>
+        <span className='help block text-[0.9375rem]!'>
           At least {MIN_LENGTH} characters.
         </span>
       </label>
       <div className='flex gap-2'>
-        <button
-          type='submit'
-          disabled={busy}
-          className='rounded bg-stone-900 px-3 py-1 font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
-        >
+        <button type='submit' disabled={busy} className='btn btn-small'>
           {busy ? 'Saving…' : 'Accept'}
         </button>
         <button
           type='button'
           onClick={close}
-          className='rounded border border-stone-400 px-3 py-1 font-semibold hover:bg-stone-100'
+          className='btn btn-outline btn-small'
         >
           Cancel
         </button>
       </div>
       {error && (
-        <p role='alert' className='text-red-700'>
+        <p role='alert' className='alert'>
           {error}
         </p>
       )}
