@@ -77,7 +77,42 @@ pull request whose author has no write access. CI runs on all of them.
 1. Push the repo to GitHub.
 2. Install the Claude GitHub app on the repo. In Claude Code, run
    `/install-github-app`. You must be an admin of the repo.
-3. Check that the repo has a secret named `ANTHROPIC_API_KEY`.
+3. Connect the workflows to Anthropic with workload identity federation, so
+   no API key is stored in GitHub. Each job trades its GitHub OIDC token for a
+   short-lived Anthropic token. It is billed like an API key.
+   - In the Anthropic Console, open Workload identity
+     (`https://platform.claude.com/keys/workload-identity`), click
+     **Connect workload**, and pick **GitHub Actions**. You need the admin
+     role in the Anthropic organization.
+   - The rule here covers every repository of the owner: GitHub
+     organization set to the owner, Repository blank, and the owner's
+     numeric ID set. Branch / ref stays blank: reviews run on pull requests
+     (`refs/pull/<n>/merge`) and the implement job runs from issues on
+     `main`, so a branch filter would block the reviews. To limit it to one
+     repository, fill in Repository.
+   - An owner-wide rule lets any workflow in any of the owner's repositories,
+     now or later, get an Anthropic token, so anyone with write access to
+     one of them can spend the credits. Keep it safe:
+     - Allowed events: pick **All events**. The Console offers only "Only
+       push" or "All events", and no Claude job runs on push.
+     - So no workflow in any of the owner's repositories may combine
+       `pull_request_target` with `id-token: write`. Such a workflow runs
+       with the repository's permissions on a stranger's pull request and
+       could get an Anthropic token. GitHub gives normal fork pull requests
+       no OIDC token. Check with
+       `gh search code "pull_request_target" --owner <owner>`.
+     - Set a monthly spend limit, ideally on a workspace used only by
+       GitHub.
+   - Put the rule id (starts with `fdrl_`, not the issuer's `fdis_`) and
+     the organization id in both workflow files
+     (`anthropic_federation_rule_id`, `anthropic_organization_id`). They are
+     names, not secrets: a token comes only from a GitHub-signed OIDC token
+     that the rule accepts, and the rule checks the owner's numeric ID. With
+     the ids in the files, another of the owner's repositories needs only
+     a copy of the two workflow files: GitHub user accounts have no
+     account-wide variables.
+   - Do not add an `ANTHROPIC_API_KEY` secret: the SDK prefers a key over
+     federation.
 4. Create a label named `ai-task`.
 5. Protect `main`: require a pull request and a passing CI run.
 6. Open an issue with the "Task for Claude" form, then add the label.
