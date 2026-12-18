@@ -103,12 +103,14 @@ pull request whose author has no write access. CI runs on all of them.
        `gh search code "pull_request_target" --owner <owner>`.
      - Set a monthly spend limit, ideally on a workspace used only by
        GitHub.
-   - GitHub user accounts have no account-wide variables, so each
-     repository that uses Claude needs its own two variables (next step)
-     and the federation inputs in its workflow files.
-   - In GitHub, under Settings → Secrets and variables → Actions →
-     **Variables**, add `ANTHROPIC_FEDERATION_RULE_ID` (starts with `fdrl_`)
-     and `ANTHROPIC_ORGANIZATION_ID`.
+   - Put the rule id (starts with `fdrl_`, not the issuer's `fdis_`) and
+     the organization id in both workflow files
+     (`anthropic_federation_rule_id`, `anthropic_organization_id`). They are
+     names, not secrets: a token comes only from a GitHub-signed OIDC token
+     that the rule accepts, and the rule checks the owner's numeric ID. With
+     the ids in the files, another of the owner's repositories needs only
+     a copy of the two workflow files: GitHub user accounts have no
+     account-wide variables.
    - Do not add an `ANTHROPIC_API_KEY` secret: the SDK prefers a key over
      federation.
 4. Create a label named `ai-task`.

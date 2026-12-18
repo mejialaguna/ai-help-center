@@ -31,10 +31,11 @@ jobs:
         with:
           # Workload identity federation: the job's GitHub OIDC token (hence
           # `id-token: write`) is traded for a short-lived Anthropic token.
-          # No API key is stored in the repo. The two ids are repository
-          # variables, not secrets. See docs/ai-workflow.md.
-          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          # No API key is stored in the repo. These ids are names, not
+          # secrets: the rule admits only GitHub-signed tokens from the
+          # owner's own repositories. See docs/ai-workflow.md.
+          anthropic_federation_rule_id: fdrl_01Q6qC8hjutJbfbMHE5T7DFX
+          anthropic_organization_id: eb298541-eb71-4460-a12d-876646f38031
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
