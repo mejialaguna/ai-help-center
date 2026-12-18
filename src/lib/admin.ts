@@ -59,7 +59,16 @@ export type DecisionResult =
       /** For an approval: shown once to the admin, who sends them on. */
       credentials?: Credentials;
     }
-  | { ok: false; reason: 'not_found' | 'already_decided' };
+  | {
+      ok: false;
+      reason:
+        | 'not_found'
+        | 'already_decided'
+        /** A seat for an email that has an account, or a reset for one that has none. */
+        | 'account_mismatch'
+        /** A reset for an admin account: use `npm run admin:create`. */
+        | 'admin_protected';
+    };
 
 /**
  * Approves or denies a pending request. Approving a seat creates the account
@@ -75,6 +84,15 @@ export async function decideRequest(
   action: 'approve' | 'deny',
 ): Promise<DecisionResult> {
   const status = action === 'approve' ? 'approved' : 'denied';
+  if (action === 'approve') {
+    // The account may have changed since the request was filed. A stale seat
+    // request must not reset a live account, a reset must not create one,
+    // and no admin password is handed out here.
+    const refusal = await approvalRefusal(db, id);
+    if (refusal) {
+      return { ok: false, reason: refusal };
+    }
+  }
   // Only a pending request changes, in one statement, so two admins cannot
   // both decide the same request.
   const [request] = await db
@@ -117,6 +135,33 @@ export async function decideRequest(
       .catch(() => undefined);
     throw error;
   }
+}
+
+async function approvalRefusal(
+  db: Db,
+  id: string,
+): Promise<'account_mismatch' | 'admin_protected' | null> {
+  const [request] = await db
+    .select({ email: accountRequests.email, kind: accountRequests.kind })
+    .from(accountRequests)
+    .where(
+      and(eq(accountRequests.id, id), eq(accountRequests.status, 'pending')),
+    );
+  if (!request) {
+    // Not found or already decided: the update below reports which.
+    return null;
+  }
+  const [account] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.email, request.email));
+  if (request.kind === 'seat') {
+    return account ? 'account_mismatch' : null;
+  }
+  if (!account) {
+    return 'account_mismatch';
+  }
+  return account.role === 'admin' ? 'admin_protected' : null;
 }
 
 export function loginUrl(): string {
@@ -203,17 +248,27 @@ export async function listUsers(db: Db): Promise<UserRow[]> {
     .limit(500);
 }
 
-/** A forgotten password: a new temporary one, and every session ends. */
+/**
+ * A forgotten password: a new temporary one, and every session ends. Admin
+ * accounts are protected: one admin cannot take over another's account.
+ */
 export async function resetUserPassword(
   db: Db,
   userId: string,
-): Promise<{ credentials: Credentials; emailed: boolean } | null> {
+): Promise<
+  | { credentials: Credentials; emailed: boolean }
+  | 'not_found'
+  | 'admin_protected'
+> {
   const [user] = await db
-    .select({ email: users.email })
+    .select({ email: users.email, role: users.role })
     .from(users)
     .where(eq(users.id, userId));
   if (!user) {
-    return null;
+    return 'not_found';
+  }
+  if (user.role === 'admin') {
+    return 'admin_protected';
   }
   const credentials = await issueTemporaryPassword(db, user.email);
   return {

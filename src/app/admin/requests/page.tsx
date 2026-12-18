@@ -138,6 +138,11 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
                 <td className='py-2 pr-4'>
                   {person.id === admin.id ? (
                     <OwnPasswordChange />
+                  ) : person.role === 'admin' ? (
+                    // One admin cannot reset another's password.
+                    <p className='text-xs text-stone-600'>
+                      Reset with <code>npm run admin:create</code>
+                    </p>
                   ) : (
                     <div className='space-y-1'>
                       {person.mustChangePassword && (

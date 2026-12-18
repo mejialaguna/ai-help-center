@@ -400,13 +400,20 @@ Deactivated) and a **Delete** button, each behind a confirm pop-up. A
 deactivated account is signed out everywhere and cannot sign in (it can
 still use the site as a visitor). Delete removes the account, its sessions
 and every request from its email. Admin accounts can be neither deactivated
-nor deleted. Signed-in users get `USER_DAILY_LIMIT`.
+nor deleted, and one admin cannot reset another admin's password (by the
+table or by approving a reset request): use `npm run admin:create`. Approving
+a seat request for an email that has an account by then, or a reset request
+for one that has none, is refused; deny it instead. Signed-in users get
+`USER_DAILY_LIMIT`.
 Admins have no cap.
 
 **Passwords** are hashed with scrypt (built into Node) and a random salt per
 password. A sign-in with an unknown username checks a decoy hash, so it takes
 as long as a wrong password, and both get the same answer. A username is
-locked for the day after 10 wrong passwords, and a network after 30.
+locked for the day after 10 wrong passwords, and a network after 30. Each
+check is counted before it runs, so guesses sent at the same moment cannot
+get past the limit together. A wrong current password on Change password
+counts toward the same username limit.
 
 **Daily budget.** Before each Claude call, the site holds the most that call
 can cost against a daily total, and corrects it to the real cost when the

@@ -71,6 +71,31 @@ describe('POST /api/auth/login', () => {
     expect(locked.status).toBe(429);
   });
 
+  it('checks no more than 10 guesses when they arrive at the same moment', async () => {
+    const db = await getDb();
+    await makeUser(db, 'burst@example.com');
+    const statuses = await Promise.all(
+      Array.from({ length: 25 }, (_, i) =>
+        POST(
+          jsonRequest(URL, { username: 'burst', password: `guess ${i}` }),
+        ).then((response) => response.status),
+      ),
+    );
+    expect(statuses.filter((status) => status === 401)).toHaveLength(10);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(15);
+  });
+
+  it('does not count a right password toward the limit', async () => {
+    const db = await getDb();
+    await makeUser(db, 'often@example.com');
+    for (let i = 0; i < 12; i += 1) {
+      const response = await POST(
+        jsonRequest(URL, { username: 'often', password: TEST_PASSWORD }),
+      );
+      expect(response.status).toBe(200);
+    }
+  });
+
   it('refuses a request from another site', async () => {
     const response = await POST(
       jsonRequest(

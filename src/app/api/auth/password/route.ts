@@ -4,6 +4,12 @@ import { changePassword, findUserBySession } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
+import {
+  countAttempt,
+  FAILURES_PER_USERNAME,
+  LOCKED,
+  usernameKey,
+} from '@/lib/login-guard';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   newPasswordSchema,
@@ -42,6 +48,22 @@ export async function POST(request: Request): Promise<Response> {
     if (!user) {
       return Response.json({ error: 'Sign in first.' }, { status: 401 });
     }
+    // Wrong current passwords count toward the same daily limit as sign-in,
+    // so a stolen session cookie cannot be used to guess the password.
+    const attempt = await countAttempt(db, [
+      {
+        key: usernameKey(user.username ?? user.id),
+        max: FAILURES_PER_USERNAME,
+      },
+    ]);
+    if (!attempt.allowed) {
+      await logEvent(db, {
+        type: 'auth.password',
+        status: 'rate_limited',
+        actor: `user:${user.id}`,
+      });
+      return Response.json({ error: LOCKED }, { status: 429 });
+    }
     const result = await changePassword(
       db,
       user,
@@ -49,6 +71,9 @@ export async function POST(request: Request): Promise<Response> {
       parsed.data.newPassword,
       token.data,
     );
+    if (result !== 'wrong_current') {
+      await attempt.undo();
+    }
     await logEvent(db, {
       type: 'auth.password',
       status: result === 'ok' ? 'ok' : 'failed',

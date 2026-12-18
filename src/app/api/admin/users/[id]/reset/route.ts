@@ -31,16 +31,28 @@ export async function POST(
       return Response.json({ error: 'Admins only.' }, { status: 403 });
     }
     const result = await resetUserPassword(db, id.data);
+    const failed = typeof result === 'string';
     await logEvent(db, {
       type: 'admin.reset',
-      status: result ? 'ok' : 'failed',
+      status: failed ? 'failed' : 'ok',
       actor: `user:${admin.id}`,
-      detail: { userId: id.data },
+      detail: failed
+        ? { userId: id.data, reason: result }
+        : { userId: id.data },
     });
-    if (!result) {
+    if (result === 'not_found') {
       return Response.json(
         { error: 'That user does not exist.' },
         { status: 404 },
+      );
+    }
+    if (result === 'admin_protected') {
+      return Response.json(
+        {
+          error:
+            'Admin passwords are not reset here. Run npm run admin:create on the server.',
+        },
+        { status: 403 },
       );
     }
     return Response.json(result);

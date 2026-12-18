@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-
 import { z } from 'zod';
 
 import {
@@ -12,9 +10,14 @@ import { clientKey } from '@/lib/client-key';
 import { serializeCookie, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
+import {
+  countAttempt,
+  FAILURES_PER_USERNAME,
+  LOCKED,
+  usernameKey,
+} from '@/lib/login-guard';
 import { hashIp } from '@/lib/security/ip';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
-import { increment, peek, utcDay } from '@/lib/usage';
 import { passwordInputSchema, usernameSchema } from '@/lib/validation';
 
 const bodySchema = z.object({
@@ -22,19 +25,10 @@ const bodySchema = z.object({
   password: passwordInputSchema,
 });
 
-/** Wrong guesses allowed per username per day: stops guessing one account. */
-const FAILURES_PER_USERNAME = 10;
 /** Wrong guesses allowed per network per day: stops trying many accounts. */
 const FAILURES_PER_IP = 30;
 
 const WRONG = 'Wrong username or password.';
-const LOCKED =
-  'Too many wrong passwords today. Try again tomorrow, or ask the admin to reset your password.';
-
-function usernameKey(username: string): string {
-  // A hash, so the counter table does not list usernames.
-  return `login-user:${createHash('sha256').update(username).digest('hex').slice(0, 32)}`;
-}
 
 /** Signs in with a username and password. */
 export async function POST(request: Request): Promise<Response> {
@@ -50,30 +44,22 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const db = await getDb();
-    const day = utcDay();
-    const ipKey = `login-ip:${hashIp(clientKey(request))}`;
-    const userKey = usernameKey(username);
-    const [ipFailures, userFailures] = await Promise.all([
-      peek(db, ipKey, day),
-      peek(db, userKey, day),
+    const attempt = await countAttempt(db, [
+      { key: `login-ip:${hashIp(clientKey(request))}`, max: FAILURES_PER_IP },
+      { key: usernameKey(username), max: FAILURES_PER_USERNAME },
     ]);
-    if (
-      ipFailures >= FAILURES_PER_IP ||
-      userFailures >= FAILURES_PER_USERNAME
-    ) {
+    if (!attempt.allowed) {
       await logEvent(db, { type: 'auth.signin', status: 'rate_limited' });
       return Response.json({ error: LOCKED }, { status: 429 });
     }
 
     const user = await verifyCredentials(db, username, password);
     if (!user) {
-      await Promise.all([
-        increment(db, ipKey, day),
-        increment(db, userKey, day),
-      ]);
+      // Already counted as a failure above.
       await logEvent(db, { type: 'auth.signin', status: 'failed' });
       return Response.json({ error: WRONG }, { status: 401 });
     }
+    await attempt.undo();
 
     // Checked only after the right password, so a stranger cannot learn
     // which accounts are deactivated.

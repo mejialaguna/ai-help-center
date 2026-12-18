@@ -70,4 +70,27 @@ describe('POST /api/auth/password', () => {
     );
     expect(wrong.status).toBe(400);
   });
+
+  it('limits wrong current passwords like sign-in', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'stolen@example.com');
+    for (let i = 0; i < 10; i += 1) {
+      const response = await POST(
+        jsonRequest(
+          URL,
+          { currentPassword: `guess ${i}`, newPassword: 'a long new password' },
+          { cookie },
+        ),
+      );
+      expect(response.status).toBe(400);
+    }
+    const locked = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'a long new password' },
+        { cookie },
+      ),
+    );
+    expect(locked.status).toBe(429);
+  });
 });
