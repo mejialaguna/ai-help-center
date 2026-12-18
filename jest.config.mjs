@@ -6,6 +6,9 @@ const createJestConfig = nextJest({ dir: './' });
 /** @type {import('jest').Config} */
 const config = {
   testEnvironment: 'jsdom',
+  // Sign-in tests run real scrypt (N=2^17, about 0.2 s per hash on a laptop
+  // and slower on CI runners), many times per test.
+  testTimeout: 30_000,
   setupFiles: ['<rootDir>/jest.env.ts'],
   setupFilesAfterEnv: ['<rootDir>/jest.setup.ts'],
   moduleNameMapper: {
