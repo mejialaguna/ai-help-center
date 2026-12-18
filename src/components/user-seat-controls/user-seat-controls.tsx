@@ -80,7 +80,7 @@ export function UserSeatControls({
 
   return (
     <>
-      <td className='py-2 pr-4'>
+      <td>
         <label className='sr-only' htmlFor={`seat-${userId}`}>
           Seat of {username}
         </label>
@@ -93,21 +93,19 @@ export function UserSeatControls({
               active: event.target.value === 'active',
             })
           }
-          className={`rounded border px-2 py-1 text-sm ${
-            isActive
-              ? 'border-stone-400'
-              : 'border-red-400 bg-red-50 text-red-900'
+          className={`border-2 bg-sheet px-2 py-1 font-label text-base font-semibold ${
+            isActive ? 'border-ink' : 'border-error text-error'
           }`}
         >
           <option value='active'>Active</option>
           <option value='deactivated'>Deactivated</option>
         </select>
       </td>
-      <td className='py-2'>
+      <td>
         <button
           type='button'
           onClick={() => setPending({ kind: 'delete' })}
-          className='rounded border border-red-700 px-3 py-1 text-sm font-semibold text-red-800 hover:bg-red-50'
+          className='btn btn-small btn-danger'
         >
           Delete
         </button>

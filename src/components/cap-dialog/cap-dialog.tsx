@@ -113,17 +113,17 @@ export function CapDialog({
       ref={dialog}
       onClose={onClose}
       aria-labelledby='cap-title'
-      className='m-auto w-full max-w-md rounded-lg border border-stone-300 p-6 shadow-xl backdrop:bg-stone-900/50'
+      className='m-auto w-full max-w-md border-2 border-ink bg-sheet p-7 text-ink backdrop:bg-ink/50'
     >
       <button
         type='button'
         onClick={onClose}
         aria-label='Close dialog'
-        className='absolute top-3 right-3 rounded p-1 text-xl leading-none text-stone-600 hover:bg-stone-100 hover:text-stone-900'
+        className='absolute top-3 right-3 flex h-11 w-11 cursor-pointer items-center justify-center text-2xl leading-none text-muted hover:text-ink'
       >
         <span aria-hidden='true'>×</span>
       </button>
-      <h2 id='cap-title' className='pr-8 font-serif text-2xl font-bold'>
+      <h2 id='cap-title' className='pr-10 text-3xl leading-tight font-semibold'>
         {step === 'sent'
           ? 'Request sent'
           : step === 'form'
@@ -141,16 +141,12 @@ export function CapDialog({
 
       {step === 'limit' && kind === 'user' && (
         <>
-          <p className='mt-3 text-stone-700'>
+          <p className='mt-3'>
             Your account gets {limit ?? 'a set number of'} AI requests per day,
             and you have used all of them. The count starts again tomorrow
             (UTC). For more, contact an admin.
           </p>
-          <button
-            type='button'
-            onClick={onClose}
-            className='mt-4 rounded-md bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-700'
-          >
+          <button type='button' onClick={onClose} className='btn mt-5'>
             Close
           </button>
         </>
@@ -158,25 +154,25 @@ export function CapDialog({
 
       {step === 'limit' && kind === 'visitor' && (
         <>
-          <p className='mt-3 text-stone-700'>
+          <p className='mt-3'>
             {reason === 'reset'
               ? 'The admin resets passwords. You get a new temporary password, and you choose your own when you sign in.'
               : reason === 'seat'
                 ? 'Accounts are given by the admin. Signed-in users get more AI requests per day than visitors.'
                 : `Free visitors get ${limit ?? 'a few'} AI requests per day. You have used all of them. For more, contact an admin.`}
           </p>
-          <p className='mt-4 font-semibold'>
+          <p className='mt-4 font-label text-[1.0625rem] font-semibold'>
             {reason === 'reset'
               ? 'Would you like to request a reset? We send your request to the admin.'
               : reason === 'seat'
                 ? 'Would you like to request a seat? We send your request to the admin.'
                 : 'Would you like to ask the admin for an account?'}
           </p>
-          <div className='mt-4 flex gap-3'>
+          <div className='mt-5 flex flex-wrap gap-3'>
             <button
               type='button'
               onClick={() => setStep('form')}
-              className='rounded-md bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-700'
+              className='btn'
             >
               {reason === 'reset'
                 ? 'Yes, request a reset'
@@ -184,11 +180,7 @@ export function CapDialog({
                   ? 'Yes, request a seat'
                   : 'Yes, ask for an account'}
             </button>
-            <button
-              type='button'
-              onClick={onClose}
-              className='rounded-md border border-stone-400 px-4 py-2 text-sm font-semibold hover:bg-stone-100'
-            >
+            <button type='button' onClick={onClose} className='btn btn-outline'>
               No, thanks
             </button>
           </div>
@@ -197,7 +189,7 @@ export function CapDialog({
 
       {step === 'form' && (
         <form onSubmit={(event) => void submit(event)} className='mt-3'>
-          <label htmlFor='request-email' className='text-sm font-semibold'>
+          <label htmlFor='request-email' className='label'>
             Your email address
           </label>
           <input
@@ -211,7 +203,7 @@ export function CapDialog({
             }}
             required
             maxLength={254}
-            className='mt-1 w-full rounded border border-stone-400 px-3 py-2'
+            className='field mt-1'
           />
           {/* The honeypot. People never see it; bots fill it in. */}
           <div
@@ -232,7 +224,7 @@ export function CapDialog({
             siteKey={turnstileSiteKey}
             onToken={onToken}
           />
-          <p className='mt-2 text-xs text-stone-600'>
+          <p className='help mt-3 text-[0.9375rem]'>
             {requestKind === 'reset'
               ? 'If the admin approves, you get a new temporary password at this address.'
               : 'If the admin approves, you get your username and a temporary password at this address.'}{' '}
@@ -240,10 +232,7 @@ export function CapDialog({
             deleted after 30 days.
           </p>
           {error && (
-            <div
-              role='alert'
-              className='mt-3 rounded border border-red-400 p-2 text-sm'
-            >
+            <div role='alert' className='alert mt-3'>
               <p>{error}</p>
               {switchTo && (
                 <button
@@ -253,7 +242,7 @@ export function CapDialog({
                     setSwitchTo(null);
                     setError(null);
                   }}
-                  className='mt-2 rounded border border-stone-900 px-3 py-1 font-semibold hover:bg-stone-100'
+                  className='btn btn-outline btn-small mt-2.5'
                 >
                   {switchTo === 'reset'
                     ? 'Request a password reset instead'
@@ -264,11 +253,7 @@ export function CapDialog({
           )}
           {/* Hidden while the alert offers the other kind of request. */}
           {!switchTo && (
-            <button
-              type='submit'
-              disabled={busy}
-              className='mt-4 rounded-md bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
-            >
+            <button type='submit' disabled={busy} className='btn mt-5'>
               {busy ? 'Sending…' : 'Send request'}
             </button>
           )}
@@ -277,12 +262,8 @@ export function CapDialog({
 
       {step === 'sent' && (
         <>
-          <p className='mt-3 text-stone-700'>{sentMessage}</p>
-          <button
-            type='button'
-            onClick={onClose}
-            className='mt-4 rounded-md bg-stone-900 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-700'
-          >
+          <p className='mt-3'>{sentMessage}</p>
+          <button type='button' onClick={onClose} className='btn mt-5'>
             Close
           </button>
         </>

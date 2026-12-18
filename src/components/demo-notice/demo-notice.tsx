@@ -36,16 +36,14 @@ function TimedBanner(): ReactNode {
     return null;
   }
   return (
-    <div className='border-b border-amber-200 bg-amber-50'>
-      <div className='mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3'>
-        <Link href='/demo' className='font-serif text-lg font-bold'>
-          Fernhill Help Center
-        </Link>
-        <p className='text-sm text-stone-700'>
-          Demo. Fernhill is a made-up product. Its articles, rules and numbers
-          are made up for testing.
-        </p>
-      </div>
+    <div className='note mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 font-label text-[1.0625rem]'>
+      <Link href='/demo' className='link font-bold'>
+        Fernhill Help Center
+      </Link>
+      <p>
+        Demo. Fernhill is a made-up product. Its articles, rules and numbers are
+        made up for testing.
+      </p>
     </div>
   );
 }

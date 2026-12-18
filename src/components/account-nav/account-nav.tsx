@@ -52,7 +52,7 @@ export function AccountNav(): ReactNode {
 
   if (!user) {
     return (
-      <Link href='/login' className='hover:underline'>
+      <Link href='/login' className='link'>
         Sign in
       </Link>
     );
@@ -61,16 +61,13 @@ export function AccountNav(): ReactNode {
   if (user.mustChangePassword) {
     return (
       <>
-        <Link
-          href='/account/password'
-          className='font-semibold text-amber-800 hover:underline'
-        >
+        <Link href='/account/password' className='link text-magenta-ink'>
           Choose your password
         </Link>
         <button
           type='button'
           onClick={() => void signOut()}
-          className='hover:underline'
+          className='cursor-pointer hover:text-magenta-ink'
         >
           Sign out
         </button>
@@ -86,7 +83,7 @@ export function AccountNav(): ReactNode {
         aria-expanded={open}
         aria-controls='account-menu'
         onClick={() => setOpen((value) => !value)}
-        className='flex items-center gap-1 hover:underline'
+        className='flex cursor-pointer items-center gap-1 hover:text-magenta-ink'
       >
         {isAdmin ? 'Admin' : 'Account'}
         <span aria-hidden='true' className='text-xs'>
@@ -96,13 +93,13 @@ export function AccountNav(): ReactNode {
       {open && (
         <ul
           id='account-menu'
-          className='absolute right-0 z-10 mt-2 w-40 rounded-md border border-stone-300 bg-white py-1 shadow-lg'
+          className='absolute right-0 z-10 mt-2 w-44 border-2 border-ink bg-sheet py-1'
         >
           <li>
             <Link
               href={isAdmin ? '/admin/requests' : '/account'}
               onClick={() => setOpen(false)}
-              className='block px-4 py-2 hover:bg-stone-100'
+              className='block px-4 py-2 hover:bg-magenta-tint'
             >
               Settings
             </Link>
@@ -111,7 +108,7 @@ export function AccountNav(): ReactNode {
             <button
               type='button'
               onClick={() => void signOut()}
-              className='block w-full px-4 py-2 text-left hover:bg-stone-100'
+              className='block w-full cursor-pointer px-4 py-2 text-left hover:bg-magenta-tint'
             >
               Sign out
             </button>

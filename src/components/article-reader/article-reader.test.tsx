@@ -61,12 +61,29 @@ describe('ArticleReader', () => {
     expect(
       await screen.findByText('Reminders are off by default.'),
     ).toBeInTheDocument();
-    expect(screen.getByText(/1234 ms · \$0\.0044/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Answered by AI in 1234 ms for $0.0044.'),
+    ).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledWith(
       { kind: 'summary', slug: article.slug },
       expect.any(Function),
       expect.any(AbortSignal),
     );
+  });
+
+  it('never shows the name of the AI model', async () => {
+    respondWith([
+      { type: 'text', text: 'Reminders are off by default.' },
+      { type: 'done', outcome: { ...outcome, model: 'claude-haiku-5-5' } },
+    ]);
+    const { container } = render(<ArticleReader article={article} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize this article' }),
+    );
+    expect(
+      await screen.findByText('Answered by AI in 1234 ms for $0.0044.'),
+    ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/claude|haiku|sonnet|opus/i);
   });
 
   it('highlights the cited paragraph when the reader picks a source', async () => {
@@ -79,12 +96,15 @@ describe('ArticleReader', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Paragraph 4' }),
+      await screen.findByRole('button', { name: 'From paragraph 4' }),
     );
 
     expect(screen.getByText(article.paragraphs[3] ?? '')).toHaveClass(
-      'bg-amber-100',
+      'bg-magenta-tint',
     );
+    expect(
+      screen.getByRole('button', { name: 'From paragraph 4' }),
+    ).toHaveAttribute('aria-pressed', 'true');
     expect(mockedRequestAi).toHaveBeenCalledWith(
       { kind: 'ask', slug: article.slug, question: 'When do reminders stop?' },
       expect.any(Function),
@@ -126,14 +146,14 @@ describe('ArticleReader', () => {
     );
   });
 
-  it('explains demo mode only when no AI model is on', () => {
+  it('explains demo mode only when the AI is off', () => {
     const { rerender } = render(<ArticleReader article={article} />);
     expect(
-      screen.queryByText(/Demo mode: no AI model/),
+      screen.queryByText(/Demo mode: the AI is off/),
     ).not.toBeInTheDocument();
 
     rerender(<ArticleReader article={article} demoMode />);
-    expect(screen.getByText(/Demo mode: no AI model/)).toBeInTheDocument();
+    expect(screen.getByText(/Demo mode: the AI is off/)).toBeInTheDocument();
   });
 
   it('opens the cap dialog when the daily limit is reached', async () => {
@@ -199,7 +219,9 @@ describe('ArticleReader', () => {
     });
     expect(earlier.textContent).toContain('Are reminders on?');
     expect(earlier.textContent).toContain('Saved answer text.');
-    await userEvent.click(screen.getByRole('button', { name: 'Paragraph 3' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'From paragraph 3' }),
+    );
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 
     // A new summary shows above; the saved question stays under Earlier.
@@ -248,6 +270,6 @@ describe('ArticleReader', () => {
     expect(
       screen.getByRole('region', { name: 'Earlier in this session' })
         .textContent,
-    ).toContain('Quoted from the article: no AI model wrote this answer.');
+    ).toContain('Quoted from the article: no AI wrote this answer.');
   });
 });

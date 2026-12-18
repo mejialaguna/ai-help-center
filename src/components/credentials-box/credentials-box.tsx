@@ -17,16 +17,13 @@ export function CredentialsBox({
   emailed: boolean;
 }): ReactNode {
   return (
-    <div
-      role='status'
-      className='rounded border border-green-400 bg-green-50 p-3 text-sm'
-    >
-      <p className='font-semibold'>
+    <div role='status' className='success'>
+      <p className='font-label text-[1.0625rem] font-semibold'>
         {emailed
           ? 'Done. These were emailed to the person.'
           : 'Done. Email is not set up: send these to the person yourself.'}
       </p>
-      <dl className='mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1'>
+      <dl className='mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-label'>
         <dt>Username</dt>
         <dd className='font-mono'>{credentials.username}</dd>
         <dt>Temporary password</dt>
@@ -34,7 +31,7 @@ export function CredentialsBox({
           {credentials.temporaryPassword}
         </dd>
       </dl>
-      <p className='mt-2 text-xs text-stone-700'>
+      <p className='help mt-2 text-[0.9375rem]!'>
         Shown once. It works for 7 days; at the first sign-in the person chooses
         their own password.
       </p>

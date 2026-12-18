@@ -71,6 +71,10 @@ const schema = z.object({
   // Cloudflare Turnstile bot check on the account request form. Optional.
   TURNSTILE_SECRET_KEY: optional(z.string().min(1)),
 
+  // Set by Vercel on each deployment. The page header shows its first 7
+  // characters as the "proof" number. Unset (local): "local build".
+  VERCEL_GIT_COMMIT_SHA: optional(z.string().min(7)),
+
   // --- Public / client-safe (must start with NEXT_PUBLIC_) ---
   NEXT_PUBLIC_APP_URL: z.url().default('http://localhost:3000'),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: optional(z.string().min(1)),

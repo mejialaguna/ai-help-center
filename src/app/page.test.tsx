@@ -10,10 +10,10 @@ describe('Home page', () => {
   it('names both skills the project shows', () => {
     render(<Home />);
     expect(
-      screen.getByRole('heading', { name: '1. AI inside a product' }),
+      screen.getByRole('heading', { name: 'AI inside a product' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: '2. AI in the development loop' }),
+      screen.getByRole('heading', { name: 'AI in the development loop' }),
     ).toBeInTheDocument();
   });
 
@@ -22,7 +22,14 @@ describe('Home page', () => {
     expect(
       screen.getByRole('heading', { name: 'Try it on your own page' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Go' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Start a session' }),
+    ).toBeInTheDocument();
+  });
+
+  it('never names the AI vendor or model', () => {
+    const { container } = render(<Home />);
+    expect(container.textContent).not.toMatch(/claude|haiku|sonnet|opus/i);
   });
 
   it('links to the demo and the dashboard', () => {

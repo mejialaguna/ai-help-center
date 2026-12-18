@@ -45,7 +45,8 @@ function served(event: MetricEvent): string {
   if (event.outcome.degraded) {
     return 'Fallback';
   }
-  return event.outcome.provider === 'mock' ? 'Demo mode' : event.outcome.model;
+  // The site never names the AI vendor or model, here included.
+  return event.outcome.provider === 'mock' ? 'Demo mode' : 'AI';
 }
 
 function Tile({
@@ -58,10 +59,10 @@ function Tile({
   note: string;
 }): ReactNode {
   return (
-    <div className='rounded-lg border border-stone-300 bg-white p-4'>
-      <dt className='text-sm text-stone-600'>{label}</dt>
-      <dd className='mt-1 text-3xl font-semibold'>{value}</dd>
-      <dd className='mt-1 text-xs text-stone-600'>{note}</dd>
+    <div className='border-t-2 border-ink pt-3'>
+      <dt className='font-label text-[1.0625rem] font-semibold'>{label}</dt>
+      <dd className='mt-1 text-4xl font-semibold tabular-nums'>{value}</dd>
+      <dd className='mt-1 font-label text-[0.9375rem] text-muted'>{note}</dd>
     </div>
   );
 }
@@ -86,57 +87,63 @@ function StoredStatsSection({
 }): ReactNode {
   if (!stats) {
     return (
-      <p className='mt-10 text-sm text-stone-600'>
+      <p className='help mt-12'>
         The event log is not available: the database did not answer.
       </p>
     );
   }
   const types = [...new Set(stats.counts.map((row) => row.type))];
   return (
-    <section aria-labelledby='log-heading' className='mt-10'>
-      <h2 id='log-heading' className='text-lg font-bold'>
+    <section aria-labelledby='log-heading' className='mt-12'>
+      <h2 id='log-heading' className='section-title'>
         Last 24 hours, all servers
       </h2>
-      <p className='mt-1 text-sm text-stone-600'>
+      <p className='help mt-2 max-w-[44rem]'>
         From the event log in the database. AI spend today:{' '}
         {dollars(stats.spentTodayUsd, 2)} of the {dollars(stats.budgetUsd, 2)}{' '}
         daily budget. Pending account requests: {stats.pendingRequests}.
       </p>
       {types.length === 0 ? (
-        <p className='mt-3 text-sm text-stone-700'>No events yet.</p>
+        <p className='mt-4'>No events yet.</p>
       ) : (
-        <table className='mt-3 w-full border-collapse text-left text-sm'>
-          <thead>
-            <tr className='border-b border-stone-300'>
-              <th className='py-2 pr-4'>What</th>
-              <th className='py-2 pr-4 text-right'>Worked</th>
-              <th className='py-2 pr-4 text-right'>Refused or failed</th>
-              <th className='py-2'>Breakdown</th>
-            </tr>
-          </thead>
-          <tbody>
-            {types.map((type) => {
-              const rows = stats.counts.filter((row) => row.type === type);
-              const worked = rows
-                .filter((row) => OK_STATUSES.has(row.status))
-                .reduce((sum, row) => sum + row.count, 0);
-              const other =
-                rows.reduce((sum, row) => sum + row.count, 0) - worked;
-              return (
-                <tr key={type} className='border-b border-stone-200'>
-                  <td className='py-2 pr-4'>{EVENT_LABELS[type] ?? type}</td>
-                  <td className='py-2 pr-4 text-right'>{worked}</td>
-                  <td className='py-2 pr-4 text-right'>{other}</td>
-                  <td className='py-2 text-stone-600'>
-                    {rows
-                      .map((row) => `${row.status} ${row.count}`)
-                      .join(' · ')}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className='mt-4 overflow-x-auto'>
+          <table className='data-table'>
+            <thead>
+              <tr>
+                <th scope='col'>What</th>
+                <th scope='col' className='text-right!'>
+                  Worked
+                </th>
+                <th scope='col' className='text-right!'>
+                  Refused or failed
+                </th>
+                <th scope='col'>Breakdown</th>
+              </tr>
+            </thead>
+            <tbody>
+              {types.map((type) => {
+                const rows = stats.counts.filter((row) => row.type === type);
+                const worked = rows
+                  .filter((row) => OK_STATUSES.has(row.status))
+                  .reduce((sum, row) => sum + row.count, 0);
+                const other =
+                  rows.reduce((sum, row) => sum + row.count, 0) - worked;
+                return (
+                  <tr key={type}>
+                    <td>{EVENT_LABELS[type] ?? type}</td>
+                    <td className='text-right tabular-nums'>{worked}</td>
+                    <td className='text-right tabular-nums'>{other}</td>
+                    <td className='text-muted'>
+                      {rows
+                        .map((row) => `${row.status} ${row.count}`)
+                        .join(', ')}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -148,34 +155,32 @@ export default async function DashboardPage(): Promise<ReactNode> {
   const recent = recentMetrics(25);
 
   return (
-    <main className='mx-auto max-w-5xl px-4 py-8'>
-      <h1 className='font-serif text-3xl font-bold'>AI dashboard</h1>
-      <p className='mt-2 max-w-2xl text-sm text-stone-600'>
+    <main className='pt-10 pb-4'>
+      <h1 className='page-title'>AI dashboard</h1>
+      <p className='mt-4 max-w-[44rem] text-[1.1875rem] leading-relaxed'>
         Live numbers for the AI features, from this server process since it
         started. Provider:{' '}
         <strong>
-          {env.AI_PROVIDER === 'mock'
-            ? 'demo mode (no AI model, no cost)'
-            : `${env.AI_MODEL} (demo articles: ${env.AI_DEMO_MODEL})`}
+          {env.AI_PROVIDER === 'mock' ? 'demo mode (no AI, no cost)' : 'AI'}
         </strong>
         .
       </p>
 
-      <dl className='mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+      <dl className='mt-10 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4'>
         <Tile
           label='Requests'
           value={String(summary.requests)}
-          note={`${summary.modelCalls} reached the model`}
+          note={`${summary.modelCalls} reached the AI`}
         />
         <Tile
           label='Cache hit rate'
           value={percent(summary.cacheHitRate)}
-          note='Answers served with no model call'
+          note='Answers served with no AI call'
         />
         <Tile
           label='Median response time'
           value={milliseconds(summary.p50Ms)}
-          note={`95th percentile ${milliseconds(summary.p95Ms)} · first text ${milliseconds(summary.p50TtftMs)}`}
+          note={`95th percentile ${milliseconds(summary.p95Ms)}, first text ${milliseconds(summary.p50TtftMs)}`}
         />
         <Tile
           label='Total cost'
@@ -188,8 +193,8 @@ export default async function DashboardPage(): Promise<ReactNode> {
           }
           note={
             summary.unpricedModelCalls > 0
-              ? `Not counted: ${summary.unpricedModelCalls} model calls with no known price`
-              : `${dollars(summary.avgCostPerModelCallUsd, 4)} per model call`
+              ? `Not counted: ${summary.unpricedModelCalls} AI calls with no known price`
+              : `${dollars(summary.avgCostPerModelCallUsd, 4)} per AI call`
           }
         />
         <Tile
@@ -200,7 +205,7 @@ export default async function DashboardPage(): Promise<ReactNode> {
         <Tile
           label='Fallback answers'
           value={String(summary.degradedCount)}
-          note='Model failed; article quote shown'
+          note='AI failed; article quote shown'
         />
         <Tile
           label='Rate limited'
@@ -209,38 +214,28 @@ export default async function DashboardPage(): Promise<ReactNode> {
         />
       </dl>
 
-      <h2 className='mt-10 text-lg font-bold'>Recent requests</h2>
+      <h2 className='section-title mt-12'>Recent requests</h2>
       {recent.length === 0 ? (
-        <p className='mt-2 text-sm text-stone-600'>
+        <p className='help mt-3'>
           No requests yet. Open a help article and use the AI tools.
         </p>
       ) : (
-        <div className='mt-3 overflow-x-auto rounded-lg border border-stone-300 bg-white'>
-          <table className='w-full text-left text-sm'>
-            <thead className='border-b border-stone-300 text-stone-600'>
+        <div className='mt-4 overflow-x-auto'>
+          <table className='data-table'>
+            <thead>
               <tr>
-                <th scope='col' className='px-3 py-2 font-medium'>
-                  Time
-                </th>
-                <th scope='col' className='px-3 py-2 font-medium'>
-                  Task
-                </th>
-                <th scope='col' className='px-3 py-2 font-medium'>
-                  Article
-                </th>
-                <th scope='col' className='px-3 py-2 font-medium'>
-                  Result
-                </th>
-                <th scope='col' className='px-3 py-2 font-medium'>
-                  Served by
-                </th>
-                <th scope='col' className='px-3 py-2 text-right font-medium'>
+                <th scope='col'>Time</th>
+                <th scope='col'>Task</th>
+                <th scope='col'>Article</th>
+                <th scope='col'>Result</th>
+                <th scope='col'>Served by</th>
+                <th scope='col' className='text-right!'>
                   Time taken
                 </th>
-                <th scope='col' className='px-3 py-2 text-right font-medium'>
+                <th scope='col' className='text-right!'>
                   Tokens in / out
                 </th>
-                <th scope='col' className='px-3 py-2 text-right font-medium'>
+                <th scope='col' className='text-right!'>
                   Cost
                 </th>
               </tr>
@@ -252,26 +247,21 @@ export default async function DashboardPage(): Promise<ReactNode> {
                   // rebuilt on every render, so the position is the key.
                   // eslint-disable-next-line react/no-array-index-key
                   key={index}
-                  className='border-b border-stone-200 last:border-0'
                 >
-                  <td className='px-3 py-2'>
-                    {new Date(event.at).toLocaleTimeString('en-US')}
-                  </td>
-                  <td className='px-3 py-2'>
-                    {event.kind === 'ask' ? 'Question' : 'Summary'}
-                  </td>
-                  <td className='px-3 py-2'>{event.slug}</td>
-                  <td className='px-3 py-2'>{STATUS_LABELS[event.status]}</td>
-                  <td className='px-3 py-2'>{served(event)}</td>
-                  <td className='px-3 py-2 text-right'>
+                  <td>{new Date(event.at).toLocaleTimeString('en-US')}</td>
+                  <td>{event.kind === 'ask' ? 'Question' : 'Summary'}</td>
+                  <td>{event.slug}</td>
+                  <td>{STATUS_LABELS[event.status]}</td>
+                  <td>{served(event)}</td>
+                  <td className='text-right'>
                     {milliseconds(event.outcome?.ms ?? null)}
                   </td>
-                  <td className='px-3 py-2 text-right'>
+                  <td className='text-right'>
                     {event.outcome
                       ? `${event.outcome.usage.inputTokens + event.outcome.usage.cacheReadTokens + event.outcome.usage.cacheWriteTokens} / ${event.outcome.usage.outputTokens}`
                       : NONE}
                   </td>
-                  <td className='px-3 py-2 text-right'>
+                  <td className='text-right'>
                     {dollars(event.outcome?.costUsd ?? null, 4)}
                   </td>
                 </tr>

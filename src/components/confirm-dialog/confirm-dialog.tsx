@@ -51,38 +51,27 @@ export function ConfirmDialog({
         onCancel();
       }}
       aria-labelledby='confirm-title'
-      className='m-auto w-full max-w-sm rounded-lg border border-stone-300 p-6 text-left shadow-xl backdrop:bg-stone-900/50'
+      className='m-auto w-full max-w-sm border-2 border-ink bg-sheet p-6 text-left text-ink backdrop:bg-ink/50'
     >
-      <h2 id='confirm-title' className='font-serif text-xl font-bold'>
+      <h2 id='confirm-title' className='text-2xl font-semibold'>
         {title}
       </h2>
-      <div className='mt-3 text-sm text-stone-700'>{children}</div>
+      <div className='mt-3 leading-relaxed'>{children}</div>
       {error && (
-        <p
-          role='alert'
-          className='mt-3 rounded border border-red-400 p-2 text-sm'
-        >
+        <p role='alert' className='alert mt-4'>
           {error}
         </p>
       )}
-      <div className='mt-5 flex gap-3'>
+      <div className='mt-6 flex flex-wrap gap-3'>
         <button
           type='button'
           disabled={busy}
           onClick={onConfirm}
-          className={`rounded-md px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${
-            danger
-              ? 'bg-red-700 hover:bg-red-800'
-              : 'bg-stone-900 hover:bg-stone-700'
-          }`}
+          className={danger ? 'btn btn-danger' : 'btn'}
         >
           {busy ? 'Working…' : confirmLabel}
         </button>
-        <button
-          type='button'
-          onClick={onCancel}
-          className='rounded-md border border-stone-400 px-4 py-2 text-sm font-semibold hover:bg-stone-100'
-        >
+        <button type='button' onClick={onCancel} className='btn btn-outline'>
           Cancel
         </button>
       </div>

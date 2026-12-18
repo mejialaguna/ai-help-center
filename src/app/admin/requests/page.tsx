@@ -25,9 +25,9 @@ export const metadata: Metadata = {
 };
 
 const STATUS_STYLE = {
-  pending: 'bg-amber-100 text-amber-900',
-  approved: 'bg-green-100 text-green-900',
-  denied: 'bg-stone-200 text-stone-700',
+  pending: 'border-2 border-magenta text-magenta-ink',
+  approved: 'border-2 border-cyan text-cyan-ink',
+  denied: 'border border-muted text-muted',
 } as const;
 
 const KIND_LABEL = { seat: 'New seat', reset: 'Password reset' } as const;
@@ -51,128 +51,124 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
   const pending = requests.filter((request) => request.status === 'pending');
 
   return (
-    <main className='mx-auto max-w-5xl px-4 py-8'>
-      <h1 className='font-serif text-3xl font-bold'>Account requests</h1>
-      <p className='mt-2 text-sm text-stone-600'>
+    <main className='pt-10 pb-4'>
+      <h1 className='page-title'>Account requests</h1>
+      <p className='mt-4 max-w-[44rem] text-[1.1875rem] leading-relaxed'>
         Signed in as {admin.username}. {pending.length} pending. Approving a new
         seat creates the account with a username and a temporary password.
         Approving a password reset gives the account a new temporary password.
       </p>
 
       {requests.length === 0 ? (
-        <p className='mt-6 text-stone-700'>No requests yet.</p>
+        <p className='mt-6'>No requests yet.</p>
       ) : (
-        <table className='mt-6 w-full border-collapse text-left text-sm'>
-          <thead>
-            <tr className='border-b border-stone-300'>
-              <th className='py-2 pr-4'>Email</th>
-              <th className='py-2 pr-4'>Type</th>
-              <th className='py-2 pr-4'>Asked</th>
-              <th className='py-2 pr-4'>Status</th>
-              <th className='py-2'>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {requests.map((request) => (
-              <tr
-                key={request.id}
-                className='border-b border-stone-200 align-top'
-              >
-                {/* Plain text: React escapes it, so an address cannot inject HTML. */}
-                <td className='py-2 pr-4 break-all'>{request.email}</td>
-                <td className='py-2 pr-4 whitespace-nowrap'>
-                  {KIND_LABEL[request.kind]}
-                </td>
-                <td className='py-2 pr-4 whitespace-nowrap'>
-                  {when(request.createdAt)}
-                </td>
-                <td className='py-2 pr-4'>
-                  <span
-                    className={`rounded px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[request.status]}`}
-                  >
-                    {request.status}
-                  </span>
-                </td>
-                <td className='py-2'>
-                  {request.status === 'pending' ? (
-                    <RequestActions id={request.id} />
-                  ) : (
-                    request.decidedAt && when(request.decidedAt)
-                  )}
-                </td>
+        <div className='mt-6 overflow-x-auto'>
+          <table className='data-table'>
+            <thead>
+              <tr>
+                <th scope='col'>Email</th>
+                <th scope='col'>Type</th>
+                <th scope='col'>Asked</th>
+                <th scope='col'>Status</th>
+                <th scope='col'>Action</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {requests.map((request) => (
+                <tr key={request.id}>
+                  {/* Plain text: React escapes it, so an address cannot inject HTML. */}
+                  <td className='break-all'>{request.email}</td>
+                  <td className='whitespace-nowrap'>
+                    {KIND_LABEL[request.kind]}
+                  </td>
+                  <td className='whitespace-nowrap'>
+                    {when(request.createdAt)}
+                  </td>
+                  <td>
+                    <span
+                      className={`inline-block px-2 py-0.5 text-[0.9375rem] font-semibold ${STATUS_STYLE[request.status]}`}
+                    >
+                      {request.status}
+                    </span>
+                  </td>
+                  <td>
+                    {request.status === 'pending' ? (
+                      <RequestActions id={request.id} />
+                    ) : (
+                      request.decidedAt && when(request.decidedAt)
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      <h2 className='mt-12 font-serif text-2xl font-bold'>Users</h2>
-      <p className='mt-2 text-sm text-stone-600'>
+      <h2 className='section-title mt-14'>Users</h2>
+      <p className='help mt-2'>
         A user who forgot their password gets a new temporary one here.
       </p>
       {people.length === 0 ? (
-        <p className='mt-4 text-stone-700'>No users yet.</p>
+        <p className='mt-4'>No users yet.</p>
       ) : (
-        <table className='mt-4 w-full border-collapse text-left text-sm'>
-          <thead>
-            <tr className='border-b border-stone-300'>
-              <th className='py-2 pr-4'>Username</th>
-              <th className='py-2 pr-4'>Email</th>
-              <th className='py-2 pr-4'>Role</th>
-              <th className='py-2 pr-4'>Password</th>
-              <th className='py-2 pr-4'>Seat</th>
-              <th className='py-2'>Delete</th>
-            </tr>
-          </thead>
-          <tbody>
-            {people.map((person) => (
-              <tr
-                key={person.id}
-                className='border-b border-stone-200 align-top'
-              >
-                <td className='py-2 pr-4 font-mono'>
-                  {person.username ?? '—'}
-                </td>
-                <td className='py-2 pr-4 break-all'>{person.email}</td>
-                <td className='py-2 pr-4'>{person.role}</td>
-                <td className='py-2 pr-4'>
-                  {person.id === admin.id ? (
-                    <OwnPasswordChange />
-                  ) : person.role === 'admin' ? (
-                    // One admin cannot reset another's password.
-                    <p className='text-xs text-stone-600'>
-                      Reset with <code>npm run admin:create</code>
-                    </p>
-                  ) : (
-                    <div className='space-y-1'>
-                      {person.mustChangePassword && (
-                        <p className='text-xs text-amber-800'>
-                          Still on a temporary password
-                        </p>
-                      )}
-                      <ResetPasswordButton
-                        userId={person.id}
-                        username={person.username ?? person.email}
-                      />
-                    </div>
-                  )}
-                </td>
-                {person.role === 'admin' ? (
-                  // Admin accounts are protected: no seat change, no delete.
-                  <td colSpan={2} className='py-2 text-xs text-stone-600'>
-                    Admin seats are always active
-                  </td>
-                ) : (
-                  <UserSeatControls
-                    userId={person.id}
-                    username={person.username ?? person.email}
-                    active={person.deactivatedAt === null}
-                  />
-                )}
+        <div className='mt-4 overflow-x-auto'>
+          <table className='data-table'>
+            <thead>
+              <tr>
+                <th scope='col'>Username</th>
+                <th scope='col'>Email</th>
+                <th scope='col'>Role</th>
+                <th scope='col'>Password</th>
+                <th scope='col'>Seat</th>
+                <th scope='col'>Delete</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {people.map((person) => (
+                <tr key={person.id}>
+                  <td className='font-semibold'>{person.username ?? '—'}</td>
+                  <td className='break-all'>{person.email}</td>
+                  <td>{person.role}</td>
+                  <td>
+                    {person.id === admin.id ? (
+                      <OwnPasswordChange />
+                    ) : person.role === 'admin' ? (
+                      // One admin cannot reset another's password.
+                      <p className='text-[0.9375rem] text-muted'>
+                        Reset with <code>npm run admin:create</code>
+                      </p>
+                    ) : (
+                      <div className='space-y-1'>
+                        {person.mustChangePassword && (
+                          <p className='text-[0.9375rem] font-semibold text-magenta-ink'>
+                            Still on a temporary password
+                          </p>
+                        )}
+                        <ResetPasswordButton
+                          userId={person.id}
+                          username={person.username ?? person.email}
+                        />
+                      </div>
+                    )}
+                  </td>
+                  {person.role === 'admin' ? (
+                    // Admin accounts are protected: no seat change, no delete.
+                    <td colSpan={2} className='text-[0.9375rem] text-muted'>
+                      Admin seats are always active
+                    </td>
+                  ) : (
+                    <UserSeatControls
+                      userId={person.id}
+                      username={person.username ?? person.email}
+                      active={person.deactivatedAt === null}
+                    />
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

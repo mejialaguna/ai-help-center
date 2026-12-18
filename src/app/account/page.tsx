@@ -24,19 +24,21 @@ export default async function AccountSettingsPage(): Promise<ReactNode> {
     redirect('/account/password');
   }
   return (
-    <main className='mx-auto max-w-5xl px-4 py-10'>
-      <h1 className='font-serif text-3xl font-bold'>Settings</h1>
-      <p className='mt-3 max-w-xl text-stone-700'>
+    <main className='pt-10 pb-4'>
+      <h1 className='page-title'>Settings</h1>
+      <p className='mt-4 max-w-[40rem] text-[1.1875rem] leading-relaxed'>
         Username: <strong>{user.username}</strong>
       </p>
 
-      <h2 className='mt-10 font-serif text-2xl font-bold'>Change password</h2>
+      <h2 className='section-title mt-12 border-t border-ink pt-8'>
+        Change password
+      </h2>
       <ChangePasswordForm required={false} />
 
-      <h2 className='mt-10 font-serif text-2xl font-bold'>
+      <h2 className='section-title mt-12 border-t border-ink pt-8'>
         Forgot your password?
       </h2>
-      <p className='mt-2 max-w-xl text-stone-700'>
+      <p className='mt-3 max-w-[40rem] leading-relaxed'>
         Ask the admin for a new temporary password. When the admin approves, you
         are signed out everywhere, and you choose a new password at your next
         sign-in.

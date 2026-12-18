@@ -31,7 +31,9 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'https://example.com/help',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start a session' }),
+    );
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions',
@@ -46,17 +48,20 @@ describe('StartSessionForm', () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'pasted-text-abc123' }));
     render(<StartSessionForm />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Text' }));
-    expect(screen.getByRole('button', { name: 'Text' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Text you paste' }),
     );
+    expect(
+      screen.getByRole('button', { name: 'Text you paste' }),
+    ).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByLabelText('Web page address')).not.toBeInTheDocument();
 
     const text = 'Refunds take five days. '.repeat(5).trim();
     await userEvent.click(screen.getByLabelText('Text to read'));
     await userEvent.paste(text);
-    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start a session' }),
+    );
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions',
@@ -75,18 +80,24 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'http://localhost/',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Go' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start a session' }),
+    );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That address is not allowed.',
     );
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Go' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: 'Start a session' }),
+    ).toBeEnabled();
   });
 
   it('warns when pasted text is over the AI limit', async () => {
     render(<StartSessionForm />);
-    await userEvent.click(screen.getByRole('button', { name: 'Text' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Text you paste' }),
+    );
     await userEvent.click(screen.getByLabelText('Text to read'));
 
     await userEvent.paste('a'.repeat(20_000));

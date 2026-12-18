@@ -70,7 +70,7 @@ function SourceLine({
   owner: Owner;
 }): ReactNode {
   return (
-    <div className='mt-4 rounded border border-stone-300 bg-white p-3 text-sm text-stone-700'>
+    <div className='mt-5 border-t border-ink pt-3 font-label text-[1.0625rem] text-muted'>
       <p>
         {session.source.kind === 'url' ? (
           <>
@@ -79,7 +79,7 @@ function SourceLine({
               href={session.source.url}
               target='_blank'
               rel='noopener noreferrer nofollow'
-              className='break-all underline'
+              className='link break-all text-ink'
             >
               {session.source.url}
             </a>
@@ -98,7 +98,7 @@ function SourceLine({
           UTC
         </time>{' '}
         in{' '}
-        <Link href='/sessions' className='underline'>
+        <Link href='/sessions' className='link text-ink'>
           My sessions
         </Link>
         .

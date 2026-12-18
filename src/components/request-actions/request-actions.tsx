@@ -50,7 +50,7 @@ export function RequestActions({ id }: { id: string }): ReactNode {
   }
   if (result?.status === 'denied') {
     return (
-      <span className='text-sm'>
+      <span>
         {result.emailed === true
           ? 'Denied. We emailed them.'
           : 'Denied. The email did not go out, so they were not told.'}
@@ -64,7 +64,7 @@ export function RequestActions({ id }: { id: string }): ReactNode {
         type='button'
         disabled={busy}
         onClick={() => void decide('approve')}
-        className='rounded bg-stone-900 px-3 py-1 text-sm font-semibold text-white hover:bg-stone-700 disabled:opacity-50'
+        className='btn btn-small'
       >
         Approve
       </button>
@@ -72,12 +72,12 @@ export function RequestActions({ id }: { id: string }): ReactNode {
         type='button'
         disabled={busy}
         onClick={() => void decide('deny')}
-        className='rounded border border-stone-400 px-3 py-1 text-sm font-semibold hover:bg-stone-100 disabled:opacity-50'
+        className='btn btn-outline btn-small'
       >
         Deny
       </button>
       {result?.error && (
-        <span role='alert' className='text-sm text-red-700'>
+        <span role='alert' className='alert'>
           {result.error}
         </span>
       )}
