@@ -25,17 +25,10 @@ const devLoopSteps = [
 export default function Home(): ReactNode {
   return (
     <main className='mx-auto max-w-5xl px-4 py-10'>
-      <h1 className='font-serif text-4xl font-bold'>AI Help Center</h1>
-      <p className='mt-3 max-w-2xl text-lg text-stone-700'>
-        A portfolio project. It shows two ways to use AI in real work: as a
-        feature inside a product, and as a helper in the way the product is
-        built.
-      </p>
-
-      <section aria-labelledby='try-heading' className='mt-10'>
-        <h2 id='try-heading' className='font-serif text-2xl font-bold'>
+      <section aria-labelledby='try-heading'>
+        <h1 id='try-heading' className='font-serif text-3xl font-bold'>
           Try it on your own page
-        </h2>
+        </h1>
         <p className='mt-2 max-w-2xl text-stone-700'>
           Give it a web page address or paste some text. You get a page where
           you can summarize the text, or ask it questions and get answers that
