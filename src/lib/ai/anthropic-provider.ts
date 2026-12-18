@@ -40,20 +40,33 @@ function toStatus(stopReason: string | null): AiStatus {
   return 'ok';
 }
 
+/**
+ * Haiku has no server-side fallback: the API ignores `fallbacks: 'default'`
+ * for it and rejects a list. Its requests leave the parameter out.
+ */
+export function hasServerFallback(model: string): boolean {
+  return !model.startsWith('claude-haiku');
+}
+
 export const anthropicProvider: AiProvider = {
   name: 'anthropic',
   async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
+    const model = options.model ?? env.AI_MODEL;
     const stream = getClient().beta.messages.stream(
       {
-        model: env.AI_MODEL,
+        model,
         max_tokens: MAX_TOKENS,
         // Reading one short article is a simple task. Low effort keeps
         // latency and cost down; the evals check that quality holds.
         output_config: { effort: 'low' },
         // If the model declines, the API retries on the model Anthropic
         // recommends, inside the same call.
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
+        ...(hasServerFallback(model)
+          ? {
+              betas: ['server-side-fallback-2026-07-01'],
+              fallbacks: 'default' as const,
+            }
+          : {}),
         system: SYSTEM_PROMPT,
         messages: [
           {

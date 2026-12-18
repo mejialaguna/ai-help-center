@@ -26,6 +26,14 @@ const PRICES: Record<string, Price> = {
     cacheRead: 0.1,
     cacheWrite: 2.5,
   },
+  // The rate for prompts of 100K tokens or fewer. Every prompt here is far
+  // below that: one short article, a 300-character question, MAX_TOKENS out.
+  'claude-haiku-5-5': {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+    cacheWrite: 0.125,
+  },
   mock: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 

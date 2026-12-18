@@ -12,16 +12,28 @@ const responseCache = new ResponseCache<ProviderResult>(
   CACHE_TTL_MS,
 );
 
-function cacheKey(task: AiTask, provider: AiProvider): string {
+function cacheKey(
+  task: AiTask,
+  provider: AiProvider,
+  model: string | undefined,
+): string {
   const question =
     task.kind === 'ask'
       ? task.question.trim().toLowerCase().replace(/\s+/g, ' ')
       : '';
-  return [provider.name, task.kind, task.article.slug, question].join('|');
+  return [
+    provider.name,
+    model ?? '',
+    task.kind,
+    task.article.slug,
+    question,
+  ].join('|');
 }
 
 export interface RunOptions {
   provider: AiProvider;
+  /** The model to ask. Unset: the provider's default. */
+  model?: string;
   /** Answers when `provider` fails before it sends any text. */
   fallback?: AiProvider;
   /** Evals turn the cache off so every case is a real call. */
@@ -38,7 +50,7 @@ export async function runAi(
   task: AiTask,
   options: RunOptions,
 ): Promise<AiOutcome> {
-  const { provider, fallback, useCache = true, signal } = options;
+  const { provider, model, fallback, useCache = true, signal } = options;
   const start = performance.now();
   let ttftMs: number | null = null;
   const onText = (delta: string): void => {
@@ -60,7 +72,7 @@ export async function runAi(
     ttftMs,
   });
 
-  const key = cacheKey(task, provider);
+  const key = cacheKey(task, provider, model);
   if (useCache) {
     const hit = responseCache.get(key);
     if (hit) {
@@ -71,7 +83,11 @@ export async function runAi(
 
   let result: ProviderResult;
   try {
-    result = await provider.run(task, { onText, signal });
+    result = await provider.run(task, {
+      onText,
+      signal,
+      ...(model ? { model } : {}),
+    });
   } catch (error) {
     // After the first text the reader has seen a partial answer, and a second
     // answer on top of it would be wrong. A cancelled request needs no answer.

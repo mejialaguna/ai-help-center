@@ -172,6 +172,9 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const served = overBudget ? mockProvider : provider;
+  // The invented demo articles go to the small model; a visitor's own page
+  // goes to the main one.
+  const model = document.kind === 'demo' ? env.AI_DEMO_MODEL : env.AI_MODEL;
 
   // Hold the most this call can cost against today's budget before it runs.
   // Requests in flight then count, and a call that fails or is cancelled
@@ -183,7 +186,7 @@ export async function POST(request: Request): Promise<Response> {
           articleText(article).length +
             (body.kind === 'ask' ? body.question.length : 0),
           MAX_TOKENS,
-          env.AI_MODEL,
+          model,
         );
   try {
     await addSpend(db, day, reserved);
@@ -212,6 +215,7 @@ export async function POST(request: Request): Promise<Response> {
       try {
         const outcome = await runAi(task, {
           provider: served,
+          model,
           fallback: overBudget ? undefined : fallback,
           signal: request.signal,
           onText: (text) => {

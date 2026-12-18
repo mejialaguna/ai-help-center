@@ -128,26 +128,27 @@ URL does not work. Leave it unset for the local database.
 
 ### Every setting
 
-| Variable                         | Default           | What it does                                 |
-| -------------------------------- | ----------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_APP_URL`            | localhost:3000    | Public site address, used in emails          |
-| `AI_PROVIDER`                    | `mock`            | `mock` (free, no key) or `anthropic`         |
-| `AI_MODEL`                       | `claude-opus-5-5` | Model used when the provider is `anthropic`  |
-| `AI_RATE_LIMIT_PER_MINUTE`       | `10`              | AI requests allowed per visitor per minute   |
-| `ANTHROPIC_API_KEY`              | none              | Read by the SDK. Needed only for `anthropic` |
-| `ANON_DAILY_LIMIT`               | `10`              | AI requests per day for a visitor            |
-| `USER_DAILY_LIMIT`               | `100`             | AI requests per day for a signed-in user     |
-| `DAILY_BUDGET_USD`               | `2`               | Site-wide AI spend per day before demo mode  |
-| `DATABASE_URL`                   | none              | Postgres (Neon). Unset: local PGlite         |
-| `IP_HASH_SECRET`                 | none              | Key for IP hashes. Required in production    |
-| `ADMIN_EMAILS`                   | none              | Who gets an email about a new request        |
-| `SMTP_HOST`                      | none              | Mail server for emails. Optional             |
-| `SMTP_PORT`                      | `465`             | `465` (TLS) or `587` (STARTTLS)              |
-| `SMTP_USER`                      | none              | Mailbox address that sends the emails        |
-| `SMTP_PASSWORD`                  | none              | App password for that mailbox                |
-| `EMAIL_FROM`                     | `SMTP_USER`       | From line for emails. Optional               |
-| `TURNSTILE_SECRET_KEY`           | none              | Bot check on the request form. Optional      |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | none              | The bot check's public key. Optional         |
+| Variable                         | Default             | What it does                                 |
+| -------------------------------- | ------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`            | localhost:3000      | Public site address, used in emails          |
+| `AI_PROVIDER`                    | `mock`              | `mock` (free, no key) or `anthropic`         |
+| `AI_MODEL`                       | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
+| `AI_DEMO_MODEL`                  | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
+| `AI_RATE_LIMIT_PER_MINUTE`       | `10`                | AI requests allowed per visitor per minute   |
+| `ANTHROPIC_API_KEY`              | none                | Read by the SDK. Needed only for `anthropic` |
+| `ANON_DAILY_LIMIT`               | `10`                | AI requests per day for a visitor            |
+| `USER_DAILY_LIMIT`               | `100`               | AI requests per day for a signed-in user     |
+| `DAILY_BUDGET_USD`               | `2`                 | Site-wide AI spend per day before demo mode  |
+| `DATABASE_URL`                   | none                | Postgres (Neon). Unset: local PGlite         |
+| `IP_HASH_SECRET`                 | none                | Key for IP hashes. Required in production    |
+| `ADMIN_EMAILS`                   | none                | Who gets an email about a new request        |
+| `SMTP_HOST`                      | none                | Mail server for emails. Optional             |
+| `SMTP_PORT`                      | `465`               | `465` (TLS) or `587` (STARTTLS)              |
+| `SMTP_USER`                      | none                | Mailbox address that sends the emails        |
+| `SMTP_PASSWORD`                  | none                | App password for that mailbox                |
+| `EMAIL_FROM`                     | `SMTP_USER`         | From line for emails. Optional               |
+| `TURNSTILE_SECRET_KEY`           | none                | Bot check on the request form. Optional      |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | none                | The bot check's public key. Optional         |
 
 `.env.example` lists them all with notes.
 
@@ -221,22 +222,27 @@ Of the 28, 8 are hard on purpose: they use words the article does not use,
 or need one step of reasoning. The graders are plain code, so the same
 output always gets the same grade.
 
-| Metric                                         | Extractive baseline (`mock`) | Claude Opus 5.5 |
-| ---------------------------------------------- | ---------------------------- | --------------- |
-| Answer has the expected facts                  | 64.3%                        | not run yet     |
-| Citation points at the right paragraph         | 67.9%                        | not run yet     |
-| Says "does not say" when the answer is missing | 88.9%                        | not run yet     |
-| Summary covers the key facts                   | 66.7%                        | not run yet     |
-| Summary within the word limit                  | 100.0%                       | not run yet     |
-| Quoted sources are real article text           | 100.0%                       | not run yet     |
-| Cost per case                                  | $0                           | not run yet     |
+| Metric                                         | Extractive baseline (`mock`) | Claude Haiku 5.5 |
+| ---------------------------------------------- | ---------------------------- | ---------------- |
+| Answer has the expected facts                  | 64.3%                        | 100.0%           |
+| Citation points at the right paragraph         | 67.9%                        | 100.0%           |
+| Says "does not say" when the answer is missing | 88.9%                        | 100.0%           |
+| Summary covers the key facts                   | 66.7%                        | 97.2%            |
+| Summary within the word limit                  | 100.0%                       | 66.7%            |
+| Quoted sources are real article text           | 100.0%                       | 100.0%           |
+| Cost per case                                  | $0                           | $0.00009         |
 
 The baseline column is from `npm run eval` on 2026-12-17. The baseline is
 sentence matching with no model. It is the number the model has to beat to
 earn its cost. Without the 8 hard cases the baseline scored 90% on answers,
 which left the model almost no room to show a difference.
 
-To fill in the Claude column (this calls the API and costs money):
+The Claude column is from `AI_PROVIDER=anthropic npm run eval -- --reps 3` on
+2026-12-18: 123 scored rows, no errors, none declined or cut short, a median
+response time of 733 ms, and about $0.01 for the whole run. One in three
+summaries went over the word limit.
+
+To run it again (this calls the API and costs money):
 
 ```bash
 AI_PROVIDER=anthropic ANTHROPIC_API_KEY=your-key npm run eval -- --reps 3
@@ -319,8 +325,13 @@ eval set has an injection case.
 **Low effort, capped output.** Reading one short article is a simple task,
 so the request uses low effort. `max_tokens` is 4096 as a cost cap.
 
-**Opus 5.5 by default.** `AI_MODEL` changes it. A cheaper model is a good
-test for this task once the Claude eval column has numbers to compare.
+**Sonnet 5.5 for a visitor's page, Haiku 5.5 for the demo.** `AI_MODEL` sets
+the model for a page a visitor brings. `AI_DEMO_MODEL` sets the model for the
+Fernhill demo articles: they are short and invented, so a small model reads
+them well at a much lower cost. Haiku has no server-side fallback, so its
+requests leave out the `fallbacks` parameter. Every eval case is a demo
+article, so the evals ask `AI_DEMO_MODEL`, the model readers of those
+articles get. To score another model, set `AI_DEMO_MODEL` for the run.
 
 ## Pages a visitor brings
 
