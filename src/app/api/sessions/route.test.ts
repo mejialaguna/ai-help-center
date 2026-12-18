@@ -275,4 +275,37 @@ describe('POST /api/sessions', () => {
     }
     expect(statuses).toEqual([201, 201, 201, 201, 201, 429]);
   });
+
+  it('saves a lesson for this browser with no AI call, and refuses a bad level or empty subject', async () => {
+    const response = await post({
+      type: 'lesson',
+      subject: 'Why leaves change color',
+      level: 'teen',
+    });
+    expect(response.status).toBe(201);
+    const { slug } = (await response.json()) as { slug: string };
+    const { owner } = visitorOf(response);
+    const db = await getDb();
+    const lesson = await getSession(db, slug, owner);
+    expect(lesson).toMatchObject({
+      article: { title: 'Why leaves change color', paragraphs: [] },
+      source: { kind: 'lesson', level: 'teen' },
+    });
+    expect(await listTurns(db, lesson?.id ?? '')).toHaveLength(0);
+
+    const badLevel = await post({
+      type: 'lesson',
+      subject: 'Tides',
+      level: 'expert',
+    });
+    const empty = await post({ type: 'lesson', subject: ' ', level: 'kid' });
+    const tooLong = await post({
+      type: 'lesson',
+      subject: 'x'.repeat(121),
+      level: 'kid',
+    });
+    expect(badLevel.status).toBe(400);
+    expect(empty.status).toBe(400);
+    expect(tooLong.status).toBe(400);
+  });
 });

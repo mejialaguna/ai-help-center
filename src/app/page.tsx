@@ -77,6 +77,24 @@ export default function Home(): ReactNode {
         </p>
       </section>
 
+      <section
+        aria-labelledby='learn-heading'
+        className='border-t border-ink pt-10 pb-12'
+      >
+        <h2 id='learn-heading' className='text-4xl font-semibold'>
+          Learn something new
+        </h2>
+        <p className='mt-3 max-w-[40rem] text-[1.1875rem] leading-relaxed'>
+          Pick any subject and a level, from Kid to Adult. The AI writes a short
+          lesson in plain words, and you can ask follow-up questions.
+        </p>
+        <p className='mt-4 font-label text-[1.0625rem] font-semibold'>
+          <Link href='/learn' className='link'>
+            Start a lesson
+          </Link>
+        </p>
+      </section>
+
       <div className='flex flex-wrap gap-x-14 gap-y-10 border-t border-ink pt-10'>
         <section
           aria-labelledby='product-heading'

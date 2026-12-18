@@ -2,9 +2,41 @@ import type { Article } from '@/content/articles';
 
 export type ProviderName = 'mock' | 'anthropic';
 
-export type AiTask =
+/** Tasks about one document. The answer comes only from the document. */
+export type ArticleTask =
   | { kind: 'summary'; article: Article }
   | { kind: 'ask'; article: Article; question: string };
+
+export const LESSON_LEVELS = ['kid', 'teen', 'adult'] as const;
+export type LessonLevel = (typeof LESSON_LEVELS)[number];
+
+/** An earlier follow-up question in a lesson, and its answer. */
+export interface LessonExchange {
+  question: string;
+  answer: string;
+}
+
+/**
+ * Learn tasks. There is no document: the lesson comes from the model's own
+ * knowledge, so it has no citations.
+ */
+export type LessonTask =
+  | { kind: 'lesson'; subject: string; level: LessonLevel }
+  | {
+      kind: 'followup';
+      subject: string;
+      level: LessonLevel;
+      lesson: string;
+      /** Earlier follow-ups, oldest first. */
+      history: LessonExchange[];
+      question: string;
+    };
+
+export type AiTask = ArticleTask | LessonTask;
+
+export function isLessonTask(task: AiTask): task is LessonTask {
+  return task.kind === 'lesson' || task.kind === 'followup';
+}
 
 /** A quote from the article that supports part of the answer. */
 export interface Citation {
@@ -69,7 +101,13 @@ export interface UsageInfo {
 }
 
 /** Why a request was refused before it ran. */
-export type AiErrorCode = 'cap_reached' | 'rate_limited';
+export type AiErrorCode =
+  | 'cap_reached'
+  | 'rate_limited'
+  /** The lesson exists already: reload the page to show it. */
+  | 'lesson_written'
+  /** Another request is writing this lesson now. */
+  | 'lesson_busy';
 
 /** One line of the NDJSON stream from POST /api/ai. */
 export type AiStreamEvent =

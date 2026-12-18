@@ -32,6 +32,16 @@ describe('Home page', () => {
     expect(container.textContent).not.toMatch(/claude|haiku|sonnet|opus/i);
   });
 
+  it('links to Learn', () => {
+    render(<Home />);
+    expect(
+      screen.getByRole('heading', { name: 'Learn something new' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Start a lesson' }),
+    ).toHaveAttribute('href', '/learn');
+  });
+
   it('links to the demo and the dashboard', () => {
     render(<Home />);
     expect(screen.getByRole('link', { name: 'Try the demo' })).toHaveAttribute(

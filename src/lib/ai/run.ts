@@ -12,22 +12,30 @@ const responseCache = new ResponseCache<ProviderResult>(
   CACHE_TTL_MS,
 );
 
+function normalized(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Null: never cached. A follow-up depends on its whole lesson, so two
+ * learners almost never send the same one.
+ */
 function cacheKey(
   task: AiTask,
   provider: AiProvider,
   model: string | undefined,
-): string {
-  const question =
-    task.kind === 'ask'
-      ? task.question.trim().toLowerCase().replace(/\s+/g, ' ')
-      : '';
-  return [
-    provider.name,
-    model ?? '',
-    task.kind,
-    task.article.slug,
-    question,
-  ].join('|');
+): string | null {
+  const start = [provider.name, model ?? '', task.kind];
+  switch (task.kind) {
+    case 'followup':
+      return null;
+    case 'lesson':
+      return [...start, task.level, normalized(task.subject)].join('|');
+    case 'summary':
+      return [...start, task.article.slug, ''].join('|');
+    case 'ask':
+      return [...start, task.article.slug, normalized(task.question)].join('|');
+  }
 }
 
 export interface RunOptions {
@@ -72,8 +80,8 @@ export async function runAi(
     ttftMs,
   });
 
-  const key = cacheKey(task, provider, model);
-  if (useCache) {
+  const key = useCache ? cacheKey(task, provider, model) : null;
+  if (key) {
     const hit = responseCache.get(key);
     if (hit) {
       onText(hit.text);
@@ -102,7 +110,7 @@ export async function runAi(
     });
   }
 
-  if (useCache && result.status === 'ok') {
+  if (key && result.status === 'ok') {
     responseCache.set(key, result);
   }
   return finish(result, { provider, cached: false, degraded: false });

@@ -3,15 +3,23 @@ import { randomBytes } from 'node:crypto';
 import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { Article } from '@/content/articles';
+import { LESSON_LEVELS } from '@/lib/ai/types';
+import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
 
 import type { ExtractedDocument } from './extract';
 
-export type SessionSource = { kind: 'url'; url: string } | { kind: 'text' };
+export type SessionSource =
+  | { kind: 'url'; url: string }
+  | { kind: 'text' }
+  | { kind: 'lesson'; level: LessonLevel };
 
-/** A page or a paste someone brought, ready for the AI features. */
+/**
+ * A page or a paste someone brought, ready for the AI features, or a Learn
+ * lesson. A lesson's article has its subject as the title and no paragraphs.
+ */
 export interface HelpSession {
   id: string;
   article: Article;
@@ -33,10 +41,10 @@ export interface SessionLimits {
   pageCut: boolean;
 }
 
-/** One summary or question in a session, and its answer. */
+/** One summary, lesson or question in a session, and its answer. */
 export interface SessionTurn {
   id: string;
-  kind: 'summary' | 'ask';
+  kind: 'summary' | 'ask' | 'lesson';
   question: string | null;
   answer: string;
   citedParagraphs: number[];
@@ -52,6 +60,8 @@ export interface SessionSummary {
   name: string;
   source: SessionSource;
   turns: number;
+  /** Questions asked: 'ask' turns. A lesson's follow-ups. */
+  questions: number;
   createdAt: Date;
   expiresAt: Date;
 }
@@ -86,6 +96,9 @@ export const MAX_NEW_SESSIONS_PER_DAY = 2000;
 
 export const MAX_NAME_CHARS = 80;
 
+/** The longest Learn subject. Long enough for a question, short for cost. */
+export const MAX_SUBJECT_CHARS = 120;
+
 export const SESSION_SLUG = /^[a-z0-9-]{1,60}$/;
 
 /** A readable start from the title, and a random end nobody can guess. */
@@ -112,6 +125,24 @@ function ownedBy(owner: Owner): ReturnType<typeof and> {
 
 type SessionRow = typeof helpSessions.$inferSelect;
 
+function isLevel(value: string): value is LessonLevel {
+  return (LESSON_LEVELS as readonly string[]).includes(value);
+}
+
+function toSource(
+  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section'>,
+): SessionSource {
+  if (row.sourceKind === 'lesson') {
+    return {
+      kind: 'lesson',
+      level: isLevel(row.section) ? row.section : 'adult',
+    };
+  }
+  return row.sourceKind === 'url' && row.sourceUrl
+    ? { kind: 'url', url: row.sourceUrl }
+    : { kind: 'text' };
+}
+
 function toSession(row: SessionRow): HelpSession {
   return {
     id: row.id,
@@ -123,10 +154,7 @@ function toSession(row: SessionRow): HelpSession {
       paragraphs: row.paragraphs,
     },
     name: row.name,
-    source:
-      row.sourceKind === 'url' && row.sourceUrl
-        ? { kind: 'url', url: row.sourceUrl }
-        : { kind: 'text' },
+    source: toSource(row),
     limits: {
       keptChars: row.keptChars,
       totalChars: row.totalChars,
@@ -166,6 +194,43 @@ export async function createSession(
     .returning();
   if (!row) {
     throw new Error('Session not created');
+  }
+  await dropOldest(db, owner);
+  return toSession(row);
+}
+
+/**
+ * A Learn lesson, saved like a session so it shows in My sessions. The
+ * lesson text comes later, as its first turn.
+ */
+export async function createLesson(
+  db: Db,
+  owner: Owner,
+  subject: string,
+  level: LessonLevel,
+  options: { now?: Date } = {},
+): Promise<HelpSession> {
+  const now = options.now ?? new Date();
+  const title = subject.trim().replace(/\s+/g, ' ').slice(0, MAX_SUBJECT_CHARS);
+  const [row] = await db
+    .insert(helpSessions)
+    .values({
+      slug: makeSlug(title),
+      userId: owner.kind === 'user' ? owner.userId : null,
+      visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
+      title,
+      section: level,
+      sourceKind: 'lesson',
+      sourceUrl: null,
+      paragraphs: [],
+      keptChars: 0,
+      totalChars: 0,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + SESSION_TTL_MS[owner.kind]),
+    })
+    .returning();
+  if (!row) {
+    throw new Error('Lesson not created');
   }
   await dropOldest(db, owner);
   return toSession(row);
@@ -226,9 +291,12 @@ export async function listSessions(
       name: helpSessions.name,
       sourceKind: helpSessions.sourceKind,
       sourceUrl: helpSessions.sourceUrl,
+      section: helpSessions.section,
       createdAt: helpSessions.createdAt,
       expiresAt: helpSessions.expiresAt,
       turns: count(helpSessionTurns.id),
+      // A rewritten lesson has two 'lesson' turns, so count questions apart.
+      questions: sql<number>`count(*) filter (where ${helpSessionTurns.kind} = 'ask')`,
     })
     .from(helpSessions)
     .leftJoin(helpSessionTurns, eq(helpSessionTurns.sessionId, helpSessions.id))
@@ -238,11 +306,9 @@ export async function listSessions(
   return rows.map((row) => ({
     slug: row.slug,
     name: row.name ?? row.title,
-    source:
-      row.sourceKind === 'url' && row.sourceUrl
-        ? { kind: 'url', url: row.sourceUrl }
-        : { kind: 'text' },
+    source: toSource(row),
     turns: Number(row.turns),
+    questions: Number(row.questions),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
   }));

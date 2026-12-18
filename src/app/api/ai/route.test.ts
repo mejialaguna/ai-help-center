@@ -1,7 +1,12 @@
 /** @jest-environment node */
 import { env } from '@/env';
 import { getDb } from '@/lib/db/client';
-import { createSession, listTurns } from '@/lib/sources/sessions';
+import {
+  addTurn,
+  createLesson,
+  createSession,
+  listTurns,
+} from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
@@ -299,5 +304,245 @@ describe('POST /api/ai with saved sessions', () => {
         fallback: false,
       }),
     ]);
+  });
+});
+
+describe('POST /api/ai with Learn lessons', () => {
+  function postAs(
+    body: unknown,
+    visitorId: string,
+    ip: string,
+  ): Promise<Response> {
+    return POST(
+      new Request('http://localhost/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost',
+          'x-forwarded-for': ip,
+          cookie: `ahc_visitor=${visitorId}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  async function usedToday(visitorId: string, ip: string): Promise<number> {
+    const done = (
+      await readEvents(
+        await postAs({ kind: 'summary', slug: 'team-roles' }, visitorId, ip),
+      )
+    ).at(-1);
+    if (done?.type !== 'done' || !done.usage) {
+      throw new Error('Expected a done line with usage');
+    }
+    return done.usage.used;
+  }
+
+  it('writes the lesson, saves it as the first turn, and refuses a second one', async () => {
+    const owner = 'a1a1a1a1-1111-4111-8111-111111111111';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Photosynthesis',
+      'kid',
+    );
+    const slug = lesson.article.slug;
+
+    const events = await readEvents(
+      await postAs({ kind: 'lesson', slug }, owner, '10.0.8.1'),
+    );
+    const done = events.at(-1);
+    if (done?.type !== 'done') {
+      throw new Error('The last line must be the done event');
+    }
+    expect(done.outcome.text).toContain('Photosynthesis');
+    expect(done.outcome.citations).toEqual([]);
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({
+        kind: 'lesson',
+        question: null,
+        citedParagraphs: [],
+        fallback: false,
+      }),
+    ]);
+
+    const again = await postAs({ kind: 'lesson', slug }, owner, '10.0.8.1');
+    expect(again.status).toBe(409);
+    // The refused request used none of the cap: one lesson, then this.
+    expect(await usedToday(owner, '10.0.8.1')).toBe(2);
+  });
+
+  it('answers a follow-up only after the lesson, and saves it as a question', async () => {
+    const owner = 'a2a2a2a2-2222-4222-8222-222222222222';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Why the sky is blue',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    const followup = {
+      kind: 'followup',
+      slug,
+      question: 'Why is a sunset red?',
+    };
+
+    const early = await postAs(followup, owner, '10.0.8.2');
+    expect(early.status).toBe(409);
+
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.2'));
+    const done = (
+      await readEvents(await postAs(followup, owner, '10.0.8.2'))
+    ).at(-1);
+    expect(done?.type).toBe('done');
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+      expect.objectContaining({
+        kind: 'ask',
+        question: 'Why is a sunset red?',
+      }),
+    ]);
+  });
+
+  it('writes one lesson when two tabs ask at the same moment', async () => {
+    const owner = 'a7a7a7a7-7777-4777-8777-777777777777';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Comets',
+      'teen',
+    );
+    const body = { kind: 'lesson', slug: lesson.article.slug };
+
+    const responses = await Promise.all([
+      postAs(body, owner, '10.0.8.7'),
+      postAs(body, owner, '10.0.8.7'),
+    ]);
+    const statuses = responses.map((response) => response.status).sort();
+    expect(statuses).toEqual([200, 409]);
+    const busy = responses.find((response) => response.status === 409);
+    expect(await busy?.json()).toMatchObject({ code: 'lesson_busy' });
+    await Promise.all(
+      responses
+        .filter((response) => response.status === 200)
+        .map((response) => response.text()),
+    );
+
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+    // Once it is written, the saved lesson answers the check instead.
+    const written = await postAs(body, owner, '10.0.8.7');
+    expect(written.status).toBe(409);
+    expect(await written.json()).toMatchObject({ code: 'lesson_written' });
+  });
+
+  it('lets a lesson that was cut short be written again, and takes no follow-up on it', async () => {
+    const owner = 'a8a8a8a8-8888-4888-8888-888888888888';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Glaciers',
+      'adult',
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Glaciers are rivers of ice that',
+      citedParagraphs: [],
+      status: 'truncated',
+      fallback: false,
+    });
+    const slug = lesson.article.slug;
+
+    const followup = await postAs(
+      { kind: 'followup', slug, question: 'How fast do they move?' },
+      owner,
+      '10.0.8.8',
+    );
+    expect(followup.status).toBe(409);
+
+    const rewrite = await postAs({ kind: 'lesson', slug }, owner, '10.0.8.8');
+    expect(rewrite.status).toBe(200);
+    await rewrite.text();
+  });
+
+  it('lets a demo-mode lesson be written again', async () => {
+    const owner = 'a3a3a3a3-3333-4333-8333-333333333333';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Volcanoes',
+      'adult',
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'A placeholder from demo mode.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: true,
+    });
+
+    const followup = await postAs(
+      { kind: 'followup', slug: lesson.article.slug, question: 'Why?' },
+      owner,
+      '10.0.8.3',
+    );
+    expect(followup.status).toBe(409);
+
+    const rewrite = await postAs(
+      { kind: 'lesson', slug: lesson.article.slug },
+      owner,
+      '10.0.8.3',
+    );
+    expect(rewrite.status).toBe(200);
+    expect((await readEvents(rewrite)).at(-1)?.type).toBe('done');
+  });
+
+  it('refuses article requests on a lesson and lesson requests on an article, with no cap used', async () => {
+    const owner = 'a4a4a4a4-4444-4444-8444-444444444444';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+
+    const summary = await postAs(
+      { kind: 'summary', slug: lesson.article.slug },
+      owner,
+      '10.0.8.4',
+    );
+    const lessonOfArticle = await postAs(
+      { kind: 'lesson', slug: 'payment-reminders' },
+      owner,
+      '10.0.8.4',
+    );
+    expect(summary.status).toBe(404);
+    expect(lessonOfArticle.status).toBe(404);
+    expect(await usedToday(owner, '10.0.8.4')).toBe(1);
+  });
+
+  it("answers 404 for another owner's lesson", async () => {
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: 'a5a5a5a5-5555-4555-8555-555555555555' },
+      'Gravity',
+      'kid',
+    );
+    const response = await postAs(
+      { kind: 'lesson', slug: lesson.article.slug },
+      'a6a6a6a6-6666-4666-8666-666666666666',
+      '10.0.8.5',
+    );
+    expect(response.status).toBe(404);
+    expect(await listTurns(db, lesson.id)).toHaveLength(0);
   });
 });

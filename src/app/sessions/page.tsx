@@ -4,8 +4,10 @@ import Link from 'next/link';
 
 import { SessionControls } from '@/components/session-controls';
 import { getDb } from '@/lib/db/client';
+import { LEVELS } from '@/lib/ai/prompts';
 import { currentOwner } from '@/lib/owner';
 import { listSessions } from '@/lib/sources/sessions';
+import type { SessionSummary } from '@/lib/sources/sessions';
 
 import type { Metadata } from 'next';
 
@@ -24,6 +26,29 @@ function utc(date: Date): string {
   })} UTC`;
 }
 
+function sourceLine(source: SessionSummary['source']): string {
+  switch (source.kind) {
+    case 'url':
+      return source.url;
+    case 'text':
+      return 'Text you pasted';
+    case 'lesson':
+      return `Lesson · ${LEVELS[source.level].label} level`;
+  }
+}
+
+function countLine(session: SessionSummary): string {
+  if (session.source.kind === 'lesson') {
+    const { questions } = session;
+    return questions === 1
+      ? '1 follow-up question.'
+      : `${questions} follow-up questions.`;
+  }
+  return session.turns === 1
+    ? '1 question or summary.'
+    : `${session.turns} questions and summaries.`;
+}
+
 export default async function MySessionsPage(): Promise<ReactNode> {
   const db = await getDb();
   const owner = await currentOwner(db);
@@ -34,8 +59,8 @@ export default async function MySessionsPage(): Promise<ReactNode> {
       <h1 className='page-title'>My sessions</h1>
       <p className='mt-4 max-w-[40rem] text-[1.1875rem] leading-relaxed'>
         {owner?.kind === 'user'
-          ? 'Pages and text you brought, with every question and answer. Each is kept for 30 days.'
-          : 'Pages and text you brought in this browser, with every question and answer. Each is kept for 24 hours. Sign in to keep them for 30 days.'}
+          ? 'Pages, text and lessons, with every question and answer. Each is kept for 30 days.'
+          : 'Pages, text and lessons from this browser, with every question and answer. Each is kept for 24 hours. Sign in to keep them for 30 days.'}
       </p>
 
       {sessions.length === 0 ? (
@@ -51,21 +76,20 @@ export default async function MySessionsPage(): Promise<ReactNode> {
           {sessions.map((session) => (
             <li key={session.slug} className='border-t border-ink py-5'>
               <Link
-                href={`/help/${session.slug}`}
+                href={
+                  session.source.kind === 'lesson'
+                    ? `/learn/${session.slug}`
+                    : `/help/${session.slug}`
+                }
                 className='text-2xl font-semibold hover:text-magenta-ink'
               >
                 {session.name}
               </Link>
               <p className='mt-1 font-label text-base break-all text-muted'>
-                {session.source.kind === 'url'
-                  ? session.source.url
-                  : 'Text you pasted'}
+                {sourceLine(session.source)}
               </p>
               <p className='mt-1 font-label text-base text-muted'>
-                {session.turns === 1
-                  ? '1 question or summary.'
-                  : `${session.turns} questions and summaries.`}{' '}
-                Made {utc(session.createdAt)}. Kept until{' '}
+                {countLine(session)} Made {utc(session.createdAt)}. Kept until{' '}
                 {utc(session.expiresAt)}.
               </p>
               <SessionControls slug={session.slug} name={session.name} />

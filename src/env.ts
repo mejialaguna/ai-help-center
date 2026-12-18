@@ -30,6 +30,9 @@ const schema = z.object({
   // The Fernhill demo articles are short and invented, so a small model
   // answers them well and costs far less. Visitor sessions use AI_MODEL.
   AI_DEMO_MODEL: z.string().min(1).default('claude-haiku-5-5'),
+  // Learn lessons have no document to lean on: the model's own knowledge is
+  // the source, so they get the strongest model.
+  AI_LEARN_MODEL: z.string().min(1).default('claude-opus-5-5'),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
 
   // Usage caps. A day is a UTC calendar day.

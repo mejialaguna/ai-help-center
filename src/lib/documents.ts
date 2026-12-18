@@ -1,5 +1,6 @@
 import { getArticle } from '@/content/articles';
 import type { Article } from '@/content/articles';
+import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
 import { getSession } from '@/lib/sources/sessions';
@@ -7,11 +8,12 @@ import type { HelpSession } from '@/lib/sources/sessions';
 
 export type FoundDocument =
   | { kind: 'demo'; article: Article }
-  | { kind: 'session'; article: Article; session: HelpSession };
+  | { kind: 'session'; article: Article; session: HelpSession }
+  | { kind: 'lesson'; session: HelpSession; level: LessonLevel };
 
 /**
- * A Fernhill demo article, or a page someone brought in a session. A session
- * is found only for its owner.
+ * A Fernhill demo article, a page someone brought in a session, or a Learn
+ * lesson. A session or a lesson is found only for its owner.
  */
 export async function findDocument(
   db: Db,
@@ -23,7 +25,10 @@ export async function findDocument(
     return { kind: 'demo', article };
   }
   const session = await getSession(db, slug, owner);
-  return session
-    ? { kind: 'session', article: session.article, session }
-    : undefined;
+  if (!session) {
+    return undefined;
+  }
+  return session.source.kind === 'lesson'
+    ? { kind: 'lesson', session, level: session.source.level }
+    : { kind: 'session', article: session.article, session };
 }

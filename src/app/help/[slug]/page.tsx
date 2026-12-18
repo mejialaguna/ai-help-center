@@ -2,7 +2,7 @@ import { cache } from 'react';
 import type { ReactNode } from 'react';
 
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { ArticleReader } from '@/components/article-reader';
 import { PartialWarning } from '@/components/partial-warning';
@@ -56,7 +56,10 @@ function SourceNotice({
 }): ReactNode {
   return (
     <>
-      <PartialWarning limits={session.limits} kind={session.source.kind} />
+      <PartialWarning
+        limits={session.limits}
+        kind={session.source.kind === 'url' ? 'url' : 'text'}
+      />
       <SourceLine session={session} owner={owner} />
     </>
   );
@@ -117,18 +120,27 @@ export default async function HelpSessionPage({
     notFound();
   }
   const { session, owner } = found;
+  if (session.source.kind === 'lesson') {
+    redirect(`/learn/${session.article.slug}`);
+  }
   const turns = await listTurns(await getDb(), session.id);
   return (
     <ArticleReader
       article={session.article}
-      history={turns.map((turn) => ({
-        kind: turn.kind,
-        question: turn.question,
-        answer: turn.answer,
-        citedParagraphs: turn.citedParagraphs,
-        refused: turn.status === 'refused',
-        fallback: turn.fallback,
-      }))}
+      history={turns.flatMap((turn) =>
+        turn.kind === 'lesson'
+          ? []
+          : [
+              {
+                kind: turn.kind,
+                question: turn.question,
+                answer: turn.answer,
+                citedParagraphs: turn.citedParagraphs,
+                refused: turn.status === 'refused',
+                fallback: turn.fallback,
+              },
+            ],
+      )}
       notice={<SourceNotice session={session} owner={owner} />}
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}

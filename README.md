@@ -134,6 +134,7 @@ URL does not work. Leave it unset for the local database.
 | `AI_PROVIDER`                    | `mock`              | `mock` (free, no key) or `anthropic`         |
 | `AI_MODEL`                       | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
 | `AI_DEMO_MODEL`                  | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
+| `AI_LEARN_MODEL`                 | `claude-opus-5-5`   | Model for Learn lessons and follow-ups       |
 | `AI_RATE_LIMIT_PER_MINUTE`       | `10`                | AI requests allowed per visitor per minute   |
 | `ANTHROPIC_API_KEY`              | none                | Read by the SDK. Needed only for `anthropic` |
 | `ANON_DAILY_LIMIT`               | `10`                | AI requests per day for a visitor            |
@@ -332,6 +333,36 @@ them well at a much lower cost. Haiku has no server-side fallback, so its
 requests leave out the `fallbacks` parameter. Every eval case is a demo
 article, so the evals ask `AI_DEMO_MODEL`, the model readers of those
 articles get. To score another model, set `AI_DEMO_MODEL` for the run.
+
+**Opus 5.5 for Learn.** A lesson has no document to check against: the
+model's own knowledge is the only source. So `AI_LEARN_MODEL` defaults to
+the strongest model, at medium effort. It costs more per request ($4 / $20
+per million tokens, against $2 / $10 for Sonnet 5.5), and lessons count
+toward the same daily caps and budget. The lesson evals ask `AI_LEARN_MODEL`.
+
+## Learn
+
+`/learn` teaches any subject at one of three levels: Kid, Teen, or Adult. The
+form sends the subject and level to `POST /api/sessions`, which saves a
+lesson in `help_sessions` (`source_kind` is `lesson`, the level is in
+`section`, and there are no paragraphs) and returns a slug. No AI runs yet.
+The reader opens `/learn/<slug>`, and the page asks `POST /api/ai` for the
+lesson. It streams in, and is saved as the session's `lesson` turn. Each
+follow-up question is an `ask` turn, sent with the lesson and the last four
+follow-ups, so the AI can see what "the second one" means.
+
+**No citations.** A lesson comes from the model's own knowledge, not from a
+document. This is the one AI feature that does not answer only from a
+source, and the page says so. The prompt asks for plain words, short
+sentences, no markdown, and honesty when experts disagree.
+
+**The subject is untrusted.** It is limited to 120 characters, it goes in the
+user turn, never the system prompt, and the prompt says to treat it only as
+something to learn about. The eval set has injection cases.
+
+**Demo mode.** With no AI, or past the daily budget, the lesson says that no
+AI wrote it. Such a lesson can be written again later; a follow-up needs a
+real lesson first.
 
 ## Pages a visitor brings
 

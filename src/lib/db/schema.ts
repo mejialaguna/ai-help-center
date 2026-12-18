@@ -138,8 +138,13 @@ export const events = pgTable(
 
 /**
  * A page or a paste someone brought, with its text, so they can come back to
- * it. Owned by a signed-in user (kept 30 days) or by a visitor's browser
- * cookie (kept 24 hours). Exactly one of user_id and visitor_id is set.
+ * it, or a Learn lesson. Owned by a signed-in user (kept 30 days) or by a
+ * visitor's browser cookie (kept 24 hours). Exactly one of user_id and
+ * visitor_id is set.
+ *
+ * A lesson has no document: its title is the subject, its section the level
+ * ('kid', 'teen' or 'adult'), and its paragraphs are empty. The lesson text
+ * is its 'lesson' turn.
  */
 export const helpSessions = pgTable(
   'help_sessions',
@@ -151,12 +156,15 @@ export const helpSessions = pgTable(
       onDelete: 'cascade',
     }),
     visitorId: uuid('visitor_id'),
-    // The title found in the document. The AI reads this one.
+    // The title found in the document, or a lesson's subject. The AI reads
+    // this one.
     title: text('title').notNull(),
     // The owner's own name for it, from Rename. Null: show the title.
     name: text('name'),
     section: text('section').notNull(),
-    sourceKind: text('source_kind', { enum: ['url', 'text'] }).notNull(),
+    sourceKind: text('source_kind', {
+      enum: ['url', 'text', 'lesson'],
+    }).notNull(),
     sourceUrl: text('source_url'),
     paragraphs: jsonb('paragraphs').$type<string[]>().notNull(),
     keptChars: integer('kept_chars').notNull(),
@@ -175,7 +183,10 @@ export const helpSessions = pgTable(
   ],
 );
 
-/** Each summary or question in a help session, and its answer. */
+/**
+ * Each summary or question in a help session, and its answer. A lesson has a
+ * 'lesson' turn (the lesson itself) and an 'ask' turn per follow-up.
+ */
 export const helpSessionTurns = pgTable(
   'help_session_turns',
   {
@@ -183,8 +194,8 @@ export const helpSessionTurns = pgTable(
     sessionId: uuid('session_id')
       .notNull()
       .references(() => helpSessions.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['summary', 'ask'] }).notNull(),
-    // Null for a summary.
+    kind: text('kind', { enum: ['summary', 'ask', 'lesson'] }).notNull(),
+    // Null for a summary or a lesson.
     question: text('question'),
     answer: text('answer').notNull(),
     // The paragraphs the answer cites, by index, for the source buttons.

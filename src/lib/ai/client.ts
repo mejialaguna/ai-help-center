@@ -2,7 +2,12 @@ import type { AiErrorCode, AiStreamEvent, UsageInfo } from './types';
 
 export type AiRequest =
   | { kind: 'summary'; slug: string }
-  | { kind: 'ask'; slug: string; question: string };
+  | { kind: 'ask'; slug: string; question: string }
+  | { kind: 'lesson'; slug: string }
+  | { kind: 'followup'; slug: string; question: string };
+
+export type ArticleRequest = Extract<AiRequest, { kind: 'summary' | 'ask' }>;
+export type LessonRequest = Extract<AiRequest, { kind: 'lesson' | 'followup' }>;
 
 /**
  * Browser side of POST /api/ai. Calls `onEvent` for each line of the stream.
