@@ -93,10 +93,14 @@ pull request whose author has no write access. CI runs on all of them.
    - An owner-wide rule lets any workflow in any of the owner's repositories,
      now or later, get an Anthropic token, so anyone with write access to
      one of them can spend the credits. Keep it safe:
-     - Allow only the events the Claude jobs use: `pull_request`, `issues`,
-       `issue_comment` and `pull_request_review_comment`. Never allow
-       `pull_request_target`: it runs with the repository's permissions on
-       a stranger's pull request.
+     - Allowed events: pick **All events**. The Console offers only "Only
+       push" or "All events", and no Claude job runs on push.
+     - So no workflow in any of the owner's repositories may combine
+       `pull_request_target` with `id-token: write`. Such a workflow runs
+       with the repository's permissions on a stranger's pull request and
+       could get an Anthropic token. GitHub gives normal fork pull requests
+       no OIDC token. Check with
+       `gh search code "pull_request_target" --owner <owner>`.
      - Set a monthly spend limit, ideally on a workspace used only by
        GitHub.
    - GitHub user accounts have no account-wide variables, so each
