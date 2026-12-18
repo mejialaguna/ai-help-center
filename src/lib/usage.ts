@@ -28,6 +28,21 @@ export async function increment(
   return row?.count ?? 1;
 }
 
+/**
+ * Takes one back from a counter, never below zero. Undoes a count that
+ * turned out not to be a failure.
+ */
+export async function decrement(
+  db: Db,
+  key: string,
+  day: string,
+): Promise<void> {
+  await db
+    .update(usageDaily)
+    .set({ count: sql`greatest(${usageDaily.count} - 1, 0)` })
+    .where(and(eq(usageDaily.key, key), eq(usageDaily.day, day)));
+}
+
 export async function peek(db: Db, key: string, day: string): Promise<number> {
   const [row] = await db
     .select({ count: usageDaily.count })

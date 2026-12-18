@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-
 import { z } from 'zod';
 
 import {
   createAuthSession,
+  isDeactivated,
+  isTemporaryPasswordExpired,
   SESSION_TTL_SECONDS,
   verifyCredentials,
 } from '@/lib/auth';
@@ -11,9 +11,15 @@ import { clientKey } from '@/lib/client-key';
 import { serializeCookie, SESSION_COOKIE } from '@/lib/cookies';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
+import {
+  counterKey,
+  countAttempt,
+  FAILURES_PER_USERNAME,
+  FAILURES_PER_USERNAME_AND_NETWORK,
+  LOCKED,
+} from '@/lib/login-guard';
 import { hashIp } from '@/lib/security/ip';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
-import { increment, peek, utcDay } from '@/lib/usage';
 import { passwordInputSchema, usernameSchema } from '@/lib/validation';
 
 const bodySchema = z.object({
@@ -21,19 +27,10 @@ const bodySchema = z.object({
   password: passwordInputSchema,
 });
 
-/** Wrong guesses allowed per username per day: stops guessing one account. */
-const FAILURES_PER_USERNAME = 10;
 /** Wrong guesses allowed per network per day: stops trying many accounts. */
 const FAILURES_PER_IP = 30;
 
 const WRONG = 'Wrong username or password.';
-const LOCKED =
-  'Too many wrong passwords today. Try again tomorrow, or ask the admin to reset your password.';
-
-function usernameKey(username: string): string {
-  // A hash, so the counter table does not list usernames.
-  return `login-user:${createHash('sha256').update(username).digest('hex').slice(0, 32)}`;
-}
 
 /** Signs in with a username and password. */
 export async function POST(request: Request): Promise<Response> {
@@ -49,29 +46,58 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const db = await getDb();
-    const day = utcDay();
-    const ipKey = `login-ip:${hashIp(clientKey(request))}`;
-    const userKey = usernameKey(username);
-    const [ipFailures, userFailures] = await Promise.all([
-      peek(db, ipKey, day),
-      peek(db, userKey, day),
+    const network = hashIp(clientKey(request));
+    const attempt = await countAttempt(db, [
+      { key: `login-ip:${network}`, max: FAILURES_PER_IP },
+      {
+        key: counterKey('login-user-ip', username, network),
+        max: FAILURES_PER_USERNAME_AND_NETWORK,
+      },
+      { key: counterKey('login-user', username), max: FAILURES_PER_USERNAME },
     ]);
-    if (
-      ipFailures >= FAILURES_PER_IP ||
-      userFailures >= FAILURES_PER_USERNAME
-    ) {
+    if (!attempt.allowed) {
       await logEvent(db, { type: 'auth.signin', status: 'rate_limited' });
       return Response.json({ error: LOCKED }, { status: 429 });
     }
 
     const user = await verifyCredentials(db, username, password);
     if (!user) {
-      await Promise.all([
-        increment(db, ipKey, day),
-        increment(db, userKey, day),
-      ]);
+      // Already counted as a failure above.
       await logEvent(db, { type: 'auth.signin', status: 'failed' });
       return Response.json({ error: WRONG }, { status: 401 });
+    }
+    await attempt.undo();
+
+    // Checked only after the right password, so a stranger cannot learn
+    // which accounts are deactivated.
+    if (await isDeactivated(db, user.id)) {
+      await logEvent(db, {
+        type: 'auth.signin',
+        status: 'deactivated',
+        actor: `user:${user.id}`,
+      });
+      return Response.json(
+        { error: 'This account is deactivated. Contact the admin.' },
+        { status: 403 },
+      );
+    }
+
+    if (
+      user.mustChangePassword &&
+      (await isTemporaryPasswordExpired(db, user.id))
+    ) {
+      await logEvent(db, {
+        type: 'auth.signin',
+        status: 'expired',
+        actor: `user:${user.id}`,
+      });
+      return Response.json(
+        {
+          error:
+            'This temporary password has expired. Ask the admin for a new one.',
+        },
+        { status: 403 },
+      );
     }
 
     const session = await createAuthSession(db, user.id);

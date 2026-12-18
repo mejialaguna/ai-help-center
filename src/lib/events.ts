@@ -11,7 +11,8 @@ export type EventType =
   | 'auth.signout'
   | 'auth.password'
   | 'admin.decision'
-  | 'admin.reset';
+  | 'admin.reset'
+  | 'admin.user';
 
 export type EventStatus =
   | 'ok'
@@ -25,6 +26,8 @@ export type EventStatus =
   | 'duplicate'
   | 'account_exists'
   | 'no_account'
+  | 'deactivated'
+  | 'expired'
   | 'forbidden';
 
 export interface EventInput {

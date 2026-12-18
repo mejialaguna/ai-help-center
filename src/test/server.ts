@@ -35,6 +35,10 @@ export function jsonRequest(
 
 export const TEST_PASSWORD = 'correct horse battery staple';
 
+// One hash per test file: scrypt is slow on purpose, and the hashes are
+// interchangeable for tests.
+let testHash: Promise<string> | undefined;
+
 export async function makeUser(
   db: Db,
   email: string,
@@ -47,7 +51,7 @@ export async function makeUser(
       email,
       role,
       username: email.split('@')[0]?.replace(/[^a-z0-9._-]/g, '') ?? 'user',
-      passwordHash: await hashPassword(TEST_PASSWORD),
+      passwordHash: await (testHash ??= hashPassword(TEST_PASSWORD)),
       mustChangePassword: options.mustChangePassword ?? false,
     })
     .returning();

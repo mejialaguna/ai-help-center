@@ -10,6 +10,7 @@ import {
   changePassword,
   createAuthSession,
   findUserBySession,
+  isTemporaryPasswordExpired,
   issueTemporaryPassword,
   verifyCredentials,
 } from './auth';
@@ -34,6 +35,44 @@ describe('temporary passwords', () => {
       .from(users)
       .where(eq(users.username, username));
     expect(row?.passwordHash).not.toContain(temporaryPassword);
+  });
+
+  it('sets a temporary password to expire in 7 days, and clears it on change', async () => {
+    const db = await getDb();
+    const before = Date.now();
+    const { username, temporaryPassword } = await issueTemporaryPassword(
+      db,
+      'expiry@example.com',
+    );
+    const [row] = await db
+      .select()
+      .from(users)
+      .where(eq(users.username, username));
+    const expiresAt = row?.temporaryPasswordExpiresAt?.getTime() ?? 0;
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(expiresAt).toBeGreaterThanOrEqual(before + week);
+    expect(expiresAt).toBeLessThanOrEqual(Date.now() + week);
+    if (!row) {
+      throw new Error('no row');
+    }
+    expect(await isTemporaryPasswordExpired(db, row.id)).toBe(false);
+
+    const user = await verifyCredentials(db, username, temporaryPassword);
+    if (!user) {
+      throw new Error('no user');
+    }
+    const token = await createAuthSession(db, user.id);
+    expect(
+      await changePassword(
+        db,
+        user,
+        temporaryPassword,
+        'my own long password',
+        token,
+      ),
+    ).toBe('ok');
+    const [after] = await db.select().from(users).where(eq(users.id, user.id));
+    expect(after?.temporaryPasswordExpiresAt).toBeNull();
   });
 
   it('gives a second person with the same name a different username', async () => {

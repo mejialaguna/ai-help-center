@@ -1,6 +1,9 @@
 /** @jest-environment node */
+import { eq } from 'drizzle-orm';
+
 import { findUserBySession, verifyCredentials } from '@/lib/auth';
 import { getDb } from '@/lib/db/client';
+import { users } from '@/lib/db/schema';
 import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
 
 import { POST } from './route';
@@ -69,5 +72,50 @@ describe('POST /api/auth/password', () => {
       ),
     );
     expect(wrong.status).toBe(400);
+  });
+
+  it('limits wrong current passwords like sign-in', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'stolen@example.com');
+    for (let i = 0; i < 10; i += 1) {
+      const response = await POST(
+        jsonRequest(
+          URL,
+          { currentPassword: `guess ${i}`, newPassword: 'a long new password' },
+          { cookie },
+        ),
+      );
+      expect(response.status).toBe(400);
+    }
+    const locked = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'a long new password' },
+        { cookie },
+      ),
+    );
+    expect(locked.status).toBe(429);
+  });
+
+  it('refuses to replace an expired temporary password', async () => {
+    const db = await getDb();
+    const { cookie, user } = await makeUser(db, 'stale@example.com', 'user', {
+      mustChangePassword: true,
+    });
+    await db
+      .update(users)
+      .set({ temporaryPasswordExpiresAt: new Date(Date.now() - 1000) })
+      .where(eq(users.id, user.id));
+    const response = await POST(
+      jsonRequest(
+        URL,
+        { currentPassword: TEST_PASSWORD, newPassword: 'a long new password' },
+        { cookie },
+      ),
+    );
+    expect(response.status).toBe(403);
+    expect(
+      await verifyCredentials(db, 'stale', 'a long new password'),
+    ).toBeNull();
   });
 });

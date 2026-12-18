@@ -4,9 +4,18 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { findUserBySession, verifyCredentials } from '@/lib/auth';
 import { accountRequests, users } from '@/lib/db/schema';
-import { jsonRequest, makeUser } from '@/test/server';
+import { sendEmail } from '@/lib/email';
+import { jsonRequest, makeUser, TEST_PASSWORD } from '@/test/server';
 
 import { POST } from './route';
+
+// Email is not set up in tests. The mock records what would be sent.
+jest.mock('@/lib/email', () => ({
+  sendEmail: jest.fn(() =>
+    Promise.resolve({ sent: false, reason: 'not_configured' }),
+  ),
+}));
+const sendEmailMock = jest.mocked(sendEmail);
 
 async function newRequest(
   email: string,
@@ -113,6 +122,47 @@ describe('POST /api/admin/requests/[id]', () => {
     ).toHaveLength(1);
   });
 
+  it('refuses a seat request for an email that has an account now', async () => {
+    const db = await getDb();
+    const { token } = await makeUser(db, 'twice@example.com');
+    const id = await newRequest('twice@example.com');
+    const { cookie } = await makeUser(db, 'admin8@example.com', 'admin');
+
+    const response = await decide(id, 'approve', cookie);
+    expect(response.status).toBe(409);
+    expect(await response.json()).not.toHaveProperty('credentials');
+    // The live account keeps its password and its sign-ins.
+    expect(await verifyCredentials(db, 'twice', TEST_PASSWORD)).not.toBeNull();
+    expect(await findUserBySession(db, token)).not.toBeNull();
+    // The request stays pending, so the admin can deny it.
+    expect((await decide(id, 'deny', cookie)).status).toBe(200);
+  });
+
+  it('refuses a reset request for an email with no account', async () => {
+    const db = await getDb();
+    const id = await newRequest('gone@example.com', 'reset');
+    const { cookie } = await makeUser(db, 'admin9@example.com', 'admin');
+
+    expect((await decide(id, 'approve', cookie)).status).toBe(409);
+    expect(
+      await db.select().from(users).where(eq(users.email, 'gone@example.com')),
+    ).toHaveLength(0);
+  });
+
+  it('refuses a reset request for an admin account', async () => {
+    const db = await getDb();
+    await makeUser(db, 'admin-target@example.com', 'admin');
+    const id = await newRequest('admin-target@example.com', 'reset');
+    const { cookie } = await makeUser(db, 'admin10@example.com', 'admin');
+
+    const response = await decide(id, 'approve', cookie);
+    expect(response.status).toBe(403);
+    expect(await response.json()).not.toHaveProperty('credentials');
+    expect(
+      await verifyCredentials(db, 'admin-target', TEST_PASSWORD),
+    ).not.toBeNull();
+  });
+
   it('does not let an admin on a temporary password decide', async () => {
     const db = await getDb();
     const id = await newRequest('f@example.com');
@@ -132,6 +182,40 @@ describe('POST /api/admin/requests/[id]', () => {
       .from(users)
       .where(eq(users.email, 'd@example.com'));
     expect(found).toHaveLength(0);
+  });
+
+  it('emails the person that a seat request was denied', async () => {
+    const db = await getDb();
+    const id = await newRequest('denied@example.com');
+    const { cookie } = await makeUser(db, 'admin6@example.com', 'admin');
+    sendEmailMock.mockClear();
+    sendEmailMock.mockResolvedValueOnce({ sent: true });
+
+    const response = await decide(id, 'deny', cookie);
+    expect(await response.json()).toMatchObject({
+      status: 'denied',
+      emailed: true,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    const message = sendEmailMock.mock.calls[0]?.[0];
+    expect(message?.to).toBe('denied@example.com');
+    expect(message?.text).toContain('request for a seat was not approved');
+  });
+
+  it('says a denial was not emailed when email is not set up', async () => {
+    const db = await getDb();
+    const id = await newRequest('reset-denied@example.com', 'reset');
+    const { cookie } = await makeUser(db, 'admin7@example.com', 'admin');
+    sendEmailMock.mockClear();
+
+    const response = await decide(id, 'deny', cookie);
+    expect(await response.json()).toMatchObject({
+      status: 'denied',
+      emailed: false,
+    });
+    expect(sendEmailMock.mock.calls[0]?.[0].text).toContain(
+      'request for a new password was not approved',
+    );
   });
 
   it('refuses a bad id or action', async () => {

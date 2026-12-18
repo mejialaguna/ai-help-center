@@ -36,9 +36,17 @@ export const users = pgTable(
     // True for a temporary password from the admin: the next sign-in must
     // set a new one before the account can do anything else.
     mustChangePassword: boolean('must_change_password').notNull().default(true),
+    // When the temporary password stops working (7 days after it is issued).
+    // Null once the user has chosen their own password.
+    temporaryPasswordExpiresAt: timestamp('temporary_password_expires_at', {
+      withTimezone: true,
+    }),
     role: text('role', { enum: ['user', 'admin'] })
       .notNull()
       .default('user'),
+    // Set when an admin deactivates the seat: the account cannot sign in and
+    // has no sessions. Null means active. Admin accounts are never set.
+    deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -1,0 +1,120 @@
+import { z } from 'zod';
+
+import { adminFromCookieHeader, deleteUser, setSeatActive } from '@/lib/admin';
+import type { SeatChangeResult } from '@/lib/admin';
+import type { User } from '@/lib/auth';
+import { getDb } from '@/lib/db/client';
+import type { Db } from '@/lib/db/client';
+import { logEvent } from '@/lib/events';
+import { isJson, isSameOrigin } from '@/lib/security/origin';
+import { uuidSchema } from '@/lib/validation';
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+const patchSchema = z.object({ active: z.boolean() });
+
+function unavailable(): Response {
+  return Response.json(
+    { error: 'The service is not available right now. Try again.' },
+    { status: 503 },
+  );
+}
+
+/** Checks origin, id and admin; hands the work to `act`. */
+async function asAdmin(
+  request: Request,
+  context: RouteContext,
+  act: (db: Db, admin: User, id: string) => Promise<Response>,
+): Promise<Response> {
+  if (!isSameOrigin(request)) {
+    return Response.json({ error: 'Request refused.' }, { status: 403 });
+  }
+  const id = uuidSchema.safeParse((await context.params).id);
+  if (!id.success) {
+    return Response.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+  try {
+    const db = await getDb();
+    const admin = await adminFromCookieHeader(
+      db,
+      request.headers.get('cookie'),
+    );
+    if (!admin) {
+      await logEvent(db, { type: 'admin.user', status: 'forbidden' });
+      return Response.json({ error: 'Admins only.' }, { status: 403 });
+    }
+    return await act(db, admin, id.data);
+  } catch (error) {
+    // eslint-disable-next-line no-console -- server log for a failed change
+    console.error('User change failed', error);
+    return unavailable();
+  }
+}
+
+function answer(result: SeatChangeResult, body: object): Response {
+  if (result === 'not_found') {
+    return Response.json(
+      { error: 'That user does not exist.' },
+      { status: 404 },
+    );
+  }
+  if (result === 'admin_protected') {
+    return Response.json(
+      { error: 'Admin accounts cannot be deactivated or deleted.' },
+      { status: 409 },
+    );
+  }
+  return Response.json(body);
+}
+
+/** Activates or deactivates a user's seat. Admins only. */
+export async function PATCH(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  if (!isJson(request)) {
+    return Response.json({ error: 'Request refused.' }, { status: 403 });
+  }
+  const body = patchSchema.safeParse(await request.json().catch(() => null));
+  if (!body.success) {
+    return Response.json({ error: 'Invalid request.' }, { status: 400 });
+  }
+  const { active } = body.data;
+  return asAdmin(request, context, async (db, admin, id) => {
+    const result = await setSeatActive(db, id, active);
+    await logEvent(db, {
+      type: 'admin.user',
+      status: result === 'ok' ? 'ok' : 'failed',
+      actor: `user:${admin.id}`,
+      detail: {
+        userId: id,
+        action: active ? 'activate' : 'deactivate',
+        ...(result === 'ok' ? {} : { reason: result }),
+      },
+    });
+    return answer(result, { active });
+  });
+}
+
+/** Deletes a user and their requests for good. Admins only. */
+export async function DELETE(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  return asAdmin(request, context, async (db, admin, id) => {
+    const result = await deleteUser(db, id);
+    await logEvent(db, {
+      type: 'admin.user',
+      status: result === 'ok' ? 'ok' : 'failed',
+      actor: `user:${admin.id}`,
+      detail: {
+        userId: id,
+        action: 'delete',
+        ...(result === 'ok' ? {} : { reason: result }),
+      },
+    });
+    return answer(result, { deleted: true });
+  });
+}

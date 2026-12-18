@@ -8,6 +8,21 @@ import { uuidSchema } from '@/lib/validation';
 
 const bodySchema = z.object({ action: z.enum(['approve', 'deny']) });
 
+const REFUSALS = {
+  not_found: { error: 'That request does not exist.', status: 404 },
+  already_decided: { error: 'That request was already decided.', status: 409 },
+  account_mismatch: {
+    error:
+      'The account changed since this request was sent: a seat request for an email that has an account, or a reset for one that has none. Deny it.',
+    status: 409,
+  },
+  admin_protected: {
+    error:
+      'Admin passwords are not reset here. Deny this request and run npm run admin:create on the server.',
+    status: 403,
+  },
+} as const;
+
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
@@ -51,15 +66,8 @@ export async function POST(
         : { requestId: id.data, reason: result.reason },
     });
     if (!result.ok) {
-      return Response.json(
-        {
-          error:
-            result.reason === 'not_found'
-              ? 'That request does not exist.'
-              : 'That request was already decided.',
-        },
-        { status: result.reason === 'not_found' ? 404 : 409 },
-      );
+      const { error, status } = REFUSALS[result.reason];
+      return Response.json({ error }, { status });
     }
     return Response.json(result);
   } catch (error) {

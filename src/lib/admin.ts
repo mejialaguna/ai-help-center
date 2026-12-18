@@ -1,11 +1,15 @@
 import { and, desc, eq } from 'drizzle-orm';
 
 import { env } from '@/env';
-import { findUserBySession, issueTemporaryPassword } from '@/lib/auth';
+import {
+  findUserBySession,
+  issueTemporaryPassword,
+  TEMPORARY_PASSWORD_DAYS,
+} from '@/lib/auth';
 import type { Credentials, User } from '@/lib/auth';
 import { parseCookies, SESSION_COOKIE } from '@/lib/cookies';
 import type { Db } from '@/lib/db/client';
-import { accountRequests, users } from '@/lib/db/schema';
+import { accountRequests, authSessions, users } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
 import { tokenSchema } from '@/lib/validation';
 
@@ -59,14 +63,23 @@ export type DecisionResult =
       /** For an approval: shown once to the admin, who sends them on. */
       credentials?: Credentials;
     }
-  | { ok: false; reason: 'not_found' | 'already_decided' };
+  | {
+      ok: false;
+      reason:
+        | 'not_found'
+        | 'already_decided'
+        /** A seat for an email that has an account, or a reset for one that has none. */
+        | 'account_mismatch'
+        /** A reset for an admin account: use `npm run admin:create`. */
+        | 'admin_protected';
+    };
 
 /**
  * Approves or denies a pending request. Approving a seat creates the account
  * with a username and a temporary password; approving a reset gives the
  * existing account a new temporary password and ends its sessions. The admin
  * sees the credentials once, to send to the person; when email is set up,
- * they are also emailed.
+ * they are also emailed. Denying emails the person that the answer is no.
  */
 export async function decideRequest(
   db: Db,
@@ -75,6 +88,15 @@ export async function decideRequest(
   action: 'approve' | 'deny',
 ): Promise<DecisionResult> {
   const status = action === 'approve' ? 'approved' : 'denied';
+  if (action === 'approve') {
+    // The account may have changed since the request was filed. A stale seat
+    // request must not reset a live account, a reset must not create one,
+    // and no admin password is handed out here.
+    const refusal = await approvalRefusal(db, id);
+    if (refusal) {
+      return { ok: false, reason: refusal };
+    }
+  }
   // Only a pending request changes, in one statement, so two admins cannot
   // both decide the same request.
   const [request] = await db
@@ -92,7 +114,11 @@ export async function decideRequest(
     return { ok: false, reason: existing ? 'already_decided' : 'not_found' };
   }
   if (status === 'denied') {
-    return { ok: true, status, emailed: false };
+    return {
+      ok: true,
+      status,
+      emailed: await emailDenial(request.email, request.kind),
+    };
   }
   try {
     const credentials = await issueTemporaryPassword(db, request.email);
@@ -113,6 +139,33 @@ export async function decideRequest(
       .catch(() => undefined);
     throw error;
   }
+}
+
+async function approvalRefusal(
+  db: Db,
+  id: string,
+): Promise<'account_mismatch' | 'admin_protected' | null> {
+  const [request] = await db
+    .select({ email: accountRequests.email, kind: accountRequests.kind })
+    .from(accountRequests)
+    .where(
+      and(eq(accountRequests.id, id), eq(accountRequests.status, 'pending')),
+    );
+  if (!request) {
+    // Not found or already decided: the update below reports which.
+    return null;
+  }
+  const [account] = await db
+    .select({ role: users.role })
+    .from(users)
+    .where(eq(users.email, request.email));
+  if (request.kind === 'seat') {
+    return account ? 'account_mismatch' : null;
+  }
+  if (!account) {
+    return 'account_mismatch';
+  }
+  return account.role === 'admin' ? 'admin_protected' : null;
 }
 
 export function loginUrl(): string {
@@ -145,7 +198,29 @@ async function emailCredentials(
       `Username: ${credentials.username}`,
       `Temporary password: ${credentials.temporaryPassword}`,
       '',
-      'The temporary password works for your first sign-in only. You will choose your own password right away.',
+      `The temporary password works for ${TEMPORARY_PASSWORD_DAYS} days. When you sign in, you will choose your own password right away.`,
+    ].join('\n'),
+  });
+  return result.sent;
+}
+
+const DENIAL_OPENING = {
+  seat: 'Your request for a seat was not approved.',
+  reset: 'Your request for a new password was not approved.',
+} as const;
+
+/** Tells the person their request was denied. No reason is given. */
+async function emailDenial(
+  email: string,
+  kind: keyof typeof DENIAL_OPENING,
+): Promise<boolean> {
+  const result = await sendEmail({
+    to: email,
+    subject: 'Your AI Help Center request',
+    text: [
+      DENIAL_OPENING[kind],
+      '',
+      'If you think this is a mistake, you can send a new request later.',
     ].join('\n'),
   });
   return result.sent;
@@ -157,6 +232,7 @@ export interface UserRow {
   email: string;
   role: 'user' | 'admin';
   mustChangePassword: boolean;
+  deactivatedAt: Date | null;
   createdAt: Date;
 }
 
@@ -168,6 +244,7 @@ export async function listUsers(db: Db): Promise<UserRow[]> {
       email: users.email,
       role: users.role,
       mustChangePassword: users.mustChangePassword,
+      deactivatedAt: users.deactivatedAt,
       createdAt: users.createdAt,
     })
     .from(users)
@@ -175,21 +252,96 @@ export async function listUsers(db: Db): Promise<UserRow[]> {
     .limit(500);
 }
 
-/** A forgotten password: a new temporary one, and every session ends. */
+/**
+ * A forgotten password: a new temporary one, and every session ends. Admin
+ * accounts are protected: one admin cannot take over another's account.
+ */
 export async function resetUserPassword(
   db: Db,
   userId: string,
-): Promise<{ credentials: Credentials; emailed: boolean } | null> {
+): Promise<
+  | { credentials: Credentials; emailed: boolean }
+  | 'not_found'
+  | 'admin_protected'
+> {
   const [user] = await db
-    .select({ email: users.email })
+    .select({ email: users.email, role: users.role })
     .from(users)
     .where(eq(users.id, userId));
   if (!user) {
-    return null;
+    return 'not_found';
+  }
+  if (user.role === 'admin') {
+    return 'admin_protected';
   }
   const credentials = await issueTemporaryPassword(db, user.email);
   return {
     credentials,
     emailed: await emailCredentials(user.email, credentials, 'admin'),
   };
+}
+
+export type SeatChangeResult = 'ok' | 'not_found' | 'admin_protected';
+
+async function targetRole(
+  db: Db,
+  userId: string,
+): Promise<{ email: string; role: 'user' | 'admin' } | undefined> {
+  const [row] = await db
+    .select({ email: users.email, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId));
+  return row;
+}
+
+/**
+ * Activates or deactivates a user's seat. Deactivating ends every session at
+ * once, and the sign-in route refuses the account. Admin accounts are
+ * protected: they cannot be deactivated.
+ */
+export async function setSeatActive(
+  db: Db,
+  userId: string,
+  active: boolean,
+): Promise<SeatChangeResult> {
+  const target = await targetRole(db, userId);
+  if (!target) {
+    return 'not_found';
+  }
+  if (target.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .update(users)
+    .set({ deactivatedAt: active ? null : new Date() })
+    .where(and(eq(users.id, userId), eq(users.role, 'user')));
+  if (!active) {
+    await db.delete(authSessions).where(eq(authSessions.userId, userId));
+  }
+  return 'ok';
+}
+
+/**
+ * Deletes a user for good: the account, its sessions (by cascade), and every
+ * seat or reset request from its email, so no trace of the address stays.
+ * Admin accounts are protected: they cannot be deleted.
+ */
+export async function deleteUser(
+  db: Db,
+  userId: string,
+): Promise<SeatChangeResult> {
+  const target = await targetRole(db, userId);
+  if (!target) {
+    return 'not_found';
+  }
+  if (target.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .delete(users)
+    .where(and(eq(users.id, userId), eq(users.role, 'user')));
+  await db
+    .delete(accountRequests)
+    .where(eq(accountRequests.email, target.email));
+  return 'ok';
 }

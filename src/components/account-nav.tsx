@@ -9,6 +9,9 @@ import { useUsage } from './use-usage';
 
 async function signOut(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
+  // A full page load on purpose: it drops every signed-in state the client
+  // holds (header, usage counter, open dialogs), which a router push keeps.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign('/');
 }
 

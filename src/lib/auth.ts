@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto';
 
-import { and, eq, gt, ne } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne } from 'drizzle-orm';
 
 import type { Db } from '@/lib/db/client';
 import { authSessions, users } from '@/lib/db/schema';
 import {
   decoyHash,
   hashPassword,
+  needsRehash,
   temporaryPassword,
   verifyPassword,
 } from '@/lib/security/password';
@@ -22,6 +23,13 @@ export interface User {
 }
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+/** How long a temporary password works before the admin must issue a new one. */
+export const TEMPORARY_PASSWORD_DAYS = 7;
+
+function temporaryPasswordExpiry(): Date {
+  return new Date(Date.now() + TEMPORARY_PASSWORD_DAYS * 24 * 60 * 60 * 1000);
+}
 
 const userColumns = {
   id: users.id,
@@ -54,9 +62,41 @@ export async function findUserBySession(
       and(
         eq(authSessions.tokenHash, hashToken(token)),
         gt(authSessions.expiresAt, new Date()),
+        // Deactivating ends every session; this also covers one made in
+        // the same moment.
+        isNull(users.deactivatedAt),
       ),
     );
   return row ?? null;
+}
+
+/**
+ * Whether the account is on a temporary password that has expired. Checked
+ * only after the right password, so a stranger learns nothing from it.
+ */
+export async function isTemporaryPasswordExpired(
+  db: Db,
+  userId: string,
+): Promise<boolean> {
+  const [row] = await db
+    .select({
+      mustChangePassword: users.mustChangePassword,
+      expiresAt: users.temporaryPasswordExpiresAt,
+    })
+    .from(users)
+    .where(eq(users.id, userId));
+  return Boolean(
+    row?.mustChangePassword && row.expiresAt && row.expiresAt <= new Date(),
+  );
+}
+
+/** Whether an admin deactivated this account's seat. */
+export async function isDeactivated(db: Db, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ deactivatedAt: users.deactivatedAt })
+    .from(users)
+    .where(eq(users.id, userId));
+  return Boolean(row?.deactivatedAt);
 }
 
 export async function createAuthSession(
@@ -125,16 +165,25 @@ export async function issueTemporaryPassword(
     const username = existing.username ?? (await freeUsername(db, email));
     await db
       .update(users)
-      .set({ username, passwordHash, mustChangePassword: true })
+      .set({
+        username,
+        passwordHash,
+        mustChangePassword: true,
+        temporaryPasswordExpiresAt: temporaryPasswordExpiry(),
+      })
       .where(eq(users.id, existing.id));
     await db.delete(authSessions).where(eq(authSessions.userId, existing.id));
     return { username, temporaryPassword: password };
   }
 
   const username = await freeUsername(db, email);
-  await db
-    .insert(users)
-    .values({ email, username, passwordHash, mustChangePassword: true });
+  await db.insert(users).values({
+    email,
+    username,
+    passwordHash,
+    mustChangePassword: true,
+    temporaryPasswordExpiresAt: temporaryPasswordExpiry(),
+  });
   return { username, temporaryPassword: password };
 }
 
@@ -158,6 +207,14 @@ export async function verifyCredentials(
   if (!row?.passwordHash || !ok) {
     return null;
   }
+  if (needsRehash(row.passwordHash)) {
+    // Made with older, weaker settings: store a new hash while the password
+    // is at hand.
+    await db
+      .update(users)
+      .set({ passwordHash: await hashPassword(password) })
+      .where(eq(users.id, row.id));
+  }
   return {
     id: row.id,
     email: row.email,
@@ -167,7 +224,8 @@ export async function verifyCredentials(
   };
 }
 
-export type ChangePasswordResult = 'ok' | 'wrong_current' | 'same_as_current';
+export type ChangePasswordResult =
+  'ok' | 'wrong_current' | 'same_as_current' | 'temporary_expired';
 
 /**
  * Sets a new password after checking the current one. Every other session
@@ -186,6 +244,12 @@ export async function changePassword(
   ) {
     return 'wrong_current';
   }
+  if (
+    user.mustChangePassword &&
+    (await isTemporaryPasswordExpired(db, user.id))
+  ) {
+    return 'temporary_expired';
+  }
   if (newPassword === currentPassword) {
     return 'same_as_current';
   }
@@ -194,6 +258,7 @@ export async function changePassword(
     .set({
       passwordHash: await hashPassword(newPassword),
       mustChangePassword: false,
+      temporaryPasswordExpiresAt: null,
     })
     .where(eq(users.id, user.id));
   await db

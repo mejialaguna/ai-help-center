@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { OwnPasswordChange } from '@/components/own-password-change';
 import { RequestActions } from '@/components/request-actions';
 import { ResetPasswordButton } from '@/components/reset-password-button';
+import { UserSeatControls } from '@/components/user-seat-controls';
 import {
   adminFromCookieHeader,
   listAccountRequests,
@@ -118,7 +119,9 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
               <th className='py-2 pr-4'>Username</th>
               <th className='py-2 pr-4'>Email</th>
               <th className='py-2 pr-4'>Role</th>
-              <th className='py-2'>Password</th>
+              <th className='py-2 pr-4'>Password</th>
+              <th className='py-2 pr-4'>Seat</th>
+              <th className='py-2'>Delete</th>
             </tr>
           </thead>
           <tbody>
@@ -132,9 +135,14 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
                 </td>
                 <td className='py-2 pr-4 break-all'>{person.email}</td>
                 <td className='py-2 pr-4'>{person.role}</td>
-                <td className='py-2'>
+                <td className='py-2 pr-4'>
                   {person.id === admin.id ? (
                     <OwnPasswordChange />
+                  ) : person.role === 'admin' ? (
+                    // One admin cannot reset another's password.
+                    <p className='text-xs text-stone-600'>
+                      Reset with <code>npm run admin:create</code>
+                    </p>
                   ) : (
                     <div className='space-y-1'>
                       {person.mustChangePassword && (
@@ -149,6 +157,18 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
                     </div>
                   )}
                 </td>
+                {person.role === 'admin' ? (
+                  // Admin accounts are protected: no seat change, no delete.
+                  <td colSpan={2} className='py-2 text-xs text-stone-600'>
+                    Admin seats are always active
+                  </td>
+                ) : (
+                  <UserSeatControls
+                    userId={person.id}
+                    username={person.username ?? person.email}
+                    active={person.deactivatedAt === null}
+                  />
+                )}
               </tr>
             ))}
           </tbody>

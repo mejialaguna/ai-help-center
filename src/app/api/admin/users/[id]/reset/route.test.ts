@@ -35,6 +35,20 @@ describe('POST /api/admin/users/[id]/reset', () => {
     expect(await findUserBySession(db, token)).toBeNull();
   });
 
+  it("does not reset another admin's password", async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'admin-a@example.com', 'admin');
+    const { user, token } = await makeUser(db, 'admin-b@example.com', 'admin');
+
+    const response = await reset(user.id, cookie);
+    expect(response.status).toBe(403);
+    expect(await response.json()).not.toHaveProperty('credentials');
+    expect(
+      await verifyCredentials(db, 'admin-b', TEST_PASSWORD),
+    ).not.toBeNull();
+    expect(await findUserBySession(db, token)).not.toBeNull();
+  });
+
   it('refuses anyone who is not an admin', async () => {
     const db = await getDb();
     const { user, cookie } = await makeUser(db, 'plain@example.com');
