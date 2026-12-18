@@ -93,6 +93,7 @@ describe('help sessions', () => {
       answer: 'Old answer.',
       citedParagraphs: [],
       status: 'ok',
+      fallback: false,
     });
     expect(await getSession(db, old.article.slug, owner)).toBeUndefined();
     expect(await listSessions(db, owner)).toEqual([]);
@@ -124,6 +125,7 @@ describe('help sessions', () => {
       answer: 'Refunds take 5 days.',
       citedParagraphs: [0],
       status: 'ok',
+      fallback: false,
     });
     expect(await renameSession(db, first.article.slug, owner, '  Mine  ')).toBe(
       true,
@@ -234,5 +236,23 @@ describe('help sessions', () => {
         userId: user.id,
       }),
     ).toBeUndefined();
+  });
+
+  it('keeps the fallback mark on a saved answer', async () => {
+    const db = await getDb();
+    const session = await createSession(db, visitor(), DOCUMENT, {
+      kind: 'text',
+    });
+    await addTurn(db, session.id, {
+      kind: 'ask',
+      question: 'How long?',
+      answer: 'Refunds take 5 days.',
+      citedParagraphs: [0],
+      status: 'ok',
+      fallback: true,
+    });
+    expect(await listTurns(db, session.id)).toEqual([
+      expect.objectContaining({ fallback: true }),
+    ]);
   });
 });

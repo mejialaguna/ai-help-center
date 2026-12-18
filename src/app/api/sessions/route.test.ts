@@ -2,14 +2,16 @@
 import { eq } from 'drizzle-orm';
 
 import { getDb } from '@/lib/db/client';
-import { helpSessions } from '@/lib/db/schema';
+import { helpSessions, usageDaily } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
 import {
   addTurn,
   createSession,
   getSession,
   listTurns,
+  MAX_NEW_SESSIONS_PER_DAY,
 } from '@/lib/sources/sessions';
+import { utcDay } from '@/lib/usage';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
@@ -165,6 +167,7 @@ describe('POST /api/sessions', () => {
       answer: 'Old answer.',
       citedParagraphs: [],
       status: 'ok',
+      fallback: false,
     });
     // Cleanup runs at most once an hour per process; start fresh.
     (globalThis as { __lastCleanup?: number }).__lastCleanup = undefined;
@@ -230,6 +233,28 @@ describe('POST /api/sessions', () => {
     const response = await post({ type: 'url', url: 'file:///etc/passwd' });
     expect(response.status).toBe(400);
     expect(await errorOf(response)).toMatch(/http:\/\/ or https:\/\//);
+  });
+
+  it('refuses new sessions once the site-wide daily cap is used', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    await db
+      .insert(usageDaily)
+      .values({ key: 'sessions-total', day, count: MAX_NEW_SESSIONS_PER_DAY })
+      .onConflictDoUpdate({
+        target: [usageDaily.key, usageDaily.day],
+        set: { count: MAX_NEW_SESSIONS_PER_DAY },
+      });
+    try {
+      const response = await post({ type: 'text', text: TEXT });
+      expect(response.status).toBe(429);
+      expect(await errorOf(response)).toMatch(/today/);
+    } finally {
+      await db
+        .update(usageDaily)
+        .set({ count: 0 })
+        .where(eq(usageDaily.key, 'sessions-total'));
+    }
   });
 
   it('rate limits new sessions per visitor', async () => {

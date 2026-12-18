@@ -331,7 +331,9 @@ the AI features work on it as on a Fernhill article.
 
 **My sessions.** Each summary and question in a session is saved with its
 answer and cited paragraphs (`help_session_turns`), so the page shows them
-again under **Earlier** after a reload, a restart, or a deploy. A session
+again under **Earlier** after a reload, a restart, or a deploy. An answer no
+AI model wrote (a fallback, or demo mode over the budget) is marked as quoted
+from the article. A session
 belongs to whoever made it: a signed-in user, or, for a visitor, the browser's
 `ahc_visitor` cookie. It opens only for its owner; anyone else gets a 404, as
 for a session that does not exist. A visitor's sessions are kept 24 hours,
@@ -367,7 +369,9 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
   of the source the AI reads, and the paste box warns before Go. The paste
   box takes up to 200,000 characters, so the browser never cuts text
   without a warning.
-- 5 new sessions per visitor per minute.
+- 5 new sessions per visitor per minute, and 2,000 new sessions a day for
+  the whole site (`MAX_NEW_SESSIONS_PER_DAY`). The per-owner cap does not
+  bound the total, since a client can drop its visitor cookie.
 - A session opens only for its owner, and expires (24 hours for a visitor,
   30 days for a user), so the site cannot become a host for text strangers
   paste. Session pages also tell search engines not to index them.

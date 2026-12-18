@@ -110,7 +110,12 @@ export function SessionControls({
         <div className='flex gap-3'>
           <button
             type='button'
-            onClick={() => setRenaming(true)}
+            onClick={() => {
+              // Start from the name shown now; after a blank save that is
+              // the title again.
+              setDraft(name);
+              setRenaming(true);
+            }}
             className='underline hover:text-stone-600'
           >
             Rename

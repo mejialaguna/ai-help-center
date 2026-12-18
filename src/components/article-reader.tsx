@@ -20,6 +20,8 @@ export interface ReaderTurn {
   answer: string;
   citedParagraphs: number[];
   refused: boolean;
+  /** No AI model wrote it: the answer is quoted from the article. */
+  fallback?: boolean;
 }
 
 function formatCost(outcome: AiOutcome): string {
@@ -105,6 +107,8 @@ export function ArticleReader({
                 answer: event.outcome.text,
                 citedParagraphs: citedParagraphs(event.outcome),
                 refused: event.outcome.status === 'refused',
+                fallback:
+                  event.outcome.degraded || event.budgetReached === true,
               },
             ]);
             setBudgetReached(event.budgetReached === true);
@@ -325,6 +329,12 @@ export function ArticleReader({
                       {turn.kind === 'ask' ? turn.question : 'Summary'}
                     </summary>
                     <div className='px-3 pb-3'>
+                      {turn.fallback === true && !turn.refused && (
+                        <p className='mb-1 text-xs font-semibold text-amber-800'>
+                          Quoted from the article: no AI model wrote this
+                          answer.
+                        </p>
+                      )}
                       <p className='leading-relaxed'>
                         {turn.refused
                           ? 'The AI model declined this request.'

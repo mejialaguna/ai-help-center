@@ -127,6 +127,7 @@ export default async function HelpSessionPage({
         answer: turn.answer,
         citedParagraphs: turn.citedParagraphs,
         refused: turn.status === 'refused',
+        fallback: turn.fallback,
       }))}
       notice={<SourceNotice session={session} owner={owner} />}
       demoMode={env.AI_PROVIDER === 'mock'}

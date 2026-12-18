@@ -240,6 +240,9 @@ export async function POST(request: Request): Promise<Response> {
               ),
             ].sort((a, b) => a - b),
             status: outcome.status,
+            // Over the budget the mock provider answers; on a failed call
+            // the fallback does. Either way no AI model wrote it.
+            fallback: outcome.degraded || overBudget,
           }).catch((error: unknown) => {
             // eslint-disable-next-line no-console -- server log for a lost turn
             console.error('Saving the answer failed', error);

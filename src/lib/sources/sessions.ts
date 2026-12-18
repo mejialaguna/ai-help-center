@@ -41,6 +41,8 @@ export interface SessionTurn {
   answer: string;
   citedParagraphs: number[];
   status: string;
+  /** No AI model wrote it: the answer is quoted from the document. */
+  fallback: boolean;
   createdAt: Date;
 }
 
@@ -74,6 +76,13 @@ export const MAX_SESSIONS: Record<Owner['kind'], number> = {
   user: 50,
   visitor: 10,
 };
+
+/**
+ * New sessions the whole site saves per UTC day. The per-owner cap does not
+ * bound the total: a client that drops its visitor cookie is a new owner
+ * each time. This one does.
+ */
+export const MAX_NEW_SESSIONS_PER_DAY = 2000;
 
 export const MAX_NAME_CHARS = 80;
 
@@ -281,6 +290,7 @@ export async function listTurns(
       answer: helpSessionTurns.answer,
       citedParagraphs: helpSessionTurns.citedParagraphs,
       status: helpSessionTurns.status,
+      fallback: helpSessionTurns.fallback,
       createdAt: helpSessionTurns.createdAt,
     })
     .from(helpSessionTurns)
@@ -293,7 +303,7 @@ export async function addTurn(
   sessionId: string,
   turn: Pick<
     SessionTurn,
-    'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status'
+    'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status' | 'fallback'
   >,
 ): Promise<void> {
   await db.insert(helpSessionTurns).values({ sessionId, ...turn });

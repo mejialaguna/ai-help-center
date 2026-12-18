@@ -191,6 +191,9 @@ export const helpSessionTurns = pgTable(
     citedParagraphs: jsonb('cited_paragraphs').$type<number[]>().notNull(),
     // 'ok', 'truncated' or 'refused', from the AI outcome.
     status: text('status').notNull(),
+    // True when no AI model wrote the answer: the model failed, or the daily
+    // budget was spent, and the answer is quoted from the document.
+    fallback: boolean('fallback').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

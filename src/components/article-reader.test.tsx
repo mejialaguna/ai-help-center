@@ -228,4 +228,26 @@ describe('ArticleReader', () => {
       'Are reminders on?',
     ]);
   });
+
+  it('marks a saved fallback answer as quoted', () => {
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          {
+            kind: 'summary',
+            question: null,
+            answer: 'Quoted text.',
+            citedParagraphs: [],
+            refused: false,
+            fallback: true,
+          },
+        ]}
+      />,
+    );
+    expect(
+      screen.getByRole('region', { name: 'Earlier in this session' })
+        .textContent,
+    ).toContain('Quoted from the article: no AI model wrote this answer.');
+  });
 });

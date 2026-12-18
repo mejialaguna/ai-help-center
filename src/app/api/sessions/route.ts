@@ -18,8 +18,13 @@ import type { ExtractedDocument } from '@/lib/sources/extract';
 import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
 import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
-import { createSession, isPartial } from '@/lib/sources/sessions';
+import {
+  createSession,
+  isPartial,
+  MAX_NEW_SESSIONS_PER_DAY,
+} from '@/lib/sources/sessions';
 import type { SessionSource } from '@/lib/sources/sessions';
+import { increment, utcDay } from '@/lib/usage';
 
 const bodySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('url'), url: z.string().trim().min(1).max(2048) }),
@@ -149,6 +154,24 @@ export async function POST(request: Request): Promise<Response> {
         headers: { 'Retry-After': String(limit.retryAfterSeconds) },
       },
     );
+  }
+
+  // The site-wide daily cap, checked before any page is fetched. Counted
+  // first, in one statement, so requests at the same moment cannot all pass.
+  try {
+    const db = await getDb();
+    const today = await increment(db, 'sessions-total', utcDay());
+    if (today > MAX_NEW_SESSIONS_PER_DAY) {
+      await log('cap_reached', { source: body.type });
+      return error(
+        429,
+        'The site has saved all the new sessions it can today. Try again tomorrow (UTC).',
+      );
+    }
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a database failure
+    console.error('Database unavailable', caught);
+    return error(503, 'The service is not available right now. Try again.');
   }
 
   let result: Created;
