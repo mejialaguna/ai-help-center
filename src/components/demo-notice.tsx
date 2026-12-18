@@ -4,28 +4,31 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
-/** How long the banner stays on screen. */
+/** How long the banner stays on screen on each page. */
 export const DEMO_NOTICE_MS = 5000;
 
 /**
- * The demo banner: says the demo content is invented, then hides itself. It
- * shows once each time a reader enters the demo: the demo layout keeps it
- * mounted while the reader moves between articles.
+ * The demo banner: says the demo content is invented, then hides itself.
+ * It shows again for the same time on each new page, so a reader who opens
+ * an article late still sees it there.
  */
 export function DemoNotice(): ReactNode {
-  const [visible, setVisible] = useState(true);
+  const pathname = usePathname();
+  // The page the banner timed out on. A new page shows it again.
+  const [hiddenOn, setHiddenOn] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setVisible(false);
+      setHiddenOn(pathname);
     }, DEMO_NOTICE_MS);
     return (): void => {
       clearTimeout(timer);
     };
-  }, []);
+  }, [pathname]);
 
-  if (!visible) {
+  if (hiddenOn === pathname) {
     return null;
   }
   return (

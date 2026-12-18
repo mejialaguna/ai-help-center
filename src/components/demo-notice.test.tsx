@@ -1,10 +1,23 @@
+import { usePathname } from 'next/navigation';
+
 import { act, render, screen } from '@testing-library/react';
 
 import { DEMO_NOTICE_MS, DemoNotice } from './demo-notice';
 
+jest.mock('next/navigation', () => ({ usePathname: jest.fn() }));
+
+const pathname = jest.mocked(usePathname);
+
+function wait(ms: number): void {
+  act(() => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+
 describe('DemoNotice', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    pathname.mockReturnValue('/demo');
   });
 
   afterEach(() => {
@@ -20,16 +33,25 @@ describe('DemoNotice', () => {
   it('hides the whole banner after five seconds', () => {
     const { container } = render(<DemoNotice />);
 
-    act(() => {
-      jest.advanceTimersByTime(DEMO_NOTICE_MS - 1);
-    });
+    wait(DEMO_NOTICE_MS - 1);
     expect(
       screen.getByRole('link', { name: 'Fernhill Help Center' }),
     ).toBeInTheDocument();
 
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
+    wait(1);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows again for five seconds on each new page', () => {
+    const { container, rerender } = render(<DemoNotice />);
+    wait(DEMO_NOTICE_MS);
+    expect(container).toBeEmptyDOMElement();
+
+    pathname.mockReturnValue('/demo/articles/payment-reminders');
+    rerender(<DemoNotice />);
+    expect(screen.getByText(/made up for testing/)).toBeInTheDocument();
+
+    wait(DEMO_NOTICE_MS);
     expect(container).toBeEmptyDOMElement();
   });
 });

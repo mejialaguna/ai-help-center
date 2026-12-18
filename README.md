@@ -224,20 +224,25 @@ output always gets the same grade.
 
 | Metric                                         | Extractive baseline (`mock`) | Claude Haiku 5.5 |
 | ---------------------------------------------- | ---------------------------- | ---------------- |
-| Answer has the expected facts                  | 64.3%                        | not run yet      |
-| Citation points at the right paragraph         | 67.9%                        | not run yet      |
-| Says "does not say" when the answer is missing | 88.9%                        | not run yet      |
-| Summary covers the key facts                   | 66.7%                        | not run yet      |
-| Summary within the word limit                  | 100.0%                       | not run yet      |
-| Quoted sources are real article text           | 100.0%                       | not run yet      |
-| Cost per case                                  | $0                           | not run yet      |
+| Answer has the expected facts                  | 64.3%                        | 100.0%           |
+| Citation points at the right paragraph         | 67.9%                        | 100.0%           |
+| Says "does not say" when the answer is missing | 88.9%                        | 100.0%           |
+| Summary covers the key facts                   | 66.7%                        | 97.2%            |
+| Summary within the word limit                  | 100.0%                       | 66.7%            |
+| Quoted sources are real article text           | 100.0%                       | 100.0%           |
+| Cost per case                                  | $0                           | $0.00009         |
 
 The baseline column is from `npm run eval` on 2026-12-17. The baseline is
 sentence matching with no model. It is the number the model has to beat to
 earn its cost. Without the 8 hard cases the baseline scored 90% on answers,
 which left the model almost no room to show a difference.
 
-To fill in the Claude column (this calls the API and costs money):
+The Claude column is from `AI_PROVIDER=anthropic npm run eval -- --reps 3` on
+2026-12-18: 123 scored rows, no errors, none declined or cut short, a median
+response time of 733 ms, and about $0.01 for the whole run. One in three
+summaries went over the word limit.
+
+To run it again (this calls the API and costs money):
 
 ```bash
 AI_PROVIDER=anthropic ANTHROPIC_API_KEY=your-key npm run eval -- --reps 3
