@@ -222,15 +222,15 @@ Of the 28, 8 are hard on purpose: they use words the article does not use,
 or need one step of reasoning. The graders are plain code, so the same
 output always gets the same grade.
 
-| Metric                                         | Extractive baseline (`mock`) | Claude Sonnet 5.5 |
-| ---------------------------------------------- | ---------------------------- | ----------------- |
-| Answer has the expected facts                  | 64.3%                        | not run yet       |
-| Citation points at the right paragraph         | 67.9%                        | not run yet       |
-| Says "does not say" when the answer is missing | 88.9%                        | not run yet       |
-| Summary covers the key facts                   | 66.7%                        | not run yet       |
-| Summary within the word limit                  | 100.0%                       | not run yet       |
-| Quoted sources are real article text           | 100.0%                       | not run yet       |
-| Cost per case                                  | $0                           | not run yet       |
+| Metric                                         | Extractive baseline (`mock`) | Claude Haiku 5.5 |
+| ---------------------------------------------- | ---------------------------- | ---------------- |
+| Answer has the expected facts                  | 64.3%                        | not run yet      |
+| Citation points at the right paragraph         | 67.9%                        | not run yet      |
+| Says "does not say" when the answer is missing | 88.9%                        | not run yet      |
+| Summary covers the key facts                   | 66.7%                        | not run yet      |
+| Summary within the word limit                  | 100.0%                       | not run yet      |
+| Quoted sources are real article text           | 100.0%                       | not run yet      |
+| Cost per case                                  | $0                           | not run yet      |
 
 The baseline column is from `npm run eval` on 2026-12-17. The baseline is
 sentence matching with no model. It is the number the model has to beat to
@@ -324,8 +324,9 @@ so the request uses low effort. `max_tokens` is 4096 as a cost cap.
 the model for a page a visitor brings. `AI_DEMO_MODEL` sets the model for the
 Fernhill demo articles: they are short and invented, so a small model reads
 them well at a much lower cost. Haiku has no server-side fallback, so its
-requests leave out the `fallbacks` parameter. The evals run on `AI_MODEL`; to
-measure the demo model, run them with `AI_MODEL=claude-haiku-5-5`.
+requests leave out the `fallbacks` parameter. Every eval case is a demo
+article, so the evals ask `AI_DEMO_MODEL`, the model readers of those
+articles get. To score another model, set `AI_DEMO_MODEL` for the run.
 
 ## Pages a visitor brings
 

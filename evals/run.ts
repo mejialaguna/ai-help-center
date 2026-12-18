@@ -79,10 +79,16 @@ function toTask(evalCase: EvalCase): AiTask {
     : { kind: 'ask', article, question: evalCase.question };
 }
 
+/**
+ * Every case is a Fernhill demo article, and the API route sends those to
+ * AI_DEMO_MODEL. The evals ask the same model, so they score what readers get.
+ */
+const EVAL_MODEL = env.AI_DEMO_MODEL;
+
 function servedByAskedModel(outcome: AiOutcome): boolean {
   return (
     outcome.provider === 'mock' ||
-    baseModelId(outcome.model) === baseModelId(env.AI_MODEL)
+    baseModelId(outcome.model) === baseModelId(EVAL_MODEL)
   );
 }
 
@@ -138,6 +144,7 @@ async function main(): Promise<void> {
         // provider under test, and a failure stays a failure.
         const outcome = await runAi(task, {
           provider,
+          model: EVAL_MODEL,
           useCache: false,
           signal,
         });
@@ -168,7 +175,7 @@ async function main(): Promise<void> {
   const totalCost = costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
   const summary = {
     provider: provider.name,
-    model: provider.name === 'mock' ? 'mock' : env.AI_MODEL,
+    model: provider.name === 'mock' ? 'mock' : EVAL_MODEL,
     cases: cases.length,
     reps,
     rows: rows.length,

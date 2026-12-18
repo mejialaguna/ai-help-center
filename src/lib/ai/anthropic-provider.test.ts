@@ -1,6 +1,5 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
-import { env } from '@/env';
 
 import { anthropicProvider } from './anthropic-provider';
 
@@ -60,16 +59,16 @@ describe('anthropicProvider', () => {
     expect(question?.text).toContain('When do reminders stop?');
   });
 
-  it('asks AI_MODEL with the server-side fallback by default', async () => {
+  it('sends the server-side fallback for a model that has one', async () => {
     reply({ content: [] });
 
     await anthropicProvider.run(
       { kind: 'summary', article },
-      { onText: () => {} },
+      { onText: () => {}, model: 'claude-sonnet-5-5' },
     );
 
     expect(stream.mock.lastCall?.[0]).toMatchObject({
-      model: env.AI_MODEL,
+      model: 'claude-sonnet-5-5',
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
     });
