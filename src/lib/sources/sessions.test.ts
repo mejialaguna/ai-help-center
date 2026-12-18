@@ -9,6 +9,7 @@ import { makeUser } from '@/test/server';
 import {
   addTurn,
   claimVisitorSessions,
+  createLesson,
   createSession,
   deleteSession,
   getSession,
@@ -253,6 +254,44 @@ describe('help sessions', () => {
     });
     expect(await listTurns(db, session.id)).toEqual([
       expect.objectContaining({ fallback: true }),
+    ]);
+  });
+
+  it('saves a lesson with its subject and level, and lists it with the other sessions', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(
+      db,
+      owner,
+      '  How   rainbows form ',
+      'kid',
+    );
+
+    expect(lesson.article).toMatchObject({
+      title: 'How rainbows form',
+      paragraphs: [],
+    });
+    expect(lesson.source).toEqual({ kind: 'lesson', level: 'kid' });
+    expect(lesson.article.slug).toMatch(/^how-rainbows-form-[0-9a-f]{12}$/);
+    expect(await getSession(db, lesson.article.slug, owner)).toMatchObject({
+      source: { kind: 'lesson', level: 'kid' },
+    });
+
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Light bends in rain.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    expect(await listSessions(db, owner)).toEqual([
+      expect.objectContaining({
+        slug: lesson.article.slug,
+        name: 'How rainbows form',
+        source: { kind: 'lesson', level: 'kid' },
+        turns: 1,
+      }),
     ]);
   });
 });

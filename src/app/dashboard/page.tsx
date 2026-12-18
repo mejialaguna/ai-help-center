@@ -27,6 +27,13 @@ function dollars(value: number | null, digits: number): string {
   return value === null ? NONE : `$${value.toFixed(digits)}`;
 }
 
+const KIND_LABELS: Record<MetricEvent['kind'], string> = {
+  summary: 'Summary',
+  ask: 'Question',
+  lesson: 'Lesson',
+  followup: 'Follow-up',
+};
+
 const STATUS_LABELS: Record<MetricEvent['status'], string> = {
   ok: 'OK',
   refused: 'Declined',
@@ -249,7 +256,7 @@ export default async function DashboardPage(): Promise<ReactNode> {
                   key={index}
                 >
                   <td>{new Date(event.at).toLocaleTimeString('en-US')}</td>
-                  <td>{event.kind === 'ask' ? 'Question' : 'Summary'}</td>
+                  <td>{KIND_LABELS[event.kind]}</td>
                   <td>{event.slug}</td>
                   <td>{STATUS_LABELS[event.status]}</td>
                   <td>{served(event)}</td>

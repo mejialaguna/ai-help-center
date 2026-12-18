@@ -1,0 +1,244 @@
+import { StrictMode } from 'react';
+
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { requestAi } from '@/lib/ai/client';
+import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
+
+import { LessonReader } from './lesson-reader';
+
+import type { LessonTurn } from './lesson-reader';
+
+jest.mock('@/lib/ai/client');
+const mockedRequestAi = jest.mocked(requestAi);
+
+const outcome: AiOutcome = {
+  text: 'A volcano is a mountain.\n\nHot rock comes out of it.',
+  citations: [],
+  usage: {
+    inputTokens: 300,
+    outputTokens: 120,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+  model: 'claude-opus-5-5',
+  status: 'ok',
+  provider: 'anthropic',
+  answered: true,
+  cached: false,
+  degraded: false,
+  costUsd: 0.0036,
+  ms: 2100,
+  ttftMs: 500,
+};
+
+const lessonTurn: LessonTurn = {
+  kind: 'lesson',
+  question: null,
+  answer: 'A volcano is a mountain.\n\nHot rock comes out of it.',
+  refused: false,
+  fallback: false,
+};
+
+function respondWith(events: AiStreamEvent[]): void {
+  mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+    events.forEach(onEvent);
+  });
+}
+
+beforeEach(() => {
+  mockedRequestAi.mockReset();
+});
+
+describe('LessonReader', () => {
+  it('asks for the lesson once when there is none, and shows it', async () => {
+    respondWith([
+      { type: 'text', text: 'A volcano is a mountain.' },
+      { type: 'text', text: '\n\nHot rock comes out of it.' },
+      { type: 'done', outcome },
+    ]);
+    // Strict mode mounts twice, as the dev server does. One request, and
+    // the unmount between the two must not cancel it.
+    render(
+      <StrictMode>
+        <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />
+      </StrictMode>,
+    );
+
+    expect(
+      await screen.findByText('Hot rock comes out of it.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('A volcano is a mountain.')).toBeInTheDocument();
+    expect(screen.getByText('Lesson · Kid level')).toBeInTheDocument();
+    expect(
+      screen.getByText('Written by AI in 2100 ms for $0.0036.'),
+    ).toBeInTheDocument();
+    expect(mockedRequestAi).toHaveBeenCalledTimes(1);
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'lesson', slug: 'volcanoes-abc' },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    const signal = mockedRequestAi.mock.calls[0]?.[2];
+    expect(signal?.aborted).toBe(false);
+  });
+
+  it('shows a saved lesson without asking again', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    expect(screen.getByText('Hot rock comes out of it.')).toBeInTheDocument();
+    expect(mockedRequestAi).not.toHaveBeenCalled();
+  });
+
+  it('sends a follow-up question and shows the answer', async () => {
+    respondWith([
+      { type: 'text', text: 'Yes, some are under the sea.' },
+      {
+        type: 'done',
+        outcome: { ...outcome, text: 'Yes, some are under the sea.' },
+      },
+    ]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+
+    await userEvent.type(
+      screen.getByLabelText('Ask a follow-up question'),
+      'Are there volcanoes under the sea?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+
+    expect(
+      await screen.findByText('Yes, some are under the sea.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Are there volcanoes under the sea?'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Answered by AI in 2100 ms for $0.0036.'),
+    ).toBeInTheDocument();
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      {
+        kind: 'followup',
+        slug: 'volcanoes-abc',
+        question: 'Are there volcanoes under the sea?',
+      },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it('offers to write a demo-mode lesson again, and hides follow-ups', async () => {
+    respondWith([{ type: 'done', outcome }]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='adult'
+        history={[{ ...lessonTurn, answer: 'Placeholder.', fallback: true }]}
+      />,
+    );
+
+    expect(
+      screen.getByText('Demo mode wrote this: the AI was not available.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByLabelText('Ask a follow-up question'),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Write the lesson again' }),
+    );
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'lesson', slug: 'volcanoes-abc' },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(
+      await screen.findByText('Hot rock comes out of it.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the error the server sends', async () => {
+    respondWith([
+      { type: 'error', message: 'The AI service is not available right now.' },
+    ]);
+    render(
+      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The AI service is not available right now.',
+    );
+  });
+
+  it('says so when the request fails', async () => {
+    mockedRequestAi.mockRejectedValueOnce(new Error('offline'));
+    render(
+      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The request failed. Check your connection and try again.',
+    );
+  });
+
+  it('opens the cap dialog when the daily cap is used up', async () => {
+    respondWith([
+      {
+        type: 'error',
+        message: 'You have used all 10 of today’s AI requests.',
+        code: 'cap_reached',
+        usage: { kind: 'visitor', limit: 10, used: 10, remaining: 0 },
+      },
+    ]);
+    render(
+      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+    );
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says when the AI declined the subject', () => {
+    render(
+      <LessonReader
+        slug='x-abc'
+        subject='Something'
+        level='adult'
+        history={[{ ...lessonTurn, refused: true }]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'The AI declined to teach this subject. Try another one.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('never shows the name of the AI vendor or model', async () => {
+    respondWith([
+      { type: 'text', text: 'A volcano is a mountain.' },
+      { type: 'done', outcome: { ...outcome, model: 'claude-opus-5-5' } },
+    ]);
+    const { container } = render(
+      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+    );
+    await screen.findByText('Written by AI in 2100 ms for $0.0036.');
+    expect(container.textContent).not.toMatch(
+      /claude|opus|sonnet|haiku|anthropic/i,
+    );
+  });
+});

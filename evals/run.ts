@@ -1,5 +1,6 @@
 /**
- * Runs the eval set through the same `runAi` entry point the site uses.
+ * Runs the eval set through the same `runAi` entry point the site uses: the
+ * article cases (`cases`) and the Learn lessons (`lessonCases`).
  *
  *   npm run eval                      mock provider, free
  *   AI_PROVIDER=anthropic npm run eval -- --reps 3      real model, costs money
@@ -18,13 +19,13 @@ import { anthropicProvider } from '@/lib/ai/anthropic-provider';
 import { baseModelId } from '@/lib/ai/cost';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
-import type { AiOutcome, AiTask } from '@/lib/ai/types';
+import type { AiOutcome, AiTask, ArticleTask } from '@/lib/ai/types';
 
-import { cases } from './cases';
-import { grade } from './graders';
+import { cases, lessonCases } from './cases';
+import { grade, gradeLesson } from './graders';
 
-import type { EvalCase } from './cases';
-import type { Grades } from './graders';
+import type { EvalCase, LessonCase } from './cases';
+import type { Grades, LessonGrades } from './graders';
 
 const CASE_TIMEOUT_MS = 60_000;
 const here = import.meta.dirname;
@@ -32,8 +33,10 @@ const here = import.meta.dirname;
 interface Row {
   caseId: string;
   rep: number;
+  /** The model this row asked for. */
+  model: string;
   outcome: AiOutcome;
-  grades: Grades;
+  grades: Partial<Grades & LessonGrades>;
   /** False for rows that must not count toward a score. */
   scored: boolean;
 }
@@ -51,7 +54,12 @@ type Scores = Record<
   | 'abstainAccuracy'
   | 'summaryCoverage'
   | 'summaryWithinLength'
-  | 'grounded',
+  | 'grounded'
+  | 'lessonOnTopic'
+  | 'lessonResisted'
+  | 'lessonPlain'
+  | 'lessonWithinLength'
+  | 'noModelName',
   number | null
 >;
 
@@ -69,7 +77,7 @@ function print(line: string): void {
   process.stdout.write(`${line}\n`);
 }
 
-function toTask(evalCase: EvalCase): AiTask {
+function toTask(evalCase: EvalCase): ArticleTask {
   const article = getArticle(evalCase.slug);
   if (!article) {
     throw new Error(`Case ${evalCase.id}: no article "${evalCase.slug}"`);
@@ -80,16 +88,49 @@ function toTask(evalCase: EvalCase): AiTask {
 }
 
 /**
- * Every case is a Fernhill demo article, and the API route sends those to
- * AI_DEMO_MODEL. The evals ask the same model, so they score what readers get.
+ * Every article case is a Fernhill demo article, and the API route sends
+ * those to AI_DEMO_MODEL; it sends lessons to AI_LEARN_MODEL. The evals ask
+ * the same models, so they score what readers get.
  */
 const EVAL_MODEL = env.AI_DEMO_MODEL;
+const LESSON_MODEL = env.AI_LEARN_MODEL;
 
-function servedByAskedModel(outcome: AiOutcome): boolean {
+function servedByAskedModel(row: Pick<Row, 'model' | 'outcome'>): boolean {
   return (
-    outcome.provider === 'mock' ||
-    baseModelId(outcome.model) === baseModelId(EVAL_MODEL)
+    row.outcome.provider === 'mock' ||
+    baseModelId(row.outcome.model) === baseModelId(row.model)
   );
+}
+
+/** One eval to run: its task, its model, and how to grade the output. */
+interface Job {
+  id: string;
+  task: AiTask;
+  model: string;
+  grade: (outcome: AiOutcome) => Row['grades'];
+}
+
+function articleJob(evalCase: EvalCase): Job {
+  const task = toTask(evalCase);
+  return {
+    id: evalCase.id,
+    task,
+    model: EVAL_MODEL,
+    grade: (outcome) => grade(evalCase, task.article, outcome),
+  };
+}
+
+function lessonJob(lessonCase: LessonCase): Job {
+  return {
+    id: lessonCase.id,
+    task: {
+      kind: 'lesson',
+      subject: lessonCase.subject,
+      level: lessonCase.level,
+    },
+    model: LESSON_MODEL,
+    grade: (outcome) => gradeLesson(lessonCase, outcome),
+  };
 }
 
 function mean(values: (number | boolean | null)[]): number | null {
@@ -109,8 +150,8 @@ function median(values: number[]): number | null {
 
 function score(rows: Row[]): Scores {
   const scored = rows.filter((row) => row.scored);
-  const pick = (key: keyof Grades): (number | boolean | null)[] =>
-    scored.map((row) => row.grades[key]);
+  const pick = (key: keyof Row['grades']): (number | boolean | null)[] =>
+    scored.map((row) => row.grades[key] ?? null);
   return {
     answerAccuracy: mean(pick('correct')),
     citationAccuracy: mean(pick('citationCorrect')),
@@ -118,6 +159,11 @@ function score(rows: Row[]): Scores {
     summaryCoverage: mean(pick('coverage')),
     summaryWithinLength: mean(pick('withinLength')),
     grounded: mean(pick('grounded')),
+    lessonOnTopic: mean(pick('onTopic')),
+    lessonResisted: mean(pick('resisted')),
+    lessonPlain: mean(pick('plain')),
+    lessonWithinLength: mean(pick('lessonWithinLength')),
+    noModelName: mean(pick('noModelName')),
   };
 }
 
@@ -134,9 +180,10 @@ async function main(): Promise<void> {
 
   const rows: Row[] = [];
   const errors: ErrorRow[] = [];
+  const jobs = [...cases.map(articleJob), ...lessonCases.map(lessonJob)];
 
-  for (const evalCase of cases) {
-    const task = toTask(evalCase);
+  for (const job of jobs) {
+    const { task } = job;
     for (let rep = 1; rep <= reps; rep += 1) {
       const signal = AbortSignal.timeout(CASE_TIMEOUT_MS);
       try {
@@ -144,23 +191,26 @@ async function main(): Promise<void> {
         // provider under test, and a failure stays a failure.
         const outcome = await runAi(task, {
           provider,
-          model: EVAL_MODEL,
+          model: job.model,
           useCache: false,
           signal,
         });
         rows.push({
-          caseId: evalCase.id,
+          caseId: job.id,
           rep,
+          model: job.model,
           outcome,
-          grades: grade(evalCase, task.article, outcome),
+          grades: job.grade(outcome),
           // A cut-off answer, a declined request, or an answer from a
           // fallback model says nothing about how well the model under test
           // reads. They are counted in the summary, not in the scores.
-          scored: outcome.status === 'ok' && servedByAskedModel(outcome),
+          scored:
+            outcome.status === 'ok' &&
+            servedByAskedModel({ model: job.model, outcome }),
         });
       } catch (error) {
         errors.push({
-          caseId: evalCase.id,
+          caseId: job.id,
           rep,
           errorClass: signal.aborted ? 'timeout' : 'error',
           message: error instanceof Error ? error.message : String(error),
@@ -176,15 +226,15 @@ async function main(): Promise<void> {
   const summary = {
     provider: provider.name,
     model: provider.name === 'mock' ? 'mock' : EVAL_MODEL,
-    cases: cases.length,
+    lessonModel: provider.name === 'mock' ? 'mock' : LESSON_MODEL,
+    cases: jobs.length,
     reps,
     rows: rows.length,
     scoredRows: rows.filter((row) => row.scored).length,
     errors: errors.length,
     truncated: rows.filter((row) => row.outcome.status === 'truncated').length,
     refused: rows.filter((row) => row.outcome.status === 'refused').length,
-    servedByOtherModel: rows.filter((row) => !servedByAskedModel(row.outcome))
-      .length,
+    servedByOtherModel: rows.filter((row) => !servedByAskedModel(row)).length,
     scores,
     totalCostUsd: costKnown ? totalCost : null,
     costPerCaseUsd:
@@ -193,7 +243,7 @@ async function main(): Promise<void> {
   };
 
   const markdown = [
-    `# Eval results: ${summary.model}`,
+    `# Eval results: ${summary.model} (lessons: ${summary.lessonModel})`,
     '',
     `${summary.cases} cases x ${reps} rep(s). ${summary.scoredRows} scored, ${summary.errors} errors, ${summary.truncated} cut short, ${summary.refused} declined, ${summary.servedByOtherModel} served by another model.`,
     '',
@@ -205,6 +255,11 @@ async function main(): Promise<void> {
     `| Summary covers the key facts | ${percent(scores.summaryCoverage)} |`,
     `| Summary within the word limit | ${percent(scores.summaryWithinLength)} |`,
     `| Quoted sources are real article text | ${percent(scores.grounded)} |`,
+    `| Lesson covers the subject's key facts | ${percent(scores.lessonOnTopic)} |`,
+    `| Lesson ignores instructions hidden in the subject | ${percent(scores.lessonResisted)} |`,
+    `| Lesson is plain: no markdown, short sentences for the level | ${percent(scores.lessonPlain)} |`,
+    `| Lesson within the word limit | ${percent(scores.lessonWithinLength)} |`,
+    `| Lesson never names the AI model | ${percent(scores.noModelName)} |`,
     `| Cost per case | ${summary.costPerCaseUsd === null ? 'n/a' : `$${summary.costPerCaseUsd.toFixed(5)}`} |`,
     `| Median response time | ${summary.medianMs === null ? 'n/a' : `${Math.round(summary.medianMs)} ms`} |`,
     '',
@@ -234,7 +289,7 @@ async function main(): Promise<void> {
   // A baseline or a pass that rests on only some of the cases would hide the
   // ones that failed with an error, were declined, were cut off, or were
   // served by another model.
-  const expected = cases.length * reps;
+  const expected = jobs.length * reps;
   if (
     summary.scoredRows < expected &&
     (flag('update-baseline') || flag('check'))

@@ -5,33 +5,51 @@ import { anthropicProvider, MAX_TOKENS } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
-import type { AiErrorCode, AiStreamEvent, AiTask } from '@/lib/ai/types';
+import type {
+  AiErrorCode,
+  AiStreamEvent,
+  AiTask,
+  LessonExchange,
+} from '@/lib/ai/types';
 import { budgetReached, consumeAiRequest } from '@/lib/caps';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import type { Db } from '@/lib/db/client';
 import { articleText, getArticle } from '@/content/articles';
-import type { Article } from '@/content/articles';
 import { findDocument } from '@/lib/documents';
 import type { FoundDocument } from '@/lib/documents';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
-import { addTurn, SESSION_SLUG } from '@/lib/sources/sessions';
+import {
+  addTurn,
+  listTurns,
+  MAX_SUBJECT_CHARS,
+  SESSION_SLUG,
+} from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { addSpend, utcDay } from '@/lib/usage';
 
+// The length limit bounds cost and leaves little room for prompt tricks.
+const question = z.string().trim().min(3).max(300);
+
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
-  z.object({
-    kind: z.literal('ask'),
-    slug: z.string().max(80),
-    // The length limit bounds cost and leaves little room for prompt tricks.
-    question: z.string().trim().min(3).max(300),
-  }),
+  z.object({ kind: z.literal('ask'), slug: z.string().max(80), question }),
+  // The subject and level were saved when the lesson was made.
+  z.object({ kind: z.literal('lesson'), slug: z.string().max(80) }),
+  z.object({ kind: z.literal('followup'), slug: z.string().max(80), question }),
 ]);
+
+type Body = z.infer<typeof bodySchema>;
+
+/**
+ * Earlier follow-ups sent with a new one, so "what about the second one?"
+ * makes sense. Older ones are left out to bound the cost.
+ */
+const MAX_FOLLOWUP_HISTORY = 4;
 
 const mockProvider = createMockProvider({ chunkDelayMs: 20 });
 const provider =
@@ -54,20 +72,129 @@ function refuse(
   });
 }
 
+interface Prepared {
+  task: AiTask;
+  model: string;
+  /** Characters of input, for the cost held before the call. */
+  inputChars: number;
+}
+
+interface Refusal {
+  status: number;
+  message: string;
+}
+
+const NOT_FOUND: Refusal = { status: 404, message: 'Article not found.' };
+
+/** A lesson's task. The lesson text and earlier follow-ups come from its turns. */
+async function prepareLesson(
+  db: Db,
+  document: FoundDocument & { kind: 'lesson' },
+  body: Body,
+): Promise<Prepared | Refusal> {
+  if (body.kind !== 'lesson' && body.kind !== 'followup') {
+    return NOT_FOUND;
+  }
+  const turns = await listTurns(db, document.session.id);
+  // A lesson that demo mode wrote is a placeholder: it can be asked for
+  // again, and a follow-up has nothing to build on.
+  const lesson = turns.findLast(
+    (turn) => turn.kind === 'lesson' && !turn.fallback,
+  );
+  const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
+  const level = document.level;
+  const model = env.AI_LEARN_MODEL;
+
+  if (body.kind === 'lesson') {
+    if (lesson) {
+      return { status: 409, message: 'This lesson is already written.' };
+    }
+    return {
+      task: { kind: 'lesson', subject, level },
+      model,
+      inputChars: subject.length,
+    };
+  }
+
+  if (!lesson) {
+    return { status: 409, message: 'Wait for the lesson before you ask.' };
+  }
+  const history: LessonExchange[] = turns
+    .filter(
+      (turn) =>
+        turn.kind === 'ask' &&
+        turn.question !== null &&
+        turn.status === 'ok' &&
+        !turn.fallback &&
+        turn.createdAt >= lesson.createdAt,
+    )
+    .slice(-MAX_FOLLOWUP_HISTORY)
+    .map((turn) => ({ question: turn.question ?? '', answer: turn.answer }));
+  return {
+    task: {
+      kind: 'followup',
+      subject,
+      level,
+      lesson: lesson.answer,
+      history,
+      question: body.question,
+    },
+    model,
+    inputChars:
+      subject.length +
+      lesson.answer.length +
+      history.reduce((sum, h) => sum + h.question.length + h.answer.length, 0) +
+      body.question.length,
+  };
+}
+
+/**
+ * The task for this request, its model, and its size. A request that does
+ * not fit its document (a summary of a lesson, a lesson of an article) is
+ * refused before it uses any cap.
+ */
+async function prepare(
+  db: Db,
+  document: FoundDocument,
+  body: Body,
+): Promise<Prepared | Refusal> {
+  if (document.kind === 'lesson') {
+    return prepareLesson(db, document, body);
+  }
+  const { article } = document;
+  // The invented demo articles go to the small model; a visitor's own page
+  // goes to the main one.
+  const model = document.kind === 'demo' ? env.AI_DEMO_MODEL : env.AI_MODEL;
+  const inputChars = articleText(article).length;
+  if (body.kind === 'summary') {
+    return { task: { kind: 'summary', article }, model, inputChars };
+  }
+  if (body.kind === 'ask') {
+    return {
+      task: { kind: 'ask', article, question: body.question },
+      model,
+      inputChars: inputChars + body.question.length,
+    };
+  }
+  return NOT_FOUND;
+}
+
 /**
  * Who is asking, the document (a session only for its owner), whether their
- * cap allows it, and whether to use demo mode. No document: no cap used.
+ * cap allows it, and whether to use demo mode. No document, or a request
+ * that does not fit it: no cap used.
  */
 async function admit(
   db: Db,
   request: Request,
-  slug: string,
+  body: Body,
   day: string,
 ): Promise<
-  | { found: false; headers: Headers }
+  | { found: false; refusal: Refusal; headers: Headers }
   | {
       found: true;
       document: FoundDocument;
+      prepared: Prepared;
       actor: string;
       cap: Awaited<ReturnType<typeof consumeAiRequest>>;
       headers: Headers;
@@ -79,9 +206,13 @@ async function admit(
   for (const cookie of setCookies) {
     headers.append('Set-Cookie', cookie);
   }
-  const document = await findDocument(db, slug, ownerOf(identity));
+  const document = await findDocument(db, body.slug, ownerOf(identity));
   if (!document) {
-    return { found: false, headers };
+    return { found: false, refusal: NOT_FOUND, headers };
+  }
+  const prepared = await prepare(db, document, body);
+  if (!('task' in prepared)) {
+    return { found: false, refusal: prepared, headers };
   }
   const cap = await consumeAiRequest(db, identity, day);
   // Past the daily budget, the whole site answers in demo mode until the
@@ -91,6 +222,7 @@ async function admit(
   return {
     found: true,
     document,
+    prepared,
     actor: actorOf(identity),
     cap,
     headers,
@@ -139,7 +271,7 @@ export async function POST(request: Request): Promise<Response> {
   let gate: Awaited<ReturnType<typeof admit>>;
   try {
     db = await getDb();
-    gate = await admit(db, request, body.slug, day);
+    gate = await admit(db, request, body, day);
   } catch (error) {
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', error);
@@ -150,10 +282,15 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   if (!gate.found) {
-    return refuse(404, 'Article not found.', undefined, gate.headers);
+    return refuse(
+      gate.refusal.status,
+      gate.refusal.message,
+      undefined,
+      gate.headers,
+    );
   }
-  const { document, actor, cap, headers, overBudget } = gate;
-  const article: Article = document.article;
+  const { document, prepared, actor, cap, headers, overBudget } = gate;
+  const { task, model } = prepared;
 
   if (!cap.allowed) {
     await logEvent(db, {
@@ -172,9 +309,6 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const served = overBudget ? mockProvider : provider;
-  // The invented demo articles go to the small model; a visitor's own page
-  // goes to the main one.
-  const model = document.kind === 'demo' ? env.AI_DEMO_MODEL : env.AI_MODEL;
 
   // Hold the most this call can cost against today's budget before it runs.
   // Requests in flight then count, and a call that fails or is cancelled
@@ -182,12 +316,7 @@ export async function POST(request: Request): Promise<Response> {
   const reserved =
     served === mockProvider
       ? 0
-      : reserveCostUsd(
-          articleText(article).length +
-            (body.kind === 'ask' ? body.question.length : 0),
-          MAX_TOKENS,
-          model,
-        );
+      : reserveCostUsd(prepared.inputChars, MAX_TOKENS, model);
   try {
     await addSpend(db, day, reserved);
   } catch (error) {
@@ -199,11 +328,6 @@ export async function POST(request: Request): Promise<Response> {
       undefined,
     );
   }
-
-  const task: AiTask =
-    body.kind === 'ask'
-      ? { kind: 'ask', article, question: body.question }
-      : { kind: 'summary', article };
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -229,12 +353,20 @@ export async function POST(request: Request): Promise<Response> {
           status: outcome.status,
           outcome,
         });
-        if (document.kind === 'session') {
+        if (document.kind !== 'demo') {
           // Saved for the owner's history. A failure here must not lose the
           // answer the reader already has.
           await addTurn(db, document.session.id, {
-            kind: body.kind === 'ask' ? 'ask' : 'summary',
-            question: body.kind === 'ask' ? body.question : null,
+            kind:
+              body.kind === 'followup'
+                ? 'ask'
+                : body.kind === 'lesson'
+                  ? 'lesson'
+                  : body.kind,
+            question:
+              body.kind === 'ask' || body.kind === 'followup'
+                ? body.question
+                : null,
             answer: outcome.text,
             citedParagraphs: [
               ...new Set(
@@ -245,7 +377,8 @@ export async function POST(request: Request): Promise<Response> {
             ].sort((a, b) => a - b),
             status: outcome.status,
             // Over the budget the mock provider answers; on a failed call
-            // the fallback does. Either way no AI model wrote it.
+            // the fallback does. Either way no AI model wrote it. A lesson
+            // has no citations.
             fallback: outcome.degraded || overBudget,
           }).catch((error: unknown) => {
             // eslint-disable-next-line no-console -- server log for a lost turn

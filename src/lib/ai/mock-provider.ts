@@ -1,9 +1,12 @@
-import { ABSTAIN_SENTENCE } from './prompts';
+import { ABSTAIN_SENTENCE, LEVELS } from './prompts';
+import { isLessonTask } from './types';
 
 import type {
   AiProvider,
   AiTask,
+  ArticleTask,
   Citation,
+  LessonTask,
   ProviderOptions,
   ProviderResult,
 } from './types';
@@ -28,7 +31,7 @@ interface Sentence {
   paragraph: number;
 }
 
-function sentences(task: AiTask): Sentence[] {
+function sentences(task: ArticleTask): Sentence[] {
   return task.article.paragraphs.flatMap((paragraph, index) =>
     paragraph
       .split(/(?<=[.!?])\s+(?=[A-Z])/)
@@ -42,7 +45,7 @@ function words(text: string): string[] {
   );
 }
 
-function summarize(task: AiTask): { text: string; citations: Citation[] } {
+function summarize(task: ArticleTask): { text: string; citations: Citation[] } {
   // A help article opens with what the feature does, so the lead sentences
   // are a fair extractive summary.
   const picked = task.article.paragraphs.slice(0, 2).map((paragraph, index) => {
@@ -58,7 +61,7 @@ function summarize(task: AiTask): { text: string; citations: Citation[] } {
   };
 }
 
-function answer(task: AiTask & { kind: 'ask' }): {
+function answer(task: ArticleTask & { kind: 'ask' }): {
   text: string;
   citations: Citation[];
 } {
@@ -91,6 +94,17 @@ function answer(task: AiTask & { kind: 'ask' }): {
   };
 }
 
+/**
+ * A lesson has no document to quote, so demo mode says what the AI would do.
+ * It repeats the subject so the page still reads as this learner's lesson.
+ */
+function teach(task: LessonTask): string {
+  if (task.kind === 'followup') {
+    return 'This is demo mode, so no AI answered. With the AI on, you get a short answer to your question here, at the same level as the lesson.';
+  }
+  return `This is demo mode, so no AI wrote this lesson. With the AI on, you get a short lesson here about ${task.subject.trim()}, written for the ${LEVELS[task.level].label} level.`;
+}
+
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const onAbort = (): void => {
@@ -113,8 +127,11 @@ export function createMockProvider(config: {
   return {
     name: 'mock',
     async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
-      const { text, citations } =
-        task.kind === 'summary' ? summarize(task) : answer(task);
+      const { text, citations } = isLessonTask(task)
+        ? { text: teach(task), citations: [] }
+        : task.kind === 'summary'
+          ? summarize(task)
+          : answer(task);
 
       for (const chunk of text.match(/\S+\s*/g) ?? []) {
         // An 'abort' listener never fires on a signal that is already

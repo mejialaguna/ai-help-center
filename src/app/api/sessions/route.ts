@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { LESSON_LEVELS } from '@/lib/ai/types';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
@@ -19,11 +20,13 @@ import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
 import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
 import {
+  createLesson,
   createSession,
   isPartial,
   MAX_NEW_SESSIONS_PER_DAY,
+  MAX_SUBJECT_CHARS,
 } from '@/lib/sources/sessions';
-import type { SessionSource } from '@/lib/sources/sessions';
+import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
 import { increment, utcDay } from '@/lib/usage';
 
 const bodySchema = z.discriminatedUnion('type', [
@@ -33,6 +36,13 @@ const bodySchema = z.discriminatedUnion('type', [
     // Longer text is accepted and cut to MAX_DOCUMENT_CHARS, with a warning
     // on the page. A browser cut would lose the end with no warning.
     text: z.string().trim().min(MIN_DOCUMENT_CHARS).max(MAX_PASTE_CHARS),
+  }),
+  // A Learn lesson. The AI writes it when its page asks, as a normal AI
+  // request, so the cap and the budget apply there.
+  z.object({
+    type: z.literal('lesson'),
+    subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
+    level: z.enum(LESSON_LEVELS),
   }),
 ]);
 
@@ -120,9 +130,49 @@ async function log(
   });
 }
 
+function withCookies(cookies: string[]): Headers {
+  const headers = new Headers();
+  for (const cookie of cookies) {
+    headers.append('Set-Cookie', cookie);
+  }
+  return headers;
+}
+
+async function saveLesson(
+  request: Request,
+  subject: string,
+  level: (typeof LESSON_LEVELS)[number],
+): Promise<Response> {
+  let session: HelpSession;
+  let cookies: string[];
+  try {
+    const db = await getDb();
+    const { identity, setCookies } = await resolveIdentity(db, request);
+    session = await createLesson(db, ownerOf(identity), subject, level);
+    cookies = setCookies;
+    await cleanupIfDue(db).catch(() => false);
+    await log(
+      'ok',
+      { source: 'lesson', level, chars: subject.length },
+      actorOf(identity),
+    );
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a failed save
+    console.error('Lesson save failed', caught);
+    await log('failed', { source: 'lesson', reason: 'database' });
+    return error(503, 'The service is not available right now. Try again.');
+  }
+  return Response.json(
+    { slug: session.article.slug },
+    { status: 201, headers: withCookies(cookies) },
+  );
+}
+
 /**
  * Turns a URL or pasted text into a session the AI features can use, saved
- * for its owner, and returns its slug. The page lives at /help/<slug>.
+ * for its owner, and returns its slug. The page lives at /help/<slug>. A
+ * lesson needs no page or text: it is saved at once, and lives at
+ * /learn/<slug>.
  */
 export async function POST(request: Request): Promise<Response> {
   // Only this site's own JSON requests: see the same check in /api/ai.
@@ -139,7 +189,7 @@ export async function POST(request: Request): Promise<Response> {
     await log('invalid');
     return error(
       400,
-      `Enter a URL, or paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text.`,
+      `Enter a URL, paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text, or enter a subject of up to ${MAX_SUBJECT_CHARS} characters.`,
     );
   }
   const body = parsed.data;
@@ -172,6 +222,10 @@ export async function POST(request: Request): Promise<Response> {
     // eslint-disable-next-line no-console -- server log for a database failure
     console.error('Database unavailable', caught);
     return error(503, 'The service is not available right now. Try again.');
+  }
+
+  if (body.type === 'lesson') {
+    return saveLesson(request, body.subject, body.level);
   }
 
   let result: Created;
@@ -243,12 +297,8 @@ export async function POST(request: Request): Promise<Response> {
     return error(503, 'The service is not available right now. Try again.');
   }
 
-  const headers = new Headers();
-  for (const cookie of saved.cookies) {
-    headers.append('Set-Cookie', cookie);
-  }
   return Response.json(
     { slug: saved.slug, partial: saved.partial },
-    { status: 201, headers },
+    { status: 201, headers: withCookies(saved.cookies) },
   );
 }

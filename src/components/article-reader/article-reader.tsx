@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
-import type { AiRequest } from '@/lib/ai/client';
+import type { ArticleRequest } from '@/lib/ai/client';
 import type { AiOutcome, UsageInfo } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
 import { useUsage } from '@/components/use-usage';
@@ -92,7 +92,7 @@ export function ArticleReader({
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  async function run(body: AiRequest): Promise<void> {
+  async function run(body: ArticleRequest): Promise<void> {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;

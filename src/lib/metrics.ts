@@ -1,10 +1,10 @@
-import type { AiOutcome } from '@/lib/ai/types';
+import type { AiOutcome, AiTask } from '@/lib/ai/types';
 
 export type MetricStatus = AiOutcome['status'] | 'error' | 'rate_limited';
 
 export interface MetricEvent {
   at: number;
-  kind: 'summary' | 'ask';
+  kind: AiTask['kind'];
   slug: string;
   status: MetricStatus;
   /** Absent when the request failed before an outcome existed. */

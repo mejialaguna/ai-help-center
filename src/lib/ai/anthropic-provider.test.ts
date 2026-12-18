@@ -2,6 +2,7 @@
 import { getArticle } from '@/content/articles';
 
 import { anthropicProvider } from './anthropic-provider';
+import { LEARN_SYSTEM_PROMPT } from './prompts';
 
 const stream = jest.fn();
 
@@ -158,5 +159,62 @@ describe('anthropicProvider', () => {
     );
 
     expect(result.status).toBe('truncated');
+  });
+
+  it('sends a lesson with the learn prompt, the subject in the user turn, and no document', async () => {
+    reply({ content: [{ type: 'text', text: 'Plants eat light.' }] });
+
+    const result = await anthropicProvider.run(
+      { kind: 'lesson', subject: 'Photosynthesis', level: 'kid' },
+      { onText: () => {}, model: 'claude-opus-5-5' },
+    );
+
+    const request = stream.mock.lastCall?.[0] as {
+      system: string;
+      output_config: { effort: string };
+      messages: { role: string; content: unknown }[];
+    };
+    expect(request.system).toBe(LEARN_SYSTEM_PROMPT);
+    expect(request.system).not.toContain('Photosynthesis');
+    expect(request.output_config).toEqual({ effort: 'medium' });
+    expect(request.messages).toHaveLength(1);
+    expect(request.messages[0]?.content).toEqual(
+      expect.stringContaining('Subject: Photosynthesis'),
+    );
+    expect(request.messages[0]?.content).toEqual(
+      expect.stringContaining('child of about 8'),
+    );
+    expect(result).toMatchObject({ text: 'Plants eat light.', citations: [] });
+  });
+
+  it('sends a follow-up as a conversation: lesson, earlier follow-ups, then the question', async () => {
+    reply({ content: [] });
+
+    await anthropicProvider.run(
+      {
+        kind: 'followup',
+        subject: 'Tides',
+        level: 'adult',
+        lesson: 'The moon pulls the sea.',
+        history: [{ question: 'Why twice a day?', answer: 'Two bulges.' }],
+        question: 'What is a spring tide?',
+      },
+      { onText: () => {} },
+    );
+
+    const request = stream.mock.lastCall?.[0] as {
+      messages: { role: string; content: string }[];
+    };
+    expect(request.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+      'user',
+    ]);
+    expect(request.messages[1]?.content).toBe('The moon pulls the sea.');
+    expect(request.messages[2]?.content).toContain('Why twice a day?');
+    expect(request.messages[3]?.content).toBe('Two bulges.');
+    expect(request.messages[4]?.content).toContain('What is a spring tide?');
   });
 });
