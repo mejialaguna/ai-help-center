@@ -43,6 +43,7 @@ function respondWith(events: AiStreamEvent[]): void {
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = jest.fn();
+  mockedRequestAi.mockReset();
 });
 
 describe('ArticleReader', () => {
@@ -55,7 +56,7 @@ describe('ArticleReader', () => {
     render(<ArticleReader article={article} />);
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
 
     expect(
@@ -78,7 +79,7 @@ describe('ArticleReader', () => {
     ]);
     const { container } = render(<ArticleReader article={article} />);
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
     expect(
       await screen.findByText('Answered by AI in 1234 ms for $0.0044.'),
@@ -90,20 +91,23 @@ describe('ArticleReader', () => {
     respondWith([{ type: 'done', outcome }]);
     render(<ArticleReader article={article} />);
     await userEvent.type(
-      screen.getByLabelText('Your question'),
+      screen.getByLabelText('Ask a question about this article'),
       'When do reminders stop?',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
     await userEvent.click(
-      await screen.findByRole('button', { name: 'From paragraph 4' }),
+      await screen.findByRole('button', { name: 'Show paragraph 4' }),
     );
 
-    expect(screen.getByText(article.paragraphs[3] ?? '')).toHaveClass(
-      'bg-magenta-tint',
-    );
     expect(
-      screen.getByRole('button', { name: 'From paragraph 4' }),
+      screen.getByRole('listitem', { name: 'Paragraph 4' }),
+    ).toHaveAttribute('data-active', 'true');
+    expect(
+      screen.getByRole('button', { name: 'Back to answer' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Show paragraph 4' }),
     ).toHaveAttribute('aria-pressed', 'true');
     expect(mockedRequestAi).toHaveBeenCalledWith(
       { kind: 'ask', slug: article.slug, question: 'When do reminders stop?' },
@@ -127,7 +131,7 @@ describe('ArticleReader', () => {
     render(<ArticleReader article={article} />);
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
 
     expect(await screen.findByText('Fallback mode.')).toBeInTheDocument();
@@ -138,7 +142,7 @@ describe('ArticleReader', () => {
     render(<ArticleReader article={article} />);
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -167,7 +171,7 @@ describe('ArticleReader', () => {
     render(<ArticleReader article={article} />);
 
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
 
     expect(
@@ -189,12 +193,12 @@ describe('ArticleReader', () => {
     ]);
     render(<ArticleReader article={article} />);
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
     expect(await screen.findByText('Demo mode for today.')).toBeInTheDocument();
   });
 
-  it('shows saved questions under Earlier, and adds each new answer to it', async () => {
+  it('shows saved turns in the conversation, then adds each new one', async () => {
     respondWith([
       { type: 'text', text: 'Reminders are off by default.' },
       { type: 'done', outcome },
@@ -214,41 +218,119 @@ describe('ArticleReader', () => {
       />,
     );
 
-    const earlier = screen.getByRole('region', {
-      name: 'Earlier in this session',
-    });
-    expect(earlier.textContent).toContain('Are reminders on?');
-    expect(earlier.textContent).toContain('Saved answer text.');
+    const log = screen.getByRole('log', { name: 'Article conversation' });
+    expect(log).toHaveTextContent('Are reminders on?');
+    expect(log).toHaveTextContent('Saved answer text.');
     await userEvent.click(
-      screen.getByRole('button', { name: 'From paragraph 3' }),
+      screen.getByRole('button', { name: 'Show paragraph 3' }),
     );
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 
-    // A new summary shows above; the saved question stays under Earlier.
     await userEvent.click(
-      screen.getByRole('button', { name: 'Summarize this article' }),
+      screen.getByRole('button', { name: 'Summarize article' }),
     );
     expect(
       await screen.findByText('Reminders are off by default.'),
-    ).toBeTruthy();
+    ).toBeInTheDocument();
     expect(
-      screen.getByRole('region', { name: 'Earlier in this session' })
-        .textContent,
-    ).not.toContain('Summary');
+      [...log.querySelectorAll('h3')].map((heading) => heading.textContent),
+    ).toEqual(['Answer', 'Summary']);
+  });
 
-    // The next request moves the summary down into Earlier.
-    await userEvent.type(
-      screen.getByLabelText('Your question'),
-      'Who can change it?',
+  it('shows the summary again instead of asking for a new one', async () => {
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          {
+            kind: 'summary',
+            question: null,
+            answer: 'Saved summary.',
+            citedParagraphs: [],
+            refused: false,
+          },
+        ]}
+      />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    const items = screen
-      .getByRole('region', { name: 'Earlier in this session' })
-      .querySelectorAll('summary');
-    expect([...items].map((item) => item.textContent)).toEqual([
-      'Summary',
-      'Are reminders on?',
-    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'View summary' }));
+    expect(mockedRequestAi).not.toHaveBeenCalled();
+  });
+
+  it('asks a suggested question in one tap, then drops it from the list', async () => {
+    respondWith([{ type: 'done', outcome }]);
+    render(<ArticleReader article={article} />);
+    const idea = article.suggestions?.[0] ?? '';
+
+    await userEvent.click(screen.getByRole('button', { name: idea }));
+
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'ask', slug: article.slug, question: idea },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(
+      screen.queryByRole('button', { name: idea }),
+    ).not.toBeInTheDocument();
+    // The button is gone: focus moved to the question box, not to <body>.
+    expect(
+      screen.getByLabelText('Ask a question about this article'),
+    ).toHaveFocus();
+  });
+
+  it('ignores Enter while a summary is still coming in, and keeps the typed question', async () => {
+    // The summary never finishes: it is still streaming.
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Refunds take' });
+      await new Promise(() => undefined);
+    });
+    render(<ArticleReader article={article} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize article' }),
+    );
+    expect(await screen.findByText('Refunds take')).toBeInTheDocument();
+
+    const box = screen.getByLabelText('Ask a question about this article');
+    await userEvent.type(box, 'Who pays?{Enter}');
+    // One request: the paid summary still streaming is not cancelled.
+    expect(mockedRequestAi).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Refunds take')).toBeInTheDocument();
+    expect(box).toHaveValue('Who pays?');
+  });
+
+  it('sends the question on Enter and keeps Shift+Enter for a new line', async () => {
+    respondWith([{ type: 'done', outcome }]);
+    render(<ArticleReader article={article} />);
+    const box = screen.getByLabelText('Ask a question about this article');
+
+    await userEvent.type(box, 'Who pays?{Shift>}{Enter}{/Shift}Now');
+    expect(mockedRequestAi).not.toHaveBeenCalled();
+    await userEvent.type(box, '{Enter}');
+
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'ask', slug: article.slug, question: 'Who pays?\nNow' },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(box).toHaveValue('');
+  });
+
+  it('bookmarks a sample article in this browser', async () => {
+    window.localStorage.clear();
+    const { rerender } = render(<ArticleReader article={article} />);
+    expect(
+      screen.queryByRole('button', { name: `Bookmark ${article.title}` }),
+    ).not.toBeInTheDocument();
+
+    rerender(<ArticleReader article={article} sample />);
+    const mark = screen.getByRole('button', {
+      name: `Bookmark ${article.title}`,
+    });
+    await userEvent.click(mark);
+
+    expect(mark).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('help-bookmarks')).toBe(
+      JSON.stringify([article.slug]),
+    );
   });
 
   it('marks a saved fallback answer as quoted', () => {
@@ -268,8 +350,7 @@ describe('ArticleReader', () => {
       />,
     );
     expect(
-      screen.getByRole('region', { name: 'Earlier in this session' })
-        .textContent,
-    ).toContain('Quoted from the article: no AI wrote this answer.');
+      screen.getByRole('log', { name: 'Article conversation' }),
+    ).toHaveTextContent('Quoted from the article: no AI wrote this answer.');
   });
 });

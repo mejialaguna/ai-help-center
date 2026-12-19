@@ -49,10 +49,14 @@ export const LESSON_TARGET_WORDS = 200;
 export const FOLLOWUP_MAX_WORDS = 120;
 
 /**
- * The most questions one lesson takes. Each one sends the whole chat so far
- * (cached), so this bounds what one question costs.
+ * The most requests one lesson takes: the lesson itself and its follow-up
+ * questions. Each question sends the whole chat so far (cached), so this
+ * bounds what one question costs.
  */
 export const MAX_LESSON_QUESTIONS = 30;
+
+/** Follow-up questions a lesson takes: the lesson itself is one of the 30. */
+export const MAX_LESSON_FOLLOWUPS = MAX_LESSON_QUESTIONS - 1;
 
 /** How each Learn level reads. The evals check the sentence lengths. */
 export const LEVELS: Record<

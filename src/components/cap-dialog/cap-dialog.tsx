@@ -6,14 +6,11 @@ import type { FormEvent, ReactNode } from 'react';
 import { Turnstile } from '@/components/turnstile';
 import { capsPhrase, dollars } from '@/components/use-usage/usage-line';
 
-type Step = 'limit' | 'form' | 'sent';
-type RequestKind = 'seat' | 'reset';
+import { sendAccountRequest } from './send-request';
 
-/** The server's code when the email does not fit the request kind. */
-const SWITCH_ON: Record<string, RequestKind> = {
-  account_exists: 'reset',
-  no_account: 'seat',
-};
+import type { RequestKind } from './send-request';
+
+type Step = 'limit' | 'form' | 'sent';
 
 /**
  * Shown when a visitor reaches the daily cap, or from the sign-in page. It
@@ -83,36 +80,22 @@ export function CapDialog({
     setBusy(true);
     setError(null);
     setSwitchTo(null);
-    try {
-      const response = await fetch('/api/account-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          kind: requestKind,
-          website,
-          turnstileToken: token,
-        }),
-      });
-      const payload = (await response.json().catch(() => null)) as {
-        message?: string;
-        error?: string;
-        code?: string;
-      } | null;
-      if (!response.ok) {
-        setError(payload?.error ?? 'The request failed. Try again.');
-        setSwitchTo(SWITCH_ON[payload?.code ?? ''] ?? null);
-        setToken(undefined);
-        setAttempt((value) => value + 1);
-      } else {
-        setSentMessage(payload?.message ?? 'Request sent.');
-        setStep('sent');
-      }
-    } catch {
-      setError('The request failed. Check your connection and try again.');
-    } finally {
-      setBusy(false);
+    const result = await sendAccountRequest({
+      email,
+      kind: requestKind,
+      website,
+      turnstileToken: token,
+    });
+    if (result.ok) {
+      setSentMessage(result.message);
+      setStep('sent');
+    } else {
+      setError(result.error);
+      setSwitchTo(result.switchTo);
+      setToken(undefined);
+      setAttempt((value) => value + 1);
     }
+    setBusy(false);
   }
 
   return (

@@ -1,18 +1,28 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 
+import Link from 'next/link';
+
+import { CapDialog } from '@/components/cap-dialog';
+import {
+  BookmarkButton,
+  CategoryBadge,
+  useBookmarks,
+} from '@/components/help-articles';
+import { Icon } from '@/components/icons';
+import { PRIMARY, SECONDARY, useToast } from '@/components/modal';
+import { SaveSessionButton } from '@/components/save-session-button';
+import { usageLine, useUsage } from '@/components/use-usage';
 import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
 import type { ArticleRequest } from '@/lib/ai/client';
 import type { AiOutcome } from '@/lib/ai/types';
-import { CapDialog } from '@/components/cap-dialog';
-import { usageLine, useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
 
-/** One finished summary or question, shown in the list of earlier ones. */
+/** One finished summary or question, shown in the conversation. */
 export interface ReaderTurn {
   kind: 'summary' | 'ask';
   question: string | null;
@@ -53,10 +63,22 @@ function citedParagraphs(outcome: AiOutcome): number[] {
   return [...new Set(found)].sort((a, b) => a - b);
 }
 
+/** A grey box with a magenta bar: demo mode, fallback and budget notes. */
+function Note({ children }: { children: ReactNode }): ReactNode {
+  return (
+    <p className='my-3 border-l-[3px] border-rose pl-3 text-sm leading-[1.55] text-[#53515d]'>
+      {children}
+    </p>
+  );
+}
+
 export function ArticleReader({
   article,
   history = [],
   notice,
+  crumb = { href: '/demo', label: 'Help articles' },
+  sample = false,
+  favorite,
   demoMode = false,
   turnstileSiteKey,
 }: {
@@ -65,15 +87,24 @@ export function ArticleReader({
   history?: ReaderTurn[];
   /** Shown under the title, e.g. where a visitor's page came from. */
   notice?: ReactNode;
+  /** The page one level up, shown before the section name. */
+  crumb?: { href: string; label: string };
+  /** A demo help article: it gets a bookmark and a link back to the list. */
+  sample?: boolean;
+  /** A saved session: whether it is in the owner's favorites. */
+  favorite?: boolean;
   /** True when no AI model is on (AI_PROVIDER=mock). */
   demoMode?: boolean;
   /** Cloudflare Turnstile site key for the account request form. */
   turnstileSiteKey?: string;
 }): ReactNode {
   const { usage, setUsage } = useUsage();
+  const bookmarks = useBookmarks();
+  const [toast, showToast] = useToast();
   const [capOpen, setCapOpen] = useState(false);
   const [budgetReached, setBudgetReached] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
+  const [pending, setPending] = useState<ArticleRequest | null>(null);
   const [text, setText] = useState('');
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,8 +112,20 @@ export function ArticleReader({
   const [highlight, setHighlight] = useState<number | null>(null);
   const [turns, setTurns] = useState<ReaderTurn[]>(history);
   const controllerRef = useRef<AbortController | null>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // The citation that showed a paragraph, for 'Back to answer'.
+  const citedFrom = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) {
+      log.scrollTop = log.scrollHeight;
+    }
+  }, [turns.length, text]);
 
   async function run(body: ArticleRequest): Promise<void> {
     controllerRef.current?.abort();
@@ -90,6 +133,7 @@ export function ArticleReader({
     controllerRef.current = controller;
 
     setPhase('streaming');
+    setPending(body);
     setText('');
     setOutcome(null);
     setError(null);
@@ -119,6 +163,7 @@ export function ArticleReader({
             if (event.usage) {
               setUsage(event.usage);
             }
+            setPending(null);
             setPhase('done');
           } else if (event.code === 'cap_reached') {
             // The server sends the usage with a cap refusal. Without it,
@@ -128,9 +173,11 @@ export function ArticleReader({
               setUsage(known);
             }
             setCapOpen(true);
+            setPending(null);
             setPhase('idle');
           } else {
             setError(event.message);
+            setPending(null);
             setPhase('error');
           }
         },
@@ -139,238 +186,393 @@ export function ArticleReader({
     } catch {
       if (!controller.signal.aborted) {
         setError('The request failed. Check your connection and try again.');
+        setPending(null);
         setPhase('error');
       }
     }
   }
 
-  function handleAsk(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    void run({ kind: 'ask', slug: article.slug, question });
+  function ask(value: string): void {
+    void run({ kind: 'ask', slug: article.slug, question: value });
   }
 
-  function showParagraph(index: number): void {
+  function handleAsk(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    // Enter calls requestSubmit(), which ignores the disabled Ask button.
+    // A second request now would cancel the answer still coming in, and
+    // that answer is already paid for. The typed question stays.
+    if (phase === 'streaming') {
+      return;
+    }
+    ask(question);
+    setQuestion('');
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
+    }
+  }
+
+  const summaryIndex = turns.findIndex((turn) => turn.kind === 'summary');
+
+  function summarize(): void {
+    if (summaryIndex >= 0) {
+      // Already here: show it instead of asking again.
+      const summary = document.getElementById(`turn-${summaryIndex}`);
+      summary?.focus({ preventScroll: true });
+      summary?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    void run({ kind: 'summary', slug: article.slug });
+  }
+
+  function showParagraph(index: number, from: HTMLButtonElement): void {
+    citedFrom.current = from;
     setHighlight(index);
-    document
-      .getElementById(`paragraph-${index}`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const paragraph = document.getElementById(`paragraph-${index}`);
+    paragraph?.focus({ preventScroll: true });
+    paragraph?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function backToAnswer(): void {
+    const from = citedFrom.current;
+    if (from?.isConnected) {
+      from.focus({ preventScroll: true });
+      from.scrollIntoView({ block: 'center' });
+    }
   }
 
   const busy = phase === 'streaming';
   const refused = outcome?.status === 'refused';
-  // The newest turn is on show above while its answer is the current one.
-  const earlier = (phase === 'done' ? turns.slice(0, -1) : turns)
-    .slice()
-    .reverse();
+  const asked = new Set(turns.map((turn) => turn.question));
+  const ideas = (article.suggestions ?? []).filter((idea) => !asked.has(idea));
+  const saved = sample && bookmarks.isSaved(article.slug);
+
+  function cite(index: number): ReactNode {
+    return (
+      <button
+        key={index}
+        type='button'
+        aria-pressed={highlight === index}
+        aria-controls={`paragraph-${index}`}
+        aria-label={`Show paragraph ${index + 1}`}
+        onClick={(event) => showParagraph(index, event.currentTarget)}
+        className='inline-flex min-h-[30px] cursor-pointer items-center gap-[5px] rounded-[7px] bg-[#fff0f7] px-[9px] py-1 text-[0.8125rem] font-semibold text-[#a50850] hover:bg-[#ffd7eb] aria-pressed:bg-[#ffd7eb]'
+      >
+        <Icon name='text' size={14} />
+        Paragraph {index + 1}
+      </button>
+    );
+  }
 
   return (
-    <main className='grid gap-x-14 gap-y-10 pt-10 pb-4 lg:grid-cols-[minmax(0,1fr)_23rem]'>
-      <article className='min-w-0'>
-        <p className='ml-11 font-label text-base font-semibold text-muted'>
-          {article.section}
-        </p>
-        <h1 className='mt-2 ml-11 max-w-[20ch] text-[clamp(2.25rem,5vw,3.25rem)] leading-[1.05] font-semibold tracking-[-0.02em]'>
-          {article.title}
-        </h1>
-        {article.intro !== '' && (
-          <p className='mt-4 ml-11 max-w-[36rem] text-xl text-muted'>
-            {article.intro}
+    <main className='mx-auto max-w-[1080px] pb-[50px] font-ui text-base text-night'>
+      <nav
+        aria-label='Breadcrumb'
+        className='flex items-center gap-3 py-7 text-[0.9375rem] text-dim max-[700px]:py-5'
+      >
+        <Link
+          href={crumb.href}
+          className='text-night hover:text-rose-ink hover:underline'
+        >
+          {crumb.label}
+        </Link>
+        <span aria-hidden='true' className='text-[#aaa7b1]'>
+          /
+        </span>
+        <span>{article.section}</span>
+      </nav>
+
+      <div className='grid grid-cols-[minmax(0,1fr)_minmax(335px,36%)] items-start gap-[clamp(30px,5vw,72px)] max-[990px]:grid-cols-[minmax(0,1fr)_minmax(310px,39%)] max-[990px]:gap-[26px] max-[820px]:grid-cols-1'>
+        <article className='min-w-0'>
+          {favorite !== undefined && (
+            <div className='flex justify-end'>
+              <SaveSessionButton slug={article.slug} favorite={favorite} />
+            </div>
+          )}
+          {sample && (
+            <div className='flex items-center justify-between gap-3'>
+              <CategoryBadge section={article.section} small />
+              <BookmarkButton
+                title={article.title}
+                saved={saved}
+                onToggle={() =>
+                  showToast(
+                    bookmarks.toggle(article.slug)
+                      ? 'Article saved in this browser'
+                      : 'Bookmark removed',
+                  )
+                }
+              />
+            </div>
+          )}
+          <h1 className='mt-[22px] mb-3.5 font-display text-[clamp(2.35rem,3.65vw,3.25rem)] leading-[1.1] font-bold tracking-[-0.043em] [overflow-wrap:anywhere] max-[820px]:text-[2.5rem] max-[700px]:mt-4 max-[700px]:mb-3 max-[700px]:text-[2.15rem]'>
+            {article.title}
+          </h1>
+          {article.intro !== '' && (
+            <p className='mb-2 text-lg leading-[1.55] text-[#54525e] max-[700px]:text-base'>
+              {article.intro}
+            </p>
+          )}
+          {article.updated && (
+            <p className='text-sm text-dim'>
+              Updated <time dateTime={article.updated}>{article.updated}</time>
+            </p>
+          )}
+          {notice}
+          <div className='mt-5 hidden max-[820px]:block'>
+            <button
+              type='button'
+              onClick={() => {
+                inputRef.current?.focus({ preventScroll: true });
+                panelRef.current?.scrollIntoView({ block: 'start' });
+              }}
+              className={`${SECONDARY} min-h-[41px]!`}
+            >
+              <Icon name='sparkle' size={18} className='text-[#c50060]' />
+              Ask AI or summarize
+            </button>
+          </div>
+          <ol className='mt-6 border-t border-line pt-3'>
+            {article.paragraphs.map((paragraph, index) => {
+              const marked = highlight === index;
+              return (
+                <li
+                  // Paragraphs are static content and never reorder.
+                  // eslint-disable-next-line react/no-array-index-key
+                  key={index}
+                  id={`paragraph-${index}`}
+                  tabIndex={-1}
+                  aria-label={`Paragraph ${index + 1}`}
+                  data-active={marked}
+                  className='-mx-3 grid scroll-my-5 grid-cols-[29px_minmax(0,1fr)] gap-3 rounded-[10px] px-3 py-3.5 outline-none data-[active=true]:bg-[#fff2f8] data-[active=true]:shadow-[inset_3px_0_var(--color-rose)] max-[700px]:-mx-2 max-[700px]:gap-2 max-[700px]:px-2 max-[700px]:py-[13px]'
+                >
+                  <span
+                    aria-hidden='true'
+                    className={`grid h-[27px] w-[27px] place-items-center rounded-lg text-sm leading-none font-semibold ${
+                      marked
+                        ? 'bg-[#d50069] text-white'
+                        : 'bg-[#f2f1f5] text-[#605f6a]'
+                    }`}
+                  >
+                    {index + 1}
+                  </span>
+                  <div>
+                    <p className='leading-[1.7] text-[#424049]'>{paragraph}</p>
+                    {marked && (
+                      <button
+                        type='button'
+                        onClick={backToAnswer}
+                        className='mt-[9px] inline-flex cursor-pointer text-sm font-[550] text-[#ad0054] hover:underline'
+                      >
+                        Back to answer
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {sample && (
+            <div className='mt-[17px] flex flex-wrap items-center justify-between gap-3 border-t border-line pt-[19px] text-sm text-dim'>
+              <span>Fernhill · Sample article</span>
+              <Link
+                href='/demo'
+                className='font-[550] text-night underline underline-offset-[3px] hover:text-rose-ink'
+              >
+                All help articles
+              </Link>
+            </div>
+          )}
+        </article>
+
+        <aside
+          ref={panelRef}
+          aria-labelledby='ask-heading'
+          className='sticky top-24 max-h-[calc(100dvh-112px)] scroll-mt-24 overflow-auto rounded-2xl border border-[#dedce4] p-[23px] shadow-[0_4px_18px_#21132706] max-[990px]:p-[18px] max-[820px]:static max-[820px]:max-h-none'
+        >
+          <div className='flex items-center gap-2.5'>
+            <span className='grid h-[37px] w-[37px] place-items-center rounded-[11px] bg-[#ffe3f0] text-[#c50060]'>
+              <Icon name='sparkle' size={23} />
+            </span>
+            <h2
+              id='ask-heading'
+              className='font-display text-[1.625rem] font-bold tracking-[-0.035em]'
+            >
+              Ask AI
+            </h2>
+          </div>
+          <p className='mt-[13px] mb-[17px] text-[0.9rem] leading-[1.55] text-dim'>
+            Answers come only from this article. Each one points to the numbered
+            paragraph it uses.
           </p>
-        )}
-        {article.updated && (
-          <p className='mt-2 ml-11 font-label text-[0.9375rem] text-muted'>
-            Updated <time dateTime={article.updated}>{article.updated}</time>
-          </p>
-        )}
-        {notice && <div className='ml-11'>{notice}</div>}
-        <ol className='mt-8 space-y-5 text-[1.1875rem] leading-[1.7]'>
-          {article.paragraphs.map((paragraph, index) => {
-            const marked = highlight === index;
-            return (
-              <li
-                // Paragraphs are static content and never reorder.
+          {demoMode && (
+            <Note>
+              <strong className='font-semibold text-night'>
+                Demo mode: the AI is off.
+              </strong>{' '}
+              Ask finds the one sentence that shares the most words with your
+              question. Use words from the article. With the AI on, answers
+              understand the question.
+            </Note>
+          )}
+
+          <button
+            type='button'
+            disabled={busy}
+            onClick={summarize}
+            className={`${PRIMARY} min-h-11! w-full`}
+          >
+            <Icon name='summary' />
+            {summaryIndex >= 0 ? 'View summary' : 'Summarize article'}
+          </button>
+
+          <div
+            ref={logRef}
+            role='log'
+            aria-label='Article conversation'
+            aria-live='polite'
+            className='max-h-[38vh] overflow-y-auto overscroll-contain pr-1 not-empty:mt-[18px] max-[820px]:max-h-none'
+          >
+            {turns.map((turn, index) => (
+              <Turn
+                // Turns only grow at the end.
                 // eslint-disable-next-line react/no-array-index-key
                 key={index}
-                className='grid grid-cols-[2.75rem_minmax(0,38rem)]'
-              >
-                <span
-                  aria-hidden='true'
-                  className={`pt-[0.45rem] font-label text-sm leading-none ${
-                    marked ? 'font-bold text-ink' : 'text-muted'
-                  }`}
-                >
-                  ¶ {index + 1}
-                </span>
-                <p
-                  id={`paragraph-${index}`}
-                  className={
-                    marked
-                      ? '-ml-5 border-l-2 border-magenta bg-magenta-tint py-0.5 pl-[18px]'
-                      : undefined
-                  }
-                >
-                  {paragraph}
-                </p>
-              </li>
-            );
-          })}
-        </ol>
-      </article>
+                id={`turn-${index}`}
+                turn={turn}
+                cite={cite}
+              />
+            ))}
+            {busy && pending && (
+              <>
+                {pending.kind === 'ask' && <Query text={pending.question} />}
+                <section className='mb-4'>
+                  <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
+                    <Icon name='sparkle' size={16} className='text-[#c50060]' />
+                    {pending.kind === 'summary' ? 'Summary' : 'Answer'}
+                  </h3>
+                  <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
+                    {text === '' ? (
+                      <span className='text-dim'>Reading…</span>
+                    ) : (
+                      text
+                    )}
+                  </p>
+                </section>
+              </>
+            )}
+          </div>
 
-      <aside
-        aria-label='AI tools for this article'
-        className='h-fit border-2 border-ink p-5 lg:sticky lg:top-6'
-      >
-        <h2 className='text-2xl font-semibold'>Ask the article</h2>
-        <p className='help mt-1.5'>
-          Answers come only from this article. Each one points to the paragraph
-          it uses.
-        </p>
-        {demoMode && (
-          <p className='note mt-3 font-label text-[0.9375rem]'>
-            <strong>Demo mode: the AI is off.</strong> Ask finds the one
-            sentence that shares the most words with your question. Use words
-            from the article. With the AI on, answers understand the question.
-          </p>
-        )}
-
-        <button
-          type='button'
-          disabled={busy}
-          onClick={() => void run({ kind: 'summary', slug: article.slug })}
-          className='btn btn-outline mt-5 w-full'
-        >
-          Summarize this article
-        </button>
-
-        <form onSubmit={handleAsk} className='mt-5'>
-          <label htmlFor='question' className='label'>
-            Your question
-          </label>
-          <input
-            id='question'
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            minLength={3}
-            maxLength={300}
-            required
-            placeholder='Which plans include this?'
-            className='field mt-1'
-          />
-          <button type='submit' disabled={busy} className='btn mt-3 w-full'>
-            Ask
-          </button>
-        </form>
-
-        {usage && usageLine(usage) && (
-          <p className='mt-2.5 font-label text-[0.9375rem] text-muted'>
-            {usageLine(usage)}
-          </p>
-        )}
-
-        <div aria-live='polite' className='mt-6 text-base'>
-          {busy && text === '' && <p className='text-muted'>Reading…</p>}
-
-          {budgetReached && (
-            <p className='note mb-3 font-label'>
-              <strong>Demo mode for today.</strong> The site has used its AI
-              budget for today, so these answers are quotes from the article.
-              The AI is back tomorrow (UTC).
+          {phase === 'done' && budgetReached && (
+            <Note>
+              <strong className='font-semibold text-night'>
+                Demo mode for today.
+              </strong>{' '}
+              The site has used its AI budget for today, so these answers are
+              quotes from the article. The AI is back tomorrow (UTC).
+            </Note>
+          )}
+          {phase === 'done' && outcome?.degraded && (
+            <Note>
+              <strong className='font-semibold text-night'>
+                Fallback mode.
+              </strong>{' '}
+              The AI is not available. This text is quoted from the article.
+            </Note>
+          )}
+          {phase === 'done' && refused && (
+            <p className='text-sm text-[#53515d]'>
+              The AI declined this request. Try a different question.
             </p>
           )}
-
-          {outcome?.degraded && (
-            <p className='note mb-3 font-label'>
-              <strong>Fallback mode.</strong> The AI is not available. This text
-              is quoted from the article.
+          {phase === 'done' && outcome && (
+            <p className='mt-1 text-[0.8125rem] text-dim'>
+              {outcomeLine(outcome)}
             </p>
           )}
-
-          {refused ? (
-            <p>The AI declined this request. Try a different question.</p>
-          ) : (
-            text !== '' && <p className='leading-relaxed'>{text}</p>
-          )}
-
           {error && (
-            <p role='alert' className='alert'>
+            <p
+              role='alert'
+              className='mt-3 text-[0.9375rem] font-semibold text-danger'
+            >
               {error}
             </p>
           )}
 
-          {outcome && !refused && citedParagraphs(outcome).length > 0 && (
-            <div className='mt-4'>
-              <h3 className='sr-only'>Sources in the article</h3>
-              <ul className='flex flex-wrap gap-2'>
-                {citedParagraphs(outcome).map((index) => (
-                  <li key={index}>
-                    <CiteButton
-                      index={index}
-                      pressed={highlight === index}
-                      onShow={showParagraph}
-                    />
-                  </li>
-                ))}
-              </ul>
+          {ideas.length > 0 && (
+            <div className='mt-[19px] border-t border-line pt-[15px]'>
+              <h3 className='mb-[7px] text-sm font-[550] text-[#61606a]'>
+                Suggested questions
+              </h3>
+              {ideas.map((idea) => (
+                <button
+                  key={idea}
+                  type='button'
+                  disabled={busy}
+                  onClick={() => {
+                    // An asked idea leaves the list: keep keyboard focus on
+                    // the page by moving it to the question box.
+                    inputRef.current?.focus();
+                    ask(idea);
+                  }}
+                  className='flex w-full cursor-pointer items-start gap-[9px] py-[7px] text-left text-[0.9375rem] leading-[1.4] font-[550] hover:text-rose-ink disabled:cursor-not-allowed disabled:opacity-60'
+                >
+                  <Icon
+                    name='question'
+                    size={16}
+                    className='mt-0.5 text-[#787481]'
+                  />
+                  {idea}
+                </button>
+              ))}
             </div>
           )}
 
-          {outcome && (
-            <p className='mt-4 border-t border-ink pt-2.5 font-label text-sm text-muted'>
-              {outcomeLine(outcome)}
+          <form
+            onSubmit={handleAsk}
+            className='mt-[15px] rounded-xl border border-[#d6d4de] p-3 focus-within:border-rose focus-within:shadow-[0_0_0_3px_#dc006e12]'
+          >
+            <label htmlFor='question' className='sr-only'>
+              Ask a question about this article
+            </label>
+            <textarea
+              ref={inputRef}
+              id='question'
+              rows={2}
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={onKeyDown}
+              minLength={3}
+              maxLength={300}
+              required
+              placeholder='Ask about this article…'
+              className='block min-h-[58px] w-full resize-y border-0 bg-transparent p-0 text-base leading-[1.4] outline-none placeholder:text-[#71717c]'
+            />
+            <div className='flex items-center justify-between gap-3 text-[0.8125rem] text-dim'>
+              <span>Enter to send</span>
+              <button
+                type='submit'
+                disabled={busy}
+                className={`${PRIMARY} min-h-9! rounded-lg! px-4! text-sm!`}
+              >
+                Ask
+              </button>
+            </div>
+          </form>
+          {usage && usageLine(usage) && (
+            <p className='mt-2.5 text-[0.8125rem] leading-[1.5] text-dim'>
+              {usageLine(usage)}
             </p>
           )}
-        </div>
-
-        {earlier.length > 0 && (
-          <section aria-label='Earlier in this session' className='mt-7'>
-            <h3 className='border-b-2 border-ink pb-1.5 font-label text-base font-bold'>
-              Earlier
-            </h3>
-            <ol className='text-base'>
-              {earlier.map((turn, index) => (
-                <li
-                  // Newest first; the list only grows at the top.
-                  // eslint-disable-next-line react/no-array-index-key
-                  key={earlier.length - index}
-                  className='border-b border-ink'
-                >
-                  <details>
-                    <summary className='cursor-pointer py-2.5 font-label font-semibold'>
-                      {turn.kind === 'ask' ? turn.question : 'Summary'}
-                    </summary>
-                    <div className='pb-3'>
-                      {turn.fallback === true && !turn.refused && (
-                        <p className='mb-1 font-label text-sm font-semibold text-magenta-ink'>
-                          Quoted from the article: no AI wrote this answer.
-                        </p>
-                      )}
-                      <p className='leading-relaxed'>
-                        {turn.refused
-                          ? 'The AI declined this request.'
-                          : turn.answer}
-                      </p>
-                      {turn.citedParagraphs.length > 0 && (
-                        <ul className='mt-2 flex flex-wrap gap-2'>
-                          {turn.citedParagraphs.map((paragraph) => (
-                            <li key={paragraph}>
-                              <CiteButton
-                                index={paragraph}
-                                pressed={highlight === paragraph}
-                                onShow={showParagraph}
-                              />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </details>
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-      </aside>
+        </aside>
+      </div>
       <CapDialog
         open={capOpen}
         limit={usage?.limit ?? null}
@@ -380,29 +582,51 @@ export function ArticleReader({
         onClose={() => setCapOpen(false)}
         turnstileSiteKey={turnstileSiteKey}
       />
+      {toast}
     </main>
   );
 }
 
-/** A citation: shows and highlights the paragraph an answer came from. */
-function CiteButton({
-  index,
-  pressed,
-  onShow,
+function Query({ text }: { text: string }): ReactNode {
+  return (
+    <div className='my-1.5 mb-3 ml-auto w-fit max-w-[94%] rounded-[12px_12px_2px_12px] bg-[#f3f2f6] px-3 py-2.5 text-[0.9375rem] [overflow-wrap:anywhere]'>
+      {text}
+    </div>
+  );
+}
+
+/** A question and its answer, or a summary, with its sources. */
+function Turn({
+  id,
+  turn,
+  cite,
 }: {
-  index: number;
-  pressed: boolean;
-  onShow: (index: number) => void;
+  id: string;
+  turn: ReaderTurn;
+  cite: (index: number) => ReactNode;
 }): ReactNode {
   return (
-    <button
-      type='button'
-      aria-pressed={pressed}
-      aria-label={`From paragraph ${index + 1}`}
-      onClick={() => onShow(index)}
-      className='chip'
-    >
-      From ¶ {index + 1}
-    </button>
+    <>
+      {turn.kind === 'ask' && turn.question && <Query text={turn.question} />}
+      <section id={id} tabIndex={-1} className='mb-4 outline-none'>
+        <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
+          <Icon name='sparkle' size={16} className='text-[#c50060]' />
+          {turn.kind === 'summary' ? 'Summary' : 'Answer'}
+        </h3>
+        {turn.fallback === true && !turn.refused && (
+          <p className='mb-1 text-[0.8125rem] font-semibold text-[#a90c53]'>
+            Quoted from the article: no AI wrote this answer.
+          </p>
+        )}
+        <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
+          {turn.refused ? 'The AI declined this request.' : turn.answer}
+        </p>
+        {turn.citedParagraphs.length > 0 && (
+          <div className='mt-[9px] flex flex-wrap items-center gap-1.5'>
+            {turn.citedParagraphs.map(cite)}
+          </div>
+        )}
+      </section>
+    </>
   );
 }

@@ -10,8 +10,13 @@ import {
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import { utcDay } from '@/lib/usage';
+import { makeUser } from '@/test/server';
 import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
-import { MAX_LESSON_QUESTIONS, QUIZ_ME_MESSAGE } from '@/lib/ai/prompts';
+import {
+  MAX_LESSON_FOLLOWUPS,
+  MAX_LESSON_QUESTIONS,
+  QUIZ_ME_MESSAGE,
+} from '@/lib/ai/prompts';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST } from './route';
@@ -443,7 +448,7 @@ describe('POST /api/ai with Learn lessons', () => {
     });
   });
 
-  it(`refuses question ${MAX_LESSON_QUESTIONS + 1} of a lesson before it uses any cap`, async () => {
+  it(`refuses request ${MAX_LESSON_QUESTIONS + 1} of a lesson, the lesson counted, before it uses any cap`, async () => {
     const owner = 'a5b5c5d5-5555-4555-8555-555555555555';
     const db = await getDb();
     const lesson = await createLesson(
@@ -463,7 +468,7 @@ describe('POST /api/ai with Learn lessons', () => {
       question: null,
       answer: 'Clouds are water.',
     });
-    for (let index = 0; index < MAX_LESSON_QUESTIONS; index += 1) {
+    for (let index = 0; index < MAX_LESSON_FOLLOWUPS; index += 1) {
       await addTurn(db, lesson.id, {
         ...turn,
         kind: 'ask',
@@ -480,6 +485,55 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(full.status).toBe(409);
     expect(await full.json()).toMatchObject({ code: 'lesson_full' });
     expect(await usedToday(owner, '10.0.8.10')).toBe(1);
+  });
+
+  it('lets an admin ask past the lesson limit', async () => {
+    const db = await getDb();
+    const { user: admin, cookie } = await makeUser(
+      db,
+      'lesson-admin@example.com',
+      'admin',
+    );
+    const lesson = await createLesson(
+      db,
+      { kind: 'user', userId: admin.id },
+      'Rivers',
+      'adult',
+    );
+    const turn = { citedParagraphs: [], status: 'ok', fallback: false };
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'lesson',
+      question: null,
+      answer: 'Rivers carry water.',
+    });
+    for (let index = 0; index < MAX_LESSON_FOLLOWUPS; index += 1) {
+      await addTurn(db, lesson.id, {
+        ...turn,
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+      });
+    }
+
+    const response = await POST(
+      new Request('http://localhost/api/ai', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'http://localhost',
+          'x-forwarded-for': '10.0.8.30',
+          cookie,
+        },
+        body: JSON.stringify({
+          kind: 'followup',
+          slug: lesson.article.slug,
+          question: 'One more?',
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    await response.text();
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {

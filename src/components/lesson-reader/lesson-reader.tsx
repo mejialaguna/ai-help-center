@@ -9,16 +9,36 @@ import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
 import {
   LEVELS,
+  MAX_LESSON_FOLLOWUPS,
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
 } from '@/lib/ai/prompts';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
+import { Icon } from '@/components/icons';
+import { PRIMARY, SECONDARY } from '@/components/modal';
 import { QuizCard } from '@/components/quiz-card';
+import { SaveSessionButton } from '@/components/save-session-button';
+import { Speaker } from '@/components/teacher-emblem';
 import { usageLine, useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
+
+/** One-tap follow-ups under the lesson. Each counts as a question. */
+const NUDGES = [
+  { label: 'Explain it more simply', question: 'Explain it more simply.' },
+  { label: 'Give an example', question: 'Give me an example.' },
+  { label: 'Quiz me', question: QUIZ_ME_MESSAGE },
+  { label: 'Go deeper', question: 'Go deeper into this.' },
+];
+
+const NOTE_BOX =
+  'my-[23px] flex items-start gap-3 rounded-[11px] border border-[#e6e3ea] bg-[#f9f8fb] px-[17px] py-[15px] text-[0.9375rem] text-[#4c4b57] max-[700px]:gap-[9px] max-[700px]:p-[13px]';
+const FLAG = 'mb-3 text-sm font-semibold text-[#a60053]';
+const OUTCOME = 'mt-4 border-t border-line pt-2.5 text-sm text-dim';
+const MINE =
+  'my-6 ml-auto w-fit max-w-[83%] rounded-[14px_14px_3px_14px] bg-[#f2f1f5] px-[17px] py-3 whitespace-pre-wrap [overflow-wrap:anywhere]';
 
 /** A saved lesson or follow-up question, oldest first. */
 export interface LessonTurn {
@@ -63,7 +83,7 @@ function Paragraphs({ text }: { text: string }): ReactNode {
     .map((paragraph) => paragraph.trim())
     .filter((paragraph) => paragraph !== '');
   return (
-    <div className='space-y-5'>
+    <div className='space-y-[9px]'>
       {paragraphs.map((paragraph, index) => (
         // Paragraphs of one text never reorder.
         // eslint-disable-next-line react/no-array-index-key
@@ -83,6 +103,7 @@ export function LessonReader({
   level,
   history = [],
   notice,
+  favorite,
   demoMode = false,
   turnstileSiteKey,
 }: {
@@ -93,6 +114,8 @@ export function LessonReader({
   history?: LessonTurn[];
   /** Shown under the title, e.g. how long the lesson is kept. */
   notice?: ReactNode;
+  /** Saved to the owner's favorites. Absent: no Save button. */
+  favorite?: boolean;
   /** True when no AI model is on (AI_PROVIDER=mock). */
   demoMode?: boolean;
   /** Cloudflare Turnstile site key for the account request form. */
@@ -112,6 +135,7 @@ export function LessonReader({
   // another tab used them up.
   const [full, setFull] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  const followupRef = useRef<HTMLTextAreaElement>(null);
 
   async function run(body: LessonRequest): Promise<void> {
     controllerRef.current?.abort();
@@ -149,8 +173,9 @@ export function LessonReader({
             if (event.usage) {
               setUsage(event.usage);
             }
-            // The "Quiz me" button leaves a half-typed question alone.
-            if (body.kind === 'followup' && body.question !== QUIZ_ME_MESSAGE) {
+            // A one-tap follow-up ("Quiz me") leaves a half-typed question
+            // alone.
+            if (body.kind === 'followup' && body.question === question) {
               setQuestion('');
             }
             setPhase('done');
@@ -206,6 +231,12 @@ export function LessonReader({
 
   function handleAsk(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
+    // Enter calls requestSubmit(), which ignores the disabled Send button.
+    // A second request now would cancel the answer still coming in, and
+    // that answer is already paid for.
+    if (phase === 'streaming') {
+      return;
+    }
     void run({ kind: 'followup', slug, question });
   }
 
@@ -220,216 +251,277 @@ export function LessonReader({
   const canRewrite =
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
   const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
-  // The server counts the same turns and refuses past the limit.
+  // The lesson itself is one of the questions. The server counts the same
+  // turns and refuses past the limit. An admin has no limit.
+  const unlimited = usage?.kind === 'admin';
   const questionsLeft = full
     ? 0
-    : Math.max(0, MAX_LESSON_QUESTIONS - followups.length);
+    : unlimited
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, MAX_LESSON_FOLLOWUPS - followups.length);
   const lastWasLesson = pending?.kind === 'lesson';
 
+  const canNudge = canAsk && questionsLeft > 0 && !busy;
+
   return (
-    <main className='pt-10 pb-4'>
-      <p className='font-label text-base font-semibold text-muted'>
-        Lesson · {LEVELS[level].label} level
-      </p>
-      <h1 className='mt-2 max-w-[24ch] text-[clamp(2.25rem,5vw,3.25rem)] leading-[1.05] font-semibold tracking-[-0.02em]'>
+    <main className='mx-auto max-w-[850px] pt-[35px] pb-[50px] font-ui text-base text-night max-[700px]:pt-[23px]'>
+      <div className='mb-[25px] flex items-center justify-between gap-4 max-[700px]:gap-2'>
+        <Speaker />
+        <div className='flex items-center gap-2'>
+          {favorite !== undefined && (
+            <SaveSessionButton
+              slug={slug}
+              favorite={favorite}
+              className='max-[700px]:px-2.5 max-[700px]:text-sm'
+            />
+          )}
+          <Link
+            href='/learn'
+            className={`${SECONDARY} min-h-10! max-[700px]:px-2.5 max-[700px]:text-sm`}
+          >
+            <Icon name='plus' size={17} className='max-[390px]:hidden' />
+            New lesson
+          </Link>
+        </div>
+      </div>
+      <h1 className='font-display text-[clamp(2rem,4vw,3rem)] leading-[1.15] font-bold tracking-[-0.04em] [overflow-wrap:anywhere]'>
         {subject}
       </h1>
-      {notice}
+      <div className='mt-2 mb-4 text-[0.9375rem] text-dim'>
+        <p>Lesson · {LEVELS[level].label} level</p>
+        {notice}
+      </div>
 
       {demoMode && (
-        <p className='note mt-5 max-w-[40rem] font-label text-[0.9375rem]'>
-          <strong>Demo mode: the AI is off.</strong> The lesson and the answers
-          here are placeholders. With the AI on, you get a real lesson.
+        <p className={NOTE_BOX}>
+          <Icon name='info' size={19} className='mt-0.5' />
+          <span>
+            <strong className='text-night'>Demo mode: the AI is off.</strong>{' '}
+            The lesson and the answers here are placeholders. With the AI on,
+            you get a real lesson.
+          </span>
         </p>
       )}
 
       {budgetReached && (
-        <p className='note mt-5 max-w-[40rem] font-label'>
-          <strong>Demo mode for today.</strong> The site has used its AI budget
-          for today. The AI is back tomorrow (UTC).
+        <p className={NOTE_BOX}>
+          <Icon name='info' size={19} className='mt-0.5' />
+          <span>
+            <strong className='text-night'>Demo mode for today.</strong> The
+            site has used its AI budget for today. The AI is back tomorrow
+            (UTC).
+          </span>
         </p>
       )}
 
       <section
         aria-label='Lesson'
         aria-live='polite'
-        className='mt-8 max-w-[38rem] text-[1.1875rem] leading-[1.7]'
+        className='pt-0.5 leading-[1.7]'
       >
-        {streamingLesson ? (
-          text === '' ? (
-            <p className='text-muted'>Writing the lesson…</p>
-          ) : (
-            <Paragraphs text={text} />
-          )
-        ) : (
-          lesson && (
-            <>
-              {lesson.fallback && !lesson.refused && (
-                <p className='mb-3 font-label text-sm font-semibold text-magenta-ink'>
-                  Demo mode wrote this: the AI was not available.
-                </p>
-              )}
-              {lesson.refused ? (
-                <p>The AI declined to teach this subject. Try another one.</p>
+        <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
+          <Speaker />
+          <div className='mt-[9px]'>
+            {streamingLesson ? (
+              text === '' ? (
+                <p className='text-dim'>Writing the lesson…</p>
               ) : (
-                <Paragraphs text={lesson.answer} />
-              )}
-              {lesson.truncated && !lesson.fallback && (
-                <p className='mt-4 font-label text-sm font-semibold text-magenta-ink'>
-                  This lesson was cut short.
-                </p>
-              )}
-              {canRewrite && (
-                <button
-                  type='button'
-                  disabled={busy}
-                  onClick={() => void run({ kind: 'lesson', slug })}
-                  className='btn btn-outline mt-5'
-                >
-                  Write the lesson again
-                </button>
-              )}
-            </>
-          )
-        )}
-        {!lesson && !busy && lastWasLesson && (
-          // The first request failed (error, cap, cut-off stream): there is
-          // no lesson to show, so offer to ask again.
-          <button
-            type='button'
-            onClick={() => void run({ kind: 'lesson', slug })}
-            className='btn btn-outline'
-          >
-            Try again
-          </button>
-        )}
-        {outcome && lastWasLesson && phase === 'done' && (
-          <p className='mt-4 border-t border-ink pt-2.5 font-label text-sm text-muted'>
-            {outcomeLine(outcome, 'Written')}
-          </p>
-        )}
-      </section>
-
-      {(followups.length > 0 || streamingFollowup) && (
-        <section aria-label='Your questions' className='mt-10 max-w-[38rem]'>
-          <h2 className='border-b-2 border-ink pb-1.5 font-label text-base font-bold'>
-            Your questions
-          </h2>
-          <ol className='text-[1.0625rem]'>
-            {followups.map((turn, index) => (
-              <li
-                // Turns only grow at the end.
-                // eslint-disable-next-line react/no-array-index-key
-                key={index}
-                className='border-b border-ink py-4'
+                <Paragraphs text={text} />
+              )
+            ) : (
+              lesson && (
+                <>
+                  {lesson.fallback && !lesson.refused && (
+                    <p className={FLAG}>
+                      Demo mode wrote this: the AI was not available.
+                    </p>
+                  )}
+                  {lesson.refused ? (
+                    <p>
+                      The AI declined to teach this subject. Try another one.
+                    </p>
+                  ) : (
+                    <Paragraphs text={lesson.answer} />
+                  )}
+                  {lesson.truncated && !lesson.fallback && (
+                    <p className={`${FLAG} mt-4`}>This lesson was cut short.</p>
+                  )}
+                  {canRewrite && (
+                    <button
+                      type='button'
+                      disabled={busy}
+                      onClick={() => void run({ kind: 'lesson', slug })}
+                      className={`${SECONDARY} mt-5`}
+                    >
+                      Write the lesson again
+                    </button>
+                  )}
+                </>
+              )
+            )}
+            {!lesson && !busy && lastWasLesson && (
+              // The first request failed (error, cap, cut-off stream): there
+              // is no lesson to show, so offer to ask again.
+              <button
+                type='button'
+                onClick={() => void run({ kind: 'lesson', slug })}
+                className={SECONDARY}
               >
-                <p className='font-label font-semibold'>{turn.question}</p>
+                Try again
+              </button>
+            )}
+            {outcome && lastWasLesson && phase === 'done' && (
+              <p className={OUTCOME}>{outcomeLine(outcome, 'Written')}</p>
+            )}
+          </div>
+        </div>
+
+        {followups.map((turn, index) => (
+          // Turns only grow at the end.
+          // eslint-disable-next-line react/no-array-index-key
+          <div key={index}>
+            <p className={MINE}>{turn.question}</p>
+            <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
+              <Speaker />
+              <div className='mt-[9px]'>
                 {turn.fallback && !turn.refused && (
-                  <p className='mt-1 font-label text-sm font-semibold text-magenta-ink'>
+                  <p className={FLAG}>
                     Demo mode answered: the AI was not available.
                   </p>
                 )}
-                <div className='mt-2 leading-relaxed'>
-                  {turn.refused ? (
-                    <p>
-                      The AI declined this request. Try a different question.
-                    </p>
-                  ) : (
-                    <Paragraphs text={turn.answer} />
-                  )}
-                  {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
-                  {turn.truncated && !turn.fallback && !turn.quiz && (
-                    // A quiz cut off at the output limit has no text at all.
-                    <p className='mt-2 font-label text-sm font-semibold text-magenta-ink'>
-                      This answer was cut short. Ask again.
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
-            {streamingFollowup && (
-              <li className='border-b border-ink py-4' aria-live='polite'>
-                <p className='font-label font-semibold'>
-                  {pending.kind === 'followup' ? pending.question : ''}
-                </p>
-                <div className='mt-2 leading-relaxed'>
-                  {text === '' ? (
-                    <p className='text-muted'>Thinking…</p>
-                  ) : (
-                    <Paragraphs text={text} />
-                  )}
-                </div>
-              </li>
-            )}
-          </ol>
-          {outcome && !lastWasLesson && phase === 'done' && (
-            <p className='mt-2.5 font-label text-sm text-muted'>
-              {outcomeLine(outcome, 'Answered')}
+                {turn.refused ? (
+                  <p>The AI declined this request. Try a different question.</p>
+                ) : (
+                  <Paragraphs text={turn.answer} />
+                )}
+                {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
+                {turn.truncated && !turn.fallback && !turn.quiz && (
+                  // A quiz cut off at the output limit has no text at all.
+                  <p className={`${FLAG} mt-2`}>
+                    This answer was cut short. Ask again.
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+        {streamingFollowup && (
+          <div aria-live='polite'>
+            <p className={MINE}>
+              {pending.kind === 'followup' ? pending.question : ''}
             </p>
-          )}
-        </section>
-      )}
+            <div className='mt-3 mb-[26px]'>
+              <Speaker />
+              <div className='mt-[9px]'>
+                {text === '' ? (
+                  <p className='text-dim'>Thinking…</p>
+                ) : (
+                  <Paragraphs text={text} />
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {outcome && !lastWasLesson && phase === 'done' && (
+          <p className={OUTCOME}>{outcomeLine(outcome, 'Answered')}</p>
+        )}
+      </section>
 
       {error && (
-        <p role='alert' className='alert mt-6 max-w-[38rem]'>
+        <p
+          role='alert'
+          className='my-4 text-[0.9375rem] font-semibold text-danger'
+        >
           {error}
         </p>
       )}
 
       {canAsk && questionsLeft === 0 && (
-        <p className='note mt-10 max-w-[38rem] font-label'>
-          This lesson has had all {MAX_LESSON_QUESTIONS} of its questions.{' '}
-          <Link href='/learn' className='link'>
-            Start a new lesson
-          </Link>{' '}
-          to keep learning.
+        <p className={NOTE_BOX}>
+          <Icon name='info' size={19} className='mt-0.5' />
+          <span>
+            This lesson has had all {MAX_LESSON_QUESTIONS} of its questions.{' '}
+            <Link
+              href='/learn'
+              className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
+            >
+              Start a new lesson
+            </Link>{' '}
+            to keep learning.
+          </span>
         </p>
+      )}
+
+      {canNudge && (
+        <div className='mt-[18px] flex flex-wrap gap-2'>
+          {NUDGES.map((nudge) => (
+            <button
+              key={nudge.label}
+              type='button'
+              onClick={() => {
+                // The nudges hide while the answer comes in: keep keyboard
+                // focus on the page by moving it to the question box.
+                followupRef.current?.focus();
+                void run({ kind: 'followup', slug, question: nudge.question });
+              }}
+              className='min-h-[33px] cursor-pointer rounded-[20px] border border-line px-[13px] py-[7px] text-sm font-medium text-[#46454f] hover:border-[#eda3c9] hover:bg-[#fff6fb] hover:text-[#ad0058]'
+            >
+              {nudge.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {canAsk && questionsLeft > 0 && (
-        <form onSubmit={handleAsk} className='mt-10 max-w-[38rem]'>
-          <label htmlFor='followup' className='label'>
+        <form
+          onSubmit={handleAsk}
+          className='mt-[19px] mb-3 flex items-end gap-3'
+        >
+          <label htmlFor='followup' className='sr-only'>
             Ask a follow-up question
           </label>
-          <input
+          <textarea
+            ref={followupRef}
             id='followup'
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter sends; Shift+Enter starts a new line.
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
             minLength={3}
             maxLength={300}
             required
-            placeholder='Can you give another example?'
-            className='field mt-1'
+            rows={1}
+            placeholder='Ask a follow-up question…'
+            className='block max-h-[150px] min-h-[52px] w-full resize-none rounded-xl border border-[#d6d5db] bg-white px-4 py-[13px] text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none'
           />
-          <div className='mt-3 flex flex-wrap gap-3'>
-            <button type='submit' disabled={busy} className='btn'>
-              Ask
-            </button>
-            <button
-              type='button'
-              disabled={busy}
-              onClick={() =>
-                void run({ kind: 'followup', slug, question: QUIZ_ME_MESSAGE })
-              }
-              className='btn btn-outline'
-            >
-              Quiz me
-            </button>
-          </div>
-          <p className='help mt-3 text-[0.9375rem]'>
-            {questionsLeft} of {MAX_LESSON_QUESTIONS} questions left for this
-            lesson. Ask for a quiz any time, such as &ldquo;Quiz me with 5
-            questions.&rdquo; The AI teaches from what it knows. It has no
-            sources to check, so check important facts elsewhere.
-          </p>
+          <button
+            type='submit'
+            disabled={busy}
+            className={`${PRIMARY} min-h-[52px]! px-[27px]! max-[700px]:px-[15px]`}
+          >
+            Send
+          </button>
         </form>
       )}
 
-      {usage && usageLine(usage) && (
-        <p className='mt-3 font-label text-[0.9375rem] text-muted'>
-          {usageLine(usage)}
-        </p>
-      )}
+      <div className='space-y-1 text-sm text-dim'>
+        {canAsk && questionsLeft > 0 && (
+          <p>
+            {unlimited
+              ? 'No question limit for admins.'
+              : `${questionsLeft} of ${MAX_LESSON_QUESTIONS} questions left for this lesson.`}{' '}
+            Ask for a quiz any time, such as &ldquo;Quiz me with 5
+            questions.&rdquo; The AI teaches from what it knows. It has no
+            sources to check, so check important facts elsewhere.
+          </p>
+        )}
+        {usage && usageLine(usage) && <p>{usageLine(usage)}</p>}
+      </div>
 
       <CapDialog
         open={capOpen}

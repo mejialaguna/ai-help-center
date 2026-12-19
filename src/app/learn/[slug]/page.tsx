@@ -7,10 +7,9 @@ import { notFound } from 'next/navigation';
 import { LessonReader } from '@/components/lesson-reader';
 import type { LessonTurn } from '@/components/lesson-reader';
 import { env } from '@/env';
-import { LEVELS } from '@/lib/ai/prompts';
 import type { LessonLevel } from '@/lib/ai/types';
+import { currentUser, requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
-import { currentOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
 import { getSession, listTurns } from '@/lib/sources/sessions';
 import type { HelpSession } from '@/lib/sources/sessions';
@@ -27,10 +26,17 @@ interface Found {
   level: LessonLevel;
 }
 
-/** The lesson for this browser's owner. One lookup per page render. */
+/**
+ * The signed-in user's lesson. One lookup per page render; the user comes
+ * from currentUser(), which the sign-in check has already run this request
+ * (it is cached per request). Learn is for accounts only, so a visitor's
+ * lesson is not found.
+ */
 const load = cache(async (slug: string): Promise<Found | undefined> => {
   const db = await getDb();
-  const owner = await currentOwner(db);
+  const user = await currentUser();
+  const owner: Owner | null =
+    user && !user.mustChangePassword ? { kind: 'user', userId: user.id } : null;
   const session = await getSession(db, slug, owner);
   if (!session || !owner || session.source.kind !== 'lesson') {
     return undefined;
@@ -54,35 +60,39 @@ export async function generateMetadata({
     : {};
 }
 
-function SourceLine({ session, owner, level }: Found): ReactNode {
+function SourceLine({ session, owner }: Found): ReactNode {
   return (
-    <div className='mt-5 max-w-[38rem] border-t border-ink pt-3 font-label text-[1.0625rem] text-muted'>
-      <p>
-        Lesson · {LEVELS[level].label} level. Kept until{' '}
-        <time dateTime={session.expiresAt.toISOString()}>
-          {session.expiresAt.toLocaleString('en-US', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-            timeZone: 'UTC',
-          })}{' '}
-          UTC
-        </time>{' '}
-        in{' '}
-        <Link href='/sessions' className='link text-ink'>
-          My sessions
-        </Link>
-        .
-        {owner.kind === 'visitor' &&
-          ' Sign in to keep your sessions for 30 days.'}
-      </p>
-    </div>
+    <p>
+      Kept until{' '}
+      <time dateTime={session.expiresAt.toISOString()}>
+        {session.expiresAt.toLocaleString('en-US', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+          timeZone: 'UTC',
+        })}{' '}
+        UTC
+      </time>{' '}
+      in{' '}
+      <Link
+        href='/sessions'
+        className='font-[550] text-night underline underline-offset-[3px] hover:text-[#b00056]'
+      >
+        My sessions
+      </Link>
+      .
+      {owner.kind === 'visitor' &&
+        ' Sign in to keep your sessions for 30 days.'}
+    </p>
   );
 }
 
 export default async function LessonPage({
   params,
 }: PageProps): Promise<ReactNode> {
-  const found = await load((await params).slug);
+  const { slug } = await params;
+  // Learn is for signed-in accounts only.
+  await requireUser(`/learn/${slug}`);
+  const found = await load(slug);
   if (!found) {
     notFound();
   }
@@ -110,6 +120,7 @@ export default async function LessonPage({
       level={level}
       history={history}
       notice={<SourceLine {...found} />}
+      favorite={session.favorite}
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
     />

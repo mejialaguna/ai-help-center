@@ -24,8 +24,8 @@ function Question({
   const answered = picked !== undefined;
   const right = picked === question.answer;
   return (
-    <li className='border-t border-ink py-4 first:border-t-0 first:pt-0'>
-      <p className='font-label text-sm font-semibold text-muted'>
+    <li className='border-t border-line py-4 first:border-t-0 first:pt-0'>
+      <p className='text-sm font-semibold text-dim'>
         Question {number} of {total}
       </p>
       <p className='mt-1 font-semibold'>{question.question}</p>
@@ -40,7 +40,7 @@ function Question({
                 <button
                   type='button'
                   onClick={() => onPick(index)}
-                  className='w-full border-2 border-ink px-3 py-2 text-left font-label hover:bg-ink hover:text-sheet'
+                  className='w-full cursor-pointer rounded-[9px] border border-[#d6d5db] bg-white px-3.5 py-2.5 text-left font-[550] hover:border-[#eda3c9] hover:bg-[#fff6fb] hover:text-[#ad0058]'
                 >
                   {label}
                 </button>
@@ -53,24 +53,20 @@ function Question({
             <li
               // eslint-disable-next-line react/no-array-index-key
               key={index}
-              className={`border-2 px-3 py-2 font-label ${
+              className={`rounded-[9px] border px-3.5 py-2.5 font-[550] ${
                 isAnswer
-                  ? 'border-cyan-ink'
+                  ? 'border-[#8fd3b6] bg-[#e0f6ed] text-[#106650]'
                   : isPicked
-                    ? 'border-error'
-                    : 'border-cyan-rule text-muted'
+                    ? 'border-[#f0b4b8] bg-[#fdeeee] text-danger'
+                    : 'border-line text-dim'
               }`}
             >
               {label}
               {isAnswer && (
-                <span className='ml-2 font-semibold text-cyan-ink'>
-                  — right answer
-                </span>
+                <span className='ml-2 font-semibold'>— right answer</span>
               )}
               {isPicked && !isAnswer && (
-                <span className='ml-2 font-semibold text-error'>
-                  — your answer
-                </span>
+                <span className='ml-2 font-semibold'>— your answer</span>
               )}
             </li>
           );
@@ -78,7 +74,7 @@ function Question({
       </ul>
       {answered && (
         <p className='mt-3' role='status'>
-          <strong className={right ? 'text-cyan-ink' : 'text-error'}>
+          <strong className={right ? 'text-[#106650]' : 'text-danger'}>
             {right ? 'Right.' : 'Not quite.'}
           </strong>{' '}
           {question.why}
@@ -103,7 +99,7 @@ export function QuizCard({ quiz }: { quiz: Quiz }): ReactNode {
   return (
     <section
       aria-label='Quiz'
-      className='mt-3 border-2 border-ink p-4 text-[1.0625rem]'
+      className='mt-4 rounded-xl border border-line bg-[#fbfafc] p-4 text-[0.9375rem]'
     >
       <ol>
         {quiz.questions.map((question, index) => (
@@ -126,7 +122,7 @@ export function QuizCard({ quiz }: { quiz: Quiz }): ReactNode {
         ))}
       </ol>
       {answered === total && (
-        <p className='mt-2 border-t-2 border-ink pt-3 font-label font-bold'>
+        <p className='mt-2 border-t border-line pt-3 font-semibold'>
           You got {right} of {total} right.
         </p>
       )}
