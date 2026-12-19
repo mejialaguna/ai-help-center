@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+/* Tooling notes (Claude skills and plugins) quote class names as examples,
+   such as `max-[…]:hidden`. Scanned, they make invalid CSS. */
+@source not '../../.claude';
 
 /*
  * The "proof sheet" look, after a printer's proof: black ink on white,
