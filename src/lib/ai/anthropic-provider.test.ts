@@ -267,7 +267,7 @@ describe('anthropicProvider', () => {
     );
     expect(stream.mock.lastCall?.[0]).toMatchObject({
       tools: [QUIZ_TOOL],
-      tool_choice: { type: 'auto' },
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true },
       cache_control: { type: 'ephemeral' },
     });
     expect(QUIZ_TOOL).toMatchObject({

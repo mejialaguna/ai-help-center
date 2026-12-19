@@ -246,7 +246,11 @@ function lessonRequest(task: LessonTask): MessageParams {
     // Every Learn request sends the same tool and system prompt, so that
     // prefix is cached across learners. A lesson must be text: 'none'.
     tools: [QUIZ_TOOL],
-    tool_choice: { type: task.kind === 'lesson' ? 'none' : 'auto' },
+    // At most one quiz per reply: the page shows and saves one.
+    tool_choice:
+      task.kind === 'lesson'
+        ? { type: 'none' }
+        : { type: 'auto', disable_parallel_tool_use: true },
     // The chat grows by one exchange a request and is sent whole each time.
     // This caches it up to the last message, so the next request reads the
     // earlier turns from the cache.
