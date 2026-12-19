@@ -174,6 +174,10 @@ export const helpSessions = pgTable(
       enum: ['url', 'text', 'lesson'],
     }).notNull(),
     sourceUrl: text('source_url'),
+    // A web page's writer and publish day, from its metadata. Null: not
+    // found, a paste, a lesson, or a session from before this was kept.
+    author: text('author'),
+    publishedOn: date('published_on'),
     paragraphs: jsonb('paragraphs').$type<string[]>().notNull(),
     keptChars: integer('kept_chars').notNull(),
     totalChars: integer('total_chars').notNull(),

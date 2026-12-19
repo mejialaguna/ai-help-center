@@ -12,6 +12,13 @@ export interface Article {
   intro: string;
   /** Absent for a page a visitor brought. */
   updated?: string;
+  /**
+   * A visitor's web page: its writer and publish day (YYYY-MM-DD), from the
+   * page's metadata, when found. Shown to the reader; the AI does not get
+   * them.
+   */
+  author?: string;
+  published?: string;
   /** One-tap questions the article answers. Absent for a visitor's page. */
   suggestions?: string[];
   paragraphs: string[];

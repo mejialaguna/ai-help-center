@@ -72,6 +72,36 @@ describe('ArticleReader', () => {
     );
   });
 
+  it("shows a web page's writer and publish day under the title", () => {
+    const page = {
+      slug: 'committee-abc',
+      section: 'news.example.com',
+      title: 'Committee named',
+      intro: '',
+      paragraphs: ['The mayor named a committee.'],
+      author: 'Jane Doe',
+      published: '2026-12-18',
+    };
+    const { rerender } = render(<ArticleReader article={page} />);
+    expect(
+      screen.getByText((_, element) => {
+        return (
+          element?.tagName === 'P' &&
+          element.textContent === 'By Jane Doe · Published Dec 18, 2026'
+        );
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Dec 18, 2026')).toHaveAttribute(
+      'datetime',
+      '2026-12-18',
+    );
+
+    // Only what the page gave: a writer alone, or nothing at all.
+    rerender(<ArticleReader article={{ ...page, published: undefined }} />);
+    expect(screen.getByText('By Jane Doe')).toBeInTheDocument();
+    expect(screen.queryByText(/Published/)).not.toBeInTheDocument();
+  });
+
   it('never shows the name of the AI model', async () => {
     respondWith([
       { type: 'text', text: 'Reminders are off by default.' },
