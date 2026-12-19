@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import { recordMetric } from '@/lib/metrics';
 import type { MetricEvent } from '@/lib/metrics';
@@ -17,6 +18,18 @@ jest.mock('@/lib/dashboard-data', () => ({
       budgetUsd: 2,
       pendingRequests: 1,
     }),
+}));
+
+// requireUser sends a visitor to sign in; that has its own tests. Here it
+// answers with a signed-in account.
+const mockUser = jest.fn<Promise<{ role: 'user' | 'admin' }>, []>();
+jest.mock('@/lib/current-user', () => ({
+  requireUser: () => mockUser(),
+}));
+jest.mock('next/navigation', () => ({
+  notFound: () => {
+    throw new Error('not found');
+  },
 }));
 
 const usage = {
@@ -48,27 +61,59 @@ function modelCall(
   };
 }
 
-function tile(label: string): HTMLElement {
-  // The tiles come before the table, and a table cell can repeat a label.
+function card(label: string): HTMLElement {
   const parent = screen.getAllByText(label)[0]?.parentElement;
   if (!parent) {
-    throw new Error(`No tile for ${label}`);
+    throw new Error(`No card for ${label}`);
   }
   return parent;
+}
+
+async function showThisServer(): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: 'This server' }));
 }
 
 beforeEach(() => {
   // The metrics live on globalThis, so each test starts from none.
   delete (globalThis as { __aiMetrics?: unknown }).__aiMetrics;
+  mockUser.mockResolvedValue({ role: 'admin' });
 });
 
 describe('DashboardPage', () => {
-  it('says so when there are no requests yet', async () => {
+  it('opens on the event log from the database', async () => {
     render(await DashboardPage());
 
-    expect(screen.getByText(/No requests yet/)).toBeInTheDocument();
-    expect(within(tile('Requests')).getByText('0')).toBeInTheDocument();
-    expect(within(tile('Cache hit rate')).getByText('—')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All servers' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(card('Daily spend')).getByText('$0.50')).toBeInTheDocument();
+    expect(card('Daily spend')).toHaveTextContent('of $2.00 today');
+    expect(card('Daily spend')).toHaveTextContent('25%');
+    expect(within(card('AI requests')).getByText('9')).toBeInTheDocument();
+    expect(within(card('Pending requests')).getByText('1')).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: /AI requests/ });
+    expect(row).toHaveTextContent('2 cap reached');
+  });
+
+  it('opens for an admin only, with a link to the account requests', async () => {
+    mockUser.mockResolvedValue({ role: 'user' });
+    await expect(DashboardPage()).rejects.toThrow('not found');
+
+    mockUser.mockResolvedValue({ role: 'admin' });
+    render(await DashboardPage());
+    expect(
+      screen.getByRole('link', { name: 'Review accounts' }),
+    ).toHaveAttribute('href', '/admin/requests');
+  });
+
+  it('says so when this server has no requests yet', async () => {
+    render(await DashboardPage());
+    await showThisServer();
+
+    expect(screen.getByText('No requests yet')).toBeInTheDocument();
+    expect(within(card('Requests')).getByText('0')).toBeInTheDocument();
+    expect(within(card('Cache hit rate')).getByText('—')).toBeInTheDocument();
   });
 
   it('shows cost, speed, cache, and limit numbers for real traffic', async () => {
@@ -83,27 +128,33 @@ describe('DashboardPage', () => {
     });
 
     render(await DashboardPage());
+    await showThisServer();
 
-    expect(within(tile('Requests')).getByText('4')).toBeInTheDocument();
-    expect(within(tile('Cache hit rate')).getByText('33%')).toBeInTheDocument();
+    expect(within(card('Requests')).getByText('4')).toBeInTheDocument();
+    expect(within(card('Cache hit rate')).getByText('33%')).toBeInTheDocument();
     expect(
-      within(tile('Median response time')).getByText('1000 ms'),
+      within(card('Median response')).getByText('1.00 s'),
     ).toBeInTheDocument();
-    expect(within(tile('Total cost')).getByText('$0.0200')).toBeInTheDocument();
-    expect(within(tile('Rate limited')).getByText('1')).toBeInTheDocument();
-    // The first table is the in-memory request list: a header and 4 rows.
-    const [recent] = screen.getAllByRole('table');
-    expect(within(recent as HTMLElement).getAllByRole('row')).toHaveLength(5);
+    expect(within(card('Total cost')).getByText('$0.0200')).toBeInTheDocument();
+    expect(
+      screen.getByText('Rate limited', { selector: 'strong' }),
+    ).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Recent requests' });
+    // A header and 4 rows.
+    expect(within(table).getAllByRole('row')).toHaveLength(5);
+    expect(within(table).getByText('Cache hit')).toBeInTheDocument();
+    expect(within(table).getAllByText('900 / 40')).toHaveLength(3);
   });
 
   it('does not show a false $0 when the model has no known price', async () => {
     recordMetric(modelCall({ model: 'some-future-model', costUsd: null }));
 
     render(await DashboardPage());
+    await showThisServer();
 
-    expect(within(tile('Total cost')).getByText('—')).toBeInTheDocument();
+    expect(within(card('Total cost')).getByText('—')).toBeInTheDocument();
     expect(
-      within(tile('Total cost')).getByText(
+      within(card('Total cost')).getByText(
         'Not counted: 1 AI calls with no known price',
       ),
     ).toBeInTheDocument();
@@ -114,22 +165,10 @@ describe('DashboardPage', () => {
     recordMetric(modelCall({ model: 'claude-sonnet-5-5' }));
 
     const { container } = render(await DashboardPage());
+    await showThisServer();
 
     expect(container.textContent).not.toMatch(/claude|haiku|sonnet|opus/i);
-    const [recent] = screen.getAllByRole('table');
-    expect(
-      within(recent as HTMLElement).getAllByRole('cell', { name: 'AI' }),
-    ).toHaveLength(2);
-  });
-
-  it('shows the event log, spend, and pending requests from the database', async () => {
-    render(await DashboardPage());
-    const section = screen.getByRole('region', {
-      name: 'Last 24 hours, all servers',
-    });
-    expect(section).toHaveTextContent('$0.50 of the $2.00 daily budget');
-    expect(section).toHaveTextContent('Pending account requests: 1');
-    const row = within(section).getByRole('row', { name: /AI requests/ });
-    expect(row).toHaveTextContent('ok 7, cap_reached 2');
+    const table = screen.getByRole('table', { name: 'Recent requests' });
+    expect(within(table).getAllByText('AI answer')).toHaveLength(2);
   });
 });

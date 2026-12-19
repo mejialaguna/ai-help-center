@@ -1,13 +1,10 @@
 import type { ReactNode } from 'react';
 
 import { cookies } from 'next/headers';
+import Image from 'next/image';
 import { redirect } from 'next/navigation';
 
-import { OwnPasswordChange } from '@/components/own-password-change';
-import { RequestActions } from '@/components/request-actions';
-import { ResetPasswordButton } from '@/components/reset-password-button';
-import { UserBudgetControl } from '@/components/user-budget-control';
-import { UserSeatControls } from '@/components/user-seat-controls';
+import { AccountRequests } from '@/components/account-requests';
 import {
   adminFromCookieHeader,
   listAccountRequests,
@@ -27,18 +24,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const STATUS_STYLE = {
-  pending: 'border-2 border-magenta text-magenta-ink',
-  approved: 'border-2 border-cyan text-cyan-ink',
-  denied: 'border border-muted text-muted',
-} as const;
-
-const KIND_LABEL = { seat: 'New seat', reset: 'Password reset' } as const;
-
-function when(date: Date): string {
-  return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
-}
-
 export default async function AdminRequestsPage(): Promise<ReactNode> {
   const db = await getDb();
   const cookieHeader = (await cookies()).toString();
@@ -51,145 +36,68 @@ export default async function AdminRequestsPage(): Promise<ReactNode> {
     listAccountRequests(db),
     listUsers(db, utcDay()),
   ]);
-  const pending = requests.filter((request) => request.status === 'pending');
+  // A user's Reset password opens their pending reset request, if any.
+  const pendingReset = new Map(
+    requests
+      .filter(
+        (request) => request.status === 'pending' && request.kind === 'reset',
+      )
+      .map((request) => [request.email.toLowerCase(), request.id]),
+  );
 
   return (
-    <main className='pt-10 pb-4'>
-      <h1 className='page-title'>Account requests</h1>
-      <p className='mt-4 max-w-[44rem] text-[1.1875rem] leading-relaxed'>
-        Signed in as {admin.username}. {pending.length} pending. Approving a new
-        seat creates the account with a username and a temporary password.
-        Approving a password reset gives the account a new temporary password.
-      </p>
-
-      {requests.length === 0 ? (
-        <p className='mt-6'>No requests yet.</p>
-      ) : (
-        <div className='mt-6 overflow-x-auto'>
-          <table className='data-table'>
-            <thead>
-              <tr>
-                <th scope='col'>Email</th>
-                <th scope='col'>Type</th>
-                <th scope='col'>Asked</th>
-                <th scope='col'>Status</th>
-                <th scope='col'>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  {/* Plain text: React escapes it, so an address cannot inject HTML. */}
-                  <td className='break-all'>{request.email}</td>
-                  <td className='whitespace-nowrap'>
-                    {KIND_LABEL[request.kind]}
-                  </td>
-                  <td className='whitespace-nowrap'>
-                    {when(request.createdAt)}
-                  </td>
-                  <td>
-                    <span
-                      className={`inline-block px-2 py-0.5 text-[0.9375rem] font-semibold ${STATUS_STYLE[request.status]}`}
-                    >
-                      {request.status}
-                    </span>
-                  </td>
-                  <td>
-                    {request.status === 'pending' ? (
-                      <RequestActions id={request.id} />
-                    ) : (
-                      request.decidedAt && when(request.decidedAt)
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <main className='mx-auto max-w-[1080px] pb-[50px] font-ui text-base text-night'>
+      <section className='flex items-center justify-between gap-6 pt-8 pb-[18px] max-[1020px]:py-[38px] max-[820px]:gap-2 max-[760px]:pb-6 max-[640px]:relative max-[640px]:block max-[640px]:pt-[33px] max-[640px]:pb-5'>
+        <div>
+          <h1 className='mb-[13px] font-display text-[clamp(3rem,5.1vw,4rem)] leading-[1.1] font-bold tracking-[-0.052em] text-[#131216] max-[640px]:mb-5 max-[640px]:max-w-[72%] max-[640px]:text-[clamp(1.85rem,7.7vw,2.75rem)] max-[640px]:tracking-[-0.047em]'>
+            Account requests
+          </h1>
+          <p className='text-[1.0625rem] leading-[1.6] tracking-[-0.01em] text-[#575662] max-[820px]:text-base'>
+            Review new seats and password resets, and manage user access. Signed
+            in as{' '}
+            <strong className='font-semibold text-night'>
+              {admin.username}
+            </strong>
+            .
+          </p>
         </div>
-      )}
-
-      <h2 className='section-title mt-14'>Users</h2>
-      <p className='help mt-2'>
-        A user who forgot their password gets a new temporary one here. Each
-        user has a daily AI allowance: {env.USER_DAILY_LIMIT} requests or a
-        dollar amount, whichever runs out first. It refills at midnight UTC.
-        Change one user&apos;s dollar amount here; it applies from their next
-        request.
-      </p>
-      {people.length === 0 ? (
-        <p className='mt-4'>No users yet.</p>
-      ) : (
-        <div className='mt-4 overflow-x-auto'>
-          <table className='data-table'>
-            <thead>
-              <tr>
-                <th scope='col'>Username</th>
-                <th scope='col'>Email</th>
-                <th scope='col'>Role</th>
-                <th scope='col'>Password</th>
-                <th scope='col'>Daily AI allowance</th>
-                <th scope='col'>Seat</th>
-                <th scope='col'>Delete</th>
-              </tr>
-            </thead>
-            <tbody>
-              {people.map((person) => (
-                <tr key={person.id}>
-                  <td className='font-semibold'>{person.username ?? '—'}</td>
-                  <td className='break-all'>{person.email}</td>
-                  <td>{person.role}</td>
-                  <td>
-                    {person.id === admin.id ? (
-                      <OwnPasswordChange />
-                    ) : person.role === 'admin' ? (
-                      // One admin cannot reset another's password.
-                      <p className='text-[0.9375rem] text-muted'>
-                        Reset with <code>npm run admin:create</code>
-                      </p>
-                    ) : (
-                      <div className='space-y-1'>
-                        {person.mustChangePassword && (
-                          <p className='text-[0.9375rem] font-semibold text-magenta-ink'>
-                            Still on a temporary password
-                          </p>
-                        )}
-                        <ResetPasswordButton
-                          userId={person.id}
-                          username={person.username ?? person.email}
-                        />
-                      </div>
-                    )}
-                  </td>
-                  {person.role === 'admin' ? (
-                    <td className='text-[0.9375rem] text-muted'>No cap</td>
-                  ) : (
-                    <UserBudgetControl
-                      userId={person.id}
-                      username={person.username ?? person.email}
-                      budgetUsd={person.dailyBudgetUsd}
-                      spentUsd={person.spentTodayUsd}
-                      custom={person.customBudget}
-                      defaultUsd={env.USER_DAILY_BUDGET_USD}
-                    />
-                  )}
-                  {person.role === 'admin' ? (
-                    // Admin accounts are protected: no seat change, no delete.
-                    <td colSpan={2} className='text-[0.9375rem] text-muted'>
-                      Admin seats are always active
-                    </td>
-                  ) : (
-                    <UserSeatControls
-                      userId={person.id}
-                      username={person.username ?? person.email}
-                      active={person.deactivatedAt === null}
-                    />
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        <Image
+          src='/admin-hero.svg'
+          alt=''
+          width={294}
+          height={146}
+          priority
+          className='mr-[2.4%] h-auto w-[28%] max-w-[300px] flex-none max-[1020px]:mr-0 max-[820px]:w-[30%] max-[640px]:absolute max-[640px]:top-[22px] max-[640px]:right-0 max-[640px]:w-[25%] max-[640px]:max-w-[117px]'
+        />
+      </section>
+      <AccountRequests
+        requests={requests.map((request) => ({
+          id: request.id,
+          email: request.email,
+          kind: request.kind,
+          status: request.status,
+          createdAt: request.createdAt.getTime(),
+          decidedAt: request.decidedAt?.getTime() ?? null,
+        }))}
+        users={people.map((person) => ({
+          id: person.id,
+          username: person.username,
+          email: person.email,
+          role: person.role,
+          mustChangePassword: person.mustChangePassword,
+          active: person.deactivatedAt === null,
+          dailyBudgetUsd: person.dailyBudgetUsd,
+          customBudget: person.customBudget,
+          spentTodayUsd: person.spentTodayUsd,
+          self: person.id === admin.id,
+          pendingResetId:
+            person.role === 'admin'
+              ? null
+              : (pendingReset.get(person.email.toLowerCase()) ?? null),
+        }))}
+        defaultUsd={env.USER_DAILY_BUDGET_USD}
+        dailyLimit={env.USER_DAILY_LIMIT}
+      />
     </main>
   );
 }
