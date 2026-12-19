@@ -1,10 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { Icon } from '@/components/icons';
+import { Modal, PRIMARY, SECONDARY } from '@/components/modal';
+import { getArticle } from '@/content/articles';
 import {
   MAX_DOCUMENT_CHARS,
   MAX_PASTE_CHARS,
@@ -17,6 +20,19 @@ function count(value: number): string {
 
 type Mode = 'url' | 'text';
 
+/** The sample: the refunds article of the made-up Fernhill help center. */
+const SAMPLE_TEXT = (getArticle('refunds-credit-notes')?.paragraphs ?? []).join(
+  '\n\n',
+);
+
+const TEXT_BUTTON =
+  'cursor-pointer font-[550] underline underline-offset-[3px] hover:text-rose-ink';
+
+/**
+ * Starts a session from a web page or pasted text, then opens it. A page
+ * that cannot be read offers the paste box; a read in progress can be
+ * cancelled.
+ */
 export function StartSessionForm(): ReactNode {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('url');
@@ -24,9 +40,44 @@ export function StartSessionForm(): ReactNode {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmSample, setConfirmSample] = useState(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const urlRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
+  function choose(next: Mode, focus = false): void {
+    setMode(next);
+    setError(null);
+    if (focus) {
+      // After the field for this mode is on the page.
+      setTimeout(() =>
+        (next === 'url' ? urlRef.current : textRef.current)?.focus(),
+      );
+    }
+  }
+
+  function fillSample(): void {
+    setConfirmSample(false);
+    setMode('text');
+    setText(SAMPLE_TEXT);
+    setError(null);
+    setTimeout(() => textRef.current?.focus());
+  }
+
+  function cancel(): void {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setBusy(false);
+    urlRef.current?.focus();
+  }
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setBusy(true);
     setError(null);
     try {
@@ -36,6 +87,7 @@ export function StartSessionForm(): ReactNode {
         body: JSON.stringify(
           mode === 'url' ? { type: 'url', url } : { type: 'text', text },
         ),
+        signal: controller.signal,
       });
       const payload = (await response.json().catch(() => null)) as {
         slug?: string;
@@ -48,100 +100,249 @@ export function StartSessionForm(): ReactNode {
       }
       router.push(`/help/${payload.slug}`);
     } catch {
-      setError('The request failed. Check your connection and try again.');
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        setError('The request failed. Check your connection and try again.');
+        setBusy(false);
+      }
     }
   }
 
   return (
-    <form onSubmit={(event) => void start(event)}>
-      <div role='group' aria-label='What to read' className='flex gap-7'>
-        <button
-          type='button'
-          aria-pressed={mode === 'url'}
-          onClick={() => setMode('url')}
-          className='choice'
-        >
-          A web page
-        </button>
-        <button
-          type='button'
-          aria-pressed={mode === 'text'}
-          onClick={() => setMode('text')}
-          className='choice'
-        >
-          Text you paste
-        </button>
-      </div>
-
-      {mode === 'url' ? (
-        <div className='mt-5'>
-          <label htmlFor='source-url' className='label'>
-            Web page address
-          </label>
-          <input
-            id='source-url'
-            type='url'
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            required
-            maxLength={2048}
-            placeholder='https://example.com/help/refunds'
-            className='field mt-1'
-          />
-          <p className='help mt-2.5'>
-            The page is read once and its main text kept. Pages behind a login,
-            or built with JavaScript, will not work. Paste their text instead.
-          </p>
+    <>
+      <form
+        onSubmit={(event) => void start(event)}
+        aria-busy={busy}
+        className='rounded-2xl border border-[#dedce4] shadow-[0_4px_18px_#21132706]'
+      >
+        <div className='flex items-center justify-between gap-2.5 border-b border-line px-[26px] max-[640px]:px-[15px] max-[380px]:gap-[3px] max-[380px]:px-2.5'>
+          <div
+            role='group'
+            aria-label='Choose a source'
+            className='flex gap-7 max-[640px]:gap-4 max-[380px]:gap-[9px]'
+          >
+            {(
+              [
+                { value: 'url', label: 'Web page', icon: 'web' },
+                { value: 'text', label: 'Paste text', icon: 'text' },
+              ] as const
+            ).map(({ value, label, icon }) => (
+              <button
+                key={value}
+                type='button'
+                aria-pressed={mode === value}
+                onClick={() => choose(value)}
+                className='group relative inline-flex min-h-[61px] cursor-pointer items-center gap-[9px] px-px whitespace-nowrap text-[#5d5a68] hover:text-rose-ink aria-pressed:font-[650] aria-pressed:text-night aria-pressed:after:absolute aria-pressed:after:inset-x-0 aria-pressed:after:-bottom-px aria-pressed:after:h-[3px] aria-pressed:after:bg-rose aria-pressed:after:content-[""] max-[640px]:min-h-[52px] max-[640px]:gap-1.5 max-[640px]:text-sm max-[380px]:text-[0.8125rem]'
+              >
+                <Icon
+                  name={icon}
+                  className='group-aria-pressed:text-rose max-[640px]:h-4 max-[640px]:w-4 max-[480px]:hidden'
+                />
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type='button'
+            onClick={() =>
+              text.trim() ? setConfirmSample(true) : fillSample()
+            }
+            className='min-h-10 cursor-pointer text-sm font-[550] text-[#55515f] underline decoration-[#bdbbc3] underline-offset-4 hover:text-rose-ink max-[640px]:text-[0.8125rem]'
+          >
+            Use a sample
+          </button>
         </div>
-      ) : (
-        <div className='mt-5'>
-          <label htmlFor='source-text' className='label'>
-            Text to read
-          </label>
-          <textarea
-            id='source-text'
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            required
-            minLength={MIN_DOCUMENT_CHARS}
-            // Above the AI limit on purpose: the server cuts the extra and the
-            // page warns. A browser cut at the AI limit would be silent.
-            maxLength={MAX_PASTE_CHARS}
-            aria-describedby='source-text-count'
-            rows={8}
-            placeholder='Paste a help article, a policy or a README.'
-            className='field-box mt-1.5 resize-y'
-          />
-          <p id='source-text-count' className='help mt-2'>
-            {count(text.length)} / {count(MAX_DOCUMENT_CHARS)} characters. A
-            blank line starts a new paragraph.
-          </p>
-          {text.length > MAX_DOCUMENT_CHARS && (
-            <p role='status' className='note mt-3 font-label text-[1.0625rem]'>
-              This text is longer than the {count(MAX_DOCUMENT_CHARS)}-character
-              limit. The AI reads only about the first{' '}
-              {count(MAX_DOCUMENT_CHARS)} characters. To use a later part, paste
-              only that part.
+
+        <div className='px-[26px] pt-[23px] pb-6 max-[820px]:p-5 max-[640px]:px-[15px] max-[640px]:py-[18px]'>
+          {mode === 'url' ? (
+            <>
+              <label
+                htmlFor='source-url'
+                className='block text-[0.96875rem] leading-[1.4] font-semibold'
+              >
+                Web page address
+              </label>
+              <div className='mt-2.5 flex items-center gap-3 max-[640px]:grid max-[640px]:grid-cols-1 max-[640px]:gap-[11px]'>
+                <div
+                  className={`flex h-[54px] min-w-0 flex-1 items-center gap-3 rounded-[10px] border px-4 text-[#75727f] focus-within:border-rose focus-within:shadow-[0_0_0_3px_#dc006e12] max-[640px]:h-12 max-[640px]:gap-2 max-[640px]:px-3 ${
+                    error ? 'border-danger' : 'border-[#8f8d99]'
+                  }`}
+                >
+                  <Icon name='chain' />
+                  <input
+                    ref={urlRef}
+                    id='source-url'
+                    type='url'
+                    inputMode='url'
+                    autoComplete='off'
+                    autoCapitalize='off'
+                    spellCheck={false}
+                    value={url}
+                    onChange={(event) => {
+                      setUrl(event.target.value);
+                      setError(null);
+                    }}
+                    required
+                    maxLength={2048}
+                    aria-invalid={error !== null}
+                    aria-describedby='source-url-tip'
+                    placeholder='https://example.com/help/refunds'
+                    className='h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-night outline-hidden placeholder:text-[#787582]'
+                  />
+                </div>
+                <button
+                  type='submit'
+                  disabled={busy}
+                  className={`${PRIMARY} min-h-[54px]! whitespace-nowrap max-[640px]:min-h-12`}
+                >
+                  {busy ? 'Reading…' : 'Start session'}
+                </button>
+              </div>
+              <p
+                id='source-url-tip'
+                className='mt-3 text-sm leading-[1.55] text-dim max-[380px]:text-[0.8125rem]'
+              >
+                The page is read once and its main text kept. If it needs a
+                login or builds its text with JavaScript,{' '}
+                <button
+                  type='button'
+                  onClick={() => choose('text', true)}
+                  className={TEXT_BUTTON}
+                >
+                  paste the text instead
+                </button>
+                .
+              </p>
+            </>
+          ) : (
+            <>
+              <div className='flex items-center justify-between gap-3.5'>
+                <label
+                  htmlFor='source-text'
+                  className='block text-[0.96875rem] leading-[1.4] font-semibold'
+                >
+                  Your text
+                </label>
+                <span
+                  id='source-text-count'
+                  className='text-sm text-dim tabular-nums max-[380px]:text-[0.8125rem]'
+                >
+                  {count(text.length)} / {count(MAX_DOCUMENT_CHARS)}
+                </span>
+              </div>
+              <textarea
+                ref={textRef}
+                id='source-text'
+                value={text}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  setError(null);
+                }}
+                required
+                minLength={MIN_DOCUMENT_CHARS}
+                // Above the AI limit on purpose: the server cuts the extra and
+                // the page warns. A browser cut at the AI limit would be
+                // silent.
+                maxLength={MAX_PASTE_CHARS}
+                aria-invalid={error !== null}
+                aria-describedby='source-text-count source-text-tip'
+                rows={6}
+                placeholder='Paste an article, a policy or a README…'
+                className={`mt-2.5 block w-full resize-y rounded-[10px] border px-4 py-3 text-base leading-[1.55] outline-hidden placeholder:text-[#787582] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] ${
+                  error ? 'border-danger' : 'border-[#8f8d99]'
+                }`}
+              />
+              <p
+                id='source-text-tip'
+                className='mt-2 text-sm leading-[1.55] text-dim'
+              >
+                A blank line starts a new paragraph.
+              </p>
+              {text.length > MAX_DOCUMENT_CHARS && (
+                <p
+                  role='status'
+                  className='mt-3 border-l-[3px] border-rose pl-3 text-sm leading-[1.55] text-[#53515d]'
+                >
+                  This text is longer than the {count(MAX_DOCUMENT_CHARS)}
+                  -character limit. The AI reads only about the first{' '}
+                  {count(MAX_DOCUMENT_CHARS)} characters. To use a later part,
+                  paste only that part.
+                </p>
+              )}
+              <div className='mt-3.5 flex items-center justify-between gap-3.5'>
+                <button
+                  type='button'
+                  onClick={() => {
+                    setText('');
+                    setError(null);
+                    textRef.current?.focus();
+                  }}
+                  className={`${TEXT_BUTTON} text-sm text-dim`}
+                >
+                  Clear text
+                </button>
+                <button type='submit' disabled={busy} className={PRIMARY}>
+                  {busy ? 'Reading…' : 'Start session'}
+                </button>
+              </div>
+            </>
+          )}
+
+          {error && (
+            <p
+              role='alert'
+              className='mt-3.5 rounded-[9px] bg-[#fff2f2] px-3.5 py-[11px] text-sm leading-[1.55] text-[#992b33]'
+            >
+              {error}
+              {mode === 'url' && (
+                <>
+                  {' '}
+                  <button
+                    type='button'
+                    onClick={() => choose('text', true)}
+                    className={TEXT_BUTTON}
+                  >
+                    Paste text instead
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          {busy && mode === 'url' && (
+            <p
+              role='status'
+              className='mt-3.5 rounded-[9px] bg-[#f6f5fa] px-3.5 py-[11px] text-sm leading-[1.55] text-dim'
+            >
+              Reading the page…{' '}
+              <button type='button' onClick={cancel} className={TEXT_BUTTON}>
+                Cancel
+              </button>
             </p>
           )}
         </div>
-      )}
+      </form>
 
-      <button type='submit' disabled={busy} className='btn mt-5'>
-        {busy ? 'Reading…' : 'Start a session'}
-      </button>
-
-      {error && (
-        <p role='alert' className='alert mt-4'>
-          {error}
-        </p>
+      {confirmSample && (
+        <Modal
+          title='Replace your draft?'
+          onClose={() => setConfirmSample(false)}
+        >
+          <p className='leading-[1.65] text-[#53515d]'>
+            The sample text will replace what you typed.
+          </p>
+          <div className='mt-6 flex flex-wrap justify-end gap-2.5'>
+            <button
+              type='button'
+              onClick={() => setConfirmSample(false)}
+              className={SECONDARY}
+            >
+              Cancel
+            </button>
+            <button type='button' onClick={fillSample} className={PRIMARY}>
+              Use sample
+            </button>
+          </div>
+        </Modal>
       )}
-      <p className='help mt-5 text-[0.9375rem]'>
-        Do not paste private or personal information. Your sessions are saved in
-        My sessions, where only you can open them: 24 hours in this browser, or
-        30 days when you are signed in.
-      </p>
-    </form>
+    </>
   );
 }

@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 
-import Link from 'next/link';
+import Image from 'next/image';
 
-import { SessionControls } from '@/components/session-controls';
+import { SessionLibrary } from '@/components/session-library';
 import { getDb } from '@/lib/db/client';
-import { LEVELS } from '@/lib/ai/prompts';
 import { currentOwner } from '@/lib/owner';
 import { listSessions } from '@/lib/sources/sessions';
-import type { SessionSummary } from '@/lib/sources/sessions';
 
 import type { Metadata } from 'next';
 
@@ -18,85 +16,62 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function utc(date: Date): string {
-  return `${date.toLocaleString('en-US', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  })} UTC`;
-}
-
-function sourceLine(source: SessionSummary['source']): string {
-  switch (source.kind) {
-    case 'url':
-      return source.url;
-    case 'text':
-      return 'Text you pasted';
-    case 'lesson':
-      return `Lesson · ${LEVELS[source.level].label} level`;
-  }
-}
-
-function countLine(session: SessionSummary): string {
-  if (session.source.kind === 'lesson') {
-    const { questions } = session;
-    return questions === 1
-      ? '1 follow-up question.'
-      : `${questions} follow-up questions.`;
-  }
-  return session.turns === 1
-    ? '1 question or summary.'
-    : `${session.turns} questions and summaries.`;
-}
-
-export default async function MySessionsPage(): Promise<ReactNode> {
+export default async function MySessionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ saved?: string }>;
+}): Promise<ReactNode> {
+  const savedFirst = (await searchParams).saved === '1';
   const db = await getDb();
   const owner = await currentOwner(db);
   const sessions = await listSessions(db, owner);
 
   return (
-    <main className='pt-10 pb-4'>
-      <h1 className='page-title'>My sessions</h1>
-      <p className='mt-4 max-w-[40rem] text-[1.1875rem] leading-relaxed'>
-        {owner?.kind === 'user'
-          ? 'Pages, text and lessons, with every question and answer. Each is kept for 30 days.'
-          : 'Pages, text and lessons from this browser, with every question and answer. Each is kept for 24 hours. Sign in to keep them for 30 days.'}
-      </p>
-
-      {sessions.length === 0 ? (
-        <p className='mt-10'>
-          No sessions yet.{' '}
-          <Link href='/' className='link'>
-            Start one from the home page
-          </Link>
-          .
-        </p>
-      ) : (
-        <ul className='mt-10 border-b border-ink'>
-          {sessions.map((session) => (
-            <li key={session.slug} className='border-t border-ink py-5'>
-              <Link
-                href={
-                  session.source.kind === 'lesson'
-                    ? `/learn/${session.slug}`
-                    : `/help/${session.slug}`
-                }
-                className='text-2xl font-semibold hover:text-magenta-ink'
-              >
-                {session.name}
-              </Link>
-              <p className='mt-1 font-label text-base break-all text-muted'>
-                {sourceLine(session.source)}
-              </p>
-              <p className='mt-1 font-label text-base text-muted'>
-                {countLine(session)} Made {utc(session.createdAt)}. Kept until{' '}
-                {utc(session.expiresAt)}.
-              </p>
-              <SessionControls slug={session.slug} name={session.name} />
-            </li>
-          ))}
-        </ul>
-      )}
+    <main className='mx-auto max-w-[1080px] pb-[50px] font-ui text-base text-night'>
+      <section className='flex items-center justify-between gap-6 pt-8 pb-[26px] max-[1020px]:py-[38px] max-[820px]:gap-2 max-[640px]:relative max-[640px]:block max-[640px]:pt-[35px] max-[640px]:pb-6'>
+        <div>
+          <h1 className='mb-[13px] font-display text-[clamp(3rem,5.1vw,4rem)] leading-[1.1] font-bold tracking-[-0.052em] text-[#131216] max-[640px]:mb-5 max-[640px]:text-[clamp(2.1rem,9.8vw,2.8rem)]'>
+            My sessions
+          </h1>
+          <p className='text-[1.0625rem] leading-[1.6] tracking-[-0.01em] text-[#575662] max-[820px]:text-base max-[640px]:max-w-[70%]'>
+            {owner?.kind === 'user' ? (
+              <>
+                Your questions, answers, and summaries are saved for{' '}
+                <strong className='font-semibold text-night'>30 days.</strong>
+              </>
+            ) : (
+              <>
+                Your questions, answers, and summaries are saved in this browser
+                for{' '}
+                <strong className='font-semibold text-night'>24 hours.</strong>{' '}
+                Sign in to keep them for 30 days.
+              </>
+            )}
+          </p>
+        </div>
+        <Image
+          src='/sessions-hero.svg'
+          alt=''
+          width={294}
+          height={146}
+          priority
+          className='mr-[2.4%] h-auto w-[28%] max-w-[300px] max-[1020px]:mr-0 max-[820px]:w-[30%] max-[640px]:absolute max-[640px]:top-[22px] max-[640px]:right-0 max-[640px]:w-[29%] max-[640px]:max-w-[122px]'
+        />
+      </section>
+      <SessionLibrary
+        // A new key when the Saved link is followed from this same page.
+        key={savedFirst ? 'saved' : 'all'}
+        savedFirst={savedFirst}
+        items={sessions.map((session) => ({
+          slug: session.slug,
+          name: session.name,
+          source: session.source,
+          questions: session.questions,
+          favorite: session.favorite,
+          createdAt: session.createdAt.getTime(),
+          expiresAt: session.expiresAt.getTime(),
+        }))}
+      />
     </main>
   );
 }

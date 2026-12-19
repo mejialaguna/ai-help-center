@@ -17,6 +17,19 @@ export function ownerOf(identity: Identity): Owner {
     : { kind: 'visitor', visitorId: identity.visitorId };
 }
 
+async function ownerFromCookies(
+  db: Db,
+  read: (name: string) => string | undefined,
+): Promise<Owner | null> {
+  const token = tokenSchema.safeParse(read(SESSION_COOKIE));
+  const user = token.success ? await findUserBySession(db, token.data) : null;
+  if (user && !user.mustChangePassword) {
+    return { kind: 'user', userId: user.id };
+  }
+  const visitor = uuidSchema.safeParse(read(VISITOR_COOKIE));
+  return visitor.success ? { kind: 'visitor', visitorId: visitor.data } : null;
+}
+
 /**
  * The owner for a server page, from its cookies, or null when the browser has
  * neither a sign-in nor a visitor id. A user who must still change a
@@ -24,13 +37,19 @@ export function ownerOf(identity: Identity): Owner {
  */
 export async function currentOwner(db: Db): Promise<Owner | null> {
   const jar = await cookies();
-  const token = tokenSchema.safeParse(jar.get(SESSION_COOKIE)?.value);
-  const user = token.success ? await findUserBySession(db, token.data) : null;
-  if (user && !user.mustChangePassword) {
-    return { kind: 'user', userId: user.id };
-  }
-  const visitor = uuidSchema.safeParse(jar.get(VISITOR_COOKIE)?.value);
-  return visitor.success ? { kind: 'visitor', visitorId: visitor.data } : null;
+  return ownerFromCookies(db, (name) => jar.get(name)?.value);
+}
+
+/**
+ * The same owner, from a request's cookies, for an API route that only
+ * reads. Unlike `resolveIdentity`, it never makes a new visitor id.
+ */
+export async function requestOwner(
+  db: Db,
+  request: Request,
+): Promise<Owner | null> {
+  const jar = parseCookies(request.headers.get('cookie'));
+  return ownerFromCookies(db, (name) => jar[name]);
 }
 
 /**

@@ -32,7 +32,7 @@ describe('StartSessionForm', () => {
       'https://example.com/help',
     );
     await userEvent.click(
-      screen.getByRole('button', { name: 'Start a session' }),
+      screen.getByRole('button', { name: 'Start session' }),
     );
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -48,19 +48,18 @@ describe('StartSessionForm', () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'pasted-text-abc123' }));
     render(<StartSessionForm />);
 
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Text you paste' }),
+    await userEvent.click(screen.getByRole('button', { name: 'Paste text' }));
+    expect(screen.getByRole('button', { name: 'Paste text' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
     );
-    expect(
-      screen.getByRole('button', { name: 'Text you paste' }),
-    ).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByLabelText('Web page address')).not.toBeInTheDocument();
 
     const text = 'Refunds take five days. '.repeat(5).trim();
-    await userEvent.click(screen.getByLabelText('Text to read'));
+    await userEvent.click(screen.getByLabelText('Your text'));
     await userEvent.paste(text);
     await userEvent.click(
-      screen.getByRole('button', { name: 'Start a session' }),
+      screen.getByRole('button', { name: 'Start session' }),
     );
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -81,24 +80,20 @@ describe('StartSessionForm', () => {
       'http://localhost/',
     );
     await userEvent.click(
-      screen.getByRole('button', { name: 'Start a session' }),
+      screen.getByRole('button', { name: 'Start session' }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That address is not allowed.',
     );
     expect(push).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('button', { name: 'Start a session' }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
   });
 
   it('warns when pasted text is over the AI limit', async () => {
     render(<StartSessionForm />);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Text you paste' }),
-    );
-    await userEvent.click(screen.getByLabelText('Text to read'));
+    await userEvent.click(screen.getByRole('button', { name: 'Paste text' }));
+    await userEvent.click(screen.getByLabelText('Your text'));
 
     await userEvent.paste('a'.repeat(20_000));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
@@ -107,8 +102,95 @@ describe('StartSessionForm', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'longer than the 20,000-character limit',
     );
-    expect(screen.getByLabelText('Text to read')).toHaveValue(
+    expect(screen.getByLabelText('Your text')).toHaveValue(
       `${'a'.repeat(20_000)}b`,
     );
+  });
+
+  it('offers the paste box when a page cannot be read', async () => {
+    fetchMock.mockReturnValue(
+      reply(422, { error: 'That page has no readable text.' }),
+    );
+    render(<StartSessionForm />);
+    await userEvent.type(
+      screen.getByLabelText('Web page address'),
+      'https://example.com/app',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start session' }),
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Paste text instead' }),
+    );
+    expect(screen.getByLabelText('Your text')).toHaveFocus();
+  });
+
+  it('fills a sample text, and asks before it replaces a draft', async () => {
+    render(<StartSessionForm />);
+    await userEvent.click(screen.getByRole('button', { name: 'Use a sample' }));
+    const box = screen.getByLabelText('Your text');
+    expect((box as HTMLTextAreaElement).value).toMatch(/^You can refund/);
+
+    await userEvent.clear(box);
+    await userEvent.type(box, 'My own draft');
+    await userEvent.click(screen.getByRole('button', { name: 'Use a sample' }));
+    expect(
+      screen.getByRole('dialog', { name: 'Replace your draft?' }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(box).toHaveValue('My own draft');
+  });
+
+  it('cancels a page that takes too long to read', async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+        }),
+    );
+    render(<StartSessionForm />);
+    await userEvent.type(
+      screen.getByLabelText('Web page address'),
+      'https://example.com/slow',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start session' }),
+    );
+    expect(screen.getByRole('button', { name: 'Reading…' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('stops reading the page when the person leaves, and opens nothing', async () => {
+    let signal: AbortSignal | undefined;
+    // Like a real fetch: it rejects when its signal aborts.
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal = init.signal ?? undefined;
+          signal?.addEventListener('abort', () =>
+            reject(new DOMException('Aborted', 'AbortError')),
+          );
+        }),
+    );
+    const { unmount } = render(<StartSessionForm />);
+    await userEvent.type(
+      screen.getByLabelText('Web page address'),
+      'https://example.com/slow',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start session' }),
+    );
+    unmount();
+    expect(signal?.aborted).toBe(true);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(push).not.toHaveBeenCalled();
   });
 });

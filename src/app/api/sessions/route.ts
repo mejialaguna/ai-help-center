@@ -7,7 +7,7 @@ import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import type { EventStatus } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
-import { ownerOf } from '@/lib/owner';
+import { ownerOf, requestOwner } from '@/lib/owner';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
@@ -24,7 +24,9 @@ import {
   createSession,
   isPartial,
   MAX_NEW_SESSIONS_PER_DAY,
+  MAX_SEARCH_CHARS,
   MAX_SUBJECT_CHARS,
+  searchSessions,
 } from '@/lib/sources/sessions';
 import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
 import { increment, utcDay } from '@/lib/usage';
@@ -53,6 +55,10 @@ const MAX_BODY_BYTES = 1024 * 1024;
 // than the one for AI requests.
 const SESSIONS_PER_MINUTE = 5;
 const limiter = new RateLimiter(SESSIONS_PER_MINUTE, 60_000);
+
+// The My sessions search box sends one search a short pause after typing.
+const SEARCHES_PER_MINUTE = 60;
+const searchLimiter = new RateLimiter(SEARCHES_PER_MINUTE, 60_000);
 
 const NO_TEXT =
   'We found no readable text on that page. It may need JavaScript or a login. Copy the text from the page and choose ‘Text you paste’.';
@@ -148,6 +154,11 @@ async function saveLesson(
   try {
     const db = await getDb();
     const { identity, setCookies } = await resolveIdentity(db, request);
+    // Learn is for signed-in accounts only. An account on a temporary
+    // password counts as a visitor until it chooses its own.
+    if (identity.kind !== 'user') {
+      return error(401, 'Sign in to start a lesson.');
+    }
     session = await createLesson(db, ownerOf(identity), subject, level);
     cookies = setCookies;
     await cleanupIfDue(db).catch(() => false);
@@ -301,4 +312,36 @@ export async function POST(request: Request): Promise<Response> {
     { slug: saved.slug, partial: saved.partial },
     { status: 201, headers: withCookies(saved.cookies) },
   );
+}
+
+/**
+ * Searches your sessions: GET /api/sessions?q=refund answers with the slugs
+ * of the sessions whose name, title, web address, questions or answers hold
+ * the text. It reads only the caller's own sessions, from their cookie, and
+ * sends no CORS headers, so another site cannot read the answer.
+ */
+export async function GET(request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams.get('q') ?? '';
+  if (query.length > MAX_SEARCH_CHARS) {
+    return error(400, `Search for up to ${MAX_SEARCH_CHARS} characters.`);
+  }
+  const limit = searchLimiter.check(clientKey(request));
+  if (!limit.allowed) {
+    return Response.json(
+      { error: 'Too many searches. Try again in a minute.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+  try {
+    const db = await getDb();
+    const owner = await requestOwner(db, request);
+    return Response.json({ slugs: await searchSessions(db, owner, query) });
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a failed search
+    console.error('Session search failed', caught);
+    return error(503, 'The service is not available right now. Try again.');
+  }
 }

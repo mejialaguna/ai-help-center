@@ -12,10 +12,11 @@ import {
   MAX_NEW_SESSIONS_PER_DAY,
 } from '@/lib/sources/sessions';
 import { utcDay } from '@/lib/usage';
+import { makeUser } from '@/test/server';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
-import { POST } from './route';
+import { GET, POST } from './route';
 
 // The route handler runs in process. Text sessions need no network. The URL
 // tests use addresses the guard blocks before any connection.
@@ -276,16 +277,16 @@ describe('POST /api/sessions', () => {
     expect(statuses).toEqual([201, 201, 201, 201, 201, 429]);
   });
 
-  it('saves a lesson for this browser with no AI call, and refuses a bad level or empty subject', async () => {
-    const response = await post({
-      type: 'lesson',
-      subject: 'Why leaves change color',
-      level: 'teen',
-    });
+  it('saves a lesson for a signed-in user with no AI call, and refuses a bad level or empty subject', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'learner@example.com');
+    const response = await post(
+      { type: 'lesson', subject: 'Why leaves change color', level: 'teen' },
+      { cookie },
+    );
     expect(response.status).toBe(201);
     const { slug } = (await response.json()) as { slug: string };
-    const { owner } = visitorOf(response);
-    const db = await getDb();
+    const owner: Owner = { kind: 'user', userId: user.id };
     const lesson = await getSession(db, slug, owner);
     expect(lesson).toMatchObject({
       article: { title: 'Why leaves change color', paragraphs: [] },
@@ -307,5 +308,52 @@ describe('POST /api/sessions', () => {
     expect(badLevel.status).toBe(400);
     expect(empty.status).toBe(400);
     expect(tooLong.status).toBe(400);
+  });
+
+  it('refuses a lesson from a visitor, and from an account on a temporary password', async () => {
+    const lesson = { type: 'lesson', subject: 'Tides', level: 'kid' };
+    const visitor = await post(lesson);
+    expect(visitor.status).toBe(401);
+    expect(await errorOf(visitor)).toBe('Sign in to start a lesson.');
+
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'temporary@example.com', 'user', {
+      mustChangePassword: true,
+    });
+    expect((await post(lesson, { cookie })).status).toBe(401);
+  });
+});
+
+describe('GET /api/sessions', () => {
+  function search(query: string, cookie?: string): Promise<Response> {
+    ip += 1;
+    return GET(
+      new Request(
+        `http://localhost/api/sessions?q=${encodeURIComponent(query)}`,
+        {
+          headers: {
+            'x-forwarded-for': `203.0.113.${ip}`,
+            ...(cookie ? { cookie } : {}),
+          },
+        },
+      ),
+    );
+  }
+
+  it('finds your sessions by their text, and only yours', async () => {
+    const created = await post({ type: 'text', text: TEXT });
+    const { slug } = (await created.json()) as { slug: string };
+    const { cookie } = visitorOf(created);
+
+    const found = await search('refund RULES', cookie);
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual({ slugs: [slug] });
+    expect(await (await search('refund rules')).json()).toEqual({ slugs: [] });
+    expect(await (await search('nothing like it', cookie)).json()).toEqual({
+      slugs: [],
+    });
+    // A read makes no visitor id.
+    expect((await search('credit')).headers.get('set-cookie')).toBeNull();
+    expect((await search('x'.repeat(101), cookie)).status).toBe(400);
   });
 });

@@ -179,6 +179,8 @@ export const helpSessions = pgTable(
       .notNull()
       .defaultNow(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    // When the owner saved it to their favorites. Null: not saved.
+    favoritedAt: timestamp('favorited_at', { withTimezone: true }),
   },
   (table) => [
     uniqueIndex('help_sessions_slug_idx').on(table.slug),

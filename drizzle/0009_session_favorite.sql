@@ -1,0 +1,1 @@
+ALTER TABLE "help_sessions" ADD COLUMN "favorited_at" timestamp with time zone;
