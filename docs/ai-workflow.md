@@ -49,8 +49,9 @@ pull request whose author has no write access. CI runs on all of them.
   second lock worth having. Turn it on when the repo is pushed.
 - **Both Claude jobs run with a strict allow list.** The implement job may
   edit files and run five named `npm run` commands. The review job may read
-  the pull request and post comments, and it has a deny rule for
-  `git push`. A call that no rule covers is denied. The action's default
+  the pull request, write one file (`claude-review.md`, the comment it
+  posts) and post comments, and it has a deny rule for `git push`. Its log
+  lists each call the allow list denied. A call that no rule covers is denied. The action's default
   mode is looser: a safety review can pass a call outside the list, so both
   jobs set a stricter mode.
 - **Only people with write access can start a run.** The action checks this.
