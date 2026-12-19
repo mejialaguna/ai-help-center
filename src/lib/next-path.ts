@@ -29,7 +29,9 @@ export function safeNextPath(
   } catch {
     return undefined;
   }
-  if (url.origin !== BASE) {
+  // The parser drops dot segments, so '/.//x' and '/..//x' keep this origin
+  // but come out as '//x', which a browser reads as another site.
+  if (url.origin !== BASE || url.pathname.startsWith('//')) {
     return undefined;
   }
   return `${url.pathname}${url.search}${url.hash}`;

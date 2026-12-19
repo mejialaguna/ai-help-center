@@ -15,6 +15,11 @@ describe('safeNextPath', () => {
     expect(safeNextPath('/\t/other.example')).toBeUndefined();
     expect(safeNextPath('/\n/other.example')).toBeUndefined();
     expect(safeNextPath('/\r/other.example')).toBeUndefined();
+    // The parser drops dot segments, plain or encoded, which leaves '//x'.
+    expect(safeNextPath('/.//other.example')).toBeUndefined();
+    expect(safeNextPath('/..//other.example')).toBeUndefined();
+    expect(safeNextPath('/a/..//other.example')).toBeUndefined();
+    expect(safeNextPath('/%2e//other.example')).toBeUndefined();
     // Still encoded, it is only a strange path on this site.
     expect(safeNextPath('/%09/other.example')).toBe('/%09/other.example');
     expect(safeNextPath(['/learn', '/demo'])).toBeUndefined();
