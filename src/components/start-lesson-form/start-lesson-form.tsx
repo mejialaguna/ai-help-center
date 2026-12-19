@@ -7,21 +7,19 @@ import { useRouter } from 'next/navigation';
 
 import { Icon } from '@/components/icons';
 import { LEVELS } from '@/lib/ai/prompts';
+import { TEACHER_STARTERS } from '@/lib/ai/teachers';
+import type { Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
+
+import { TeacherCards } from './teacher-cards';
+import { TeacherSuggestion } from './teacher-suggestion';
 
 /**
  * The same limit as MAX_SUBJECT_CHARS in src/lib/sources/sessions.ts. That
  * module is server code, so a client component cannot import it.
  */
 const MAX_SUBJECT_CHARS = 120;
-
-/** Topic chips: the label, and the subject it fills in. */
-const STARTERS = [
-  { label: 'Rainbows', subject: 'How do rainbows form?' },
-  { label: 'Fractions', subject: 'How do fractions work?' },
-  { label: 'Photosynthesis', subject: 'How does photosynthesis work?' },
-];
 
 /** A row of buttons that look like one switch; the pressed one is white. */
 export const SEGMENTS =
@@ -33,6 +31,7 @@ export function StartLessonForm(): ReactNode {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
   const [subject, setSubject] = useState('');
+  const [teacher, setTeacher] = useState<Teacher>('general');
   const [level, setLevel] = useState<LessonLevel>('teen');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +49,7 @@ export function StartLessonForm(): ReactNode {
       const response = await fetch('/api/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'lesson', subject, level }),
+        body: JSON.stringify({ type: 'lesson', subject, level, teacher }),
       });
       const payload = (await response.json().catch(() => null)) as {
         slug?: string;
@@ -70,7 +69,8 @@ export function StartLessonForm(): ReactNode {
 
   return (
     <form onSubmit={(event) => void start(event)}>
-      <h2 className='mt-2 mb-3.5 font-display text-[1.625rem] leading-[1.25] font-bold tracking-[-0.035em] max-[700px]:text-[1.375rem]'>
+      <TeacherCards value={teacher} onChange={setTeacher} />
+      <h2 className='mb-3.5 font-display text-[1.625rem] leading-[1.25] font-bold tracking-[-0.035em] max-[700px]:text-[1.375rem]'>
         <label htmlFor='lesson-subject'>What would you like to learn?</label>
       </h2>
       <textarea
@@ -93,10 +93,20 @@ export function StartLessonForm(): ReactNode {
         placeholder='Enter a topic or ask a question…'
         className='block min-h-24 w-full resize-y rounded-xl border border-[#d6d5db] bg-white px-[18px] py-4 text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none max-[700px]:min-h-[86px] max-[700px]:p-[13px]'
       />
+      <TeacherSuggestion
+        subject={subject}
+        teacher={teacher}
+        onUse={(next) => {
+          setTeacher(next);
+          // The suggestion button goes away: keep keyboard focus here.
+          field.current?.focus();
+        }}
+      />
       <div className='mt-[13px] mb-[26px] flex flex-wrap items-center gap-3 text-sm text-dim max-[700px]:mb-5 max-[700px]:gap-[7px]'>
         <span id='lesson-starters'>Try a topic</span>
         <div className='flex flex-wrap gap-2 max-[700px]:gap-1.5'>
-          {STARTERS.map((starter) => (
+          {/* The chips follow the teacher picked above. */}
+          {TEACHER_STARTERS[teacher].map((starter) => (
             <button
               key={starter.label}
               type='button'
@@ -153,6 +163,13 @@ export function StartLessonForm(): ReactNode {
         </p>
       )}
       <p className='mt-5 flex items-start gap-2 text-sm text-dim max-[700px]:mt-[15px]'>
+        <Icon name='lock' size={16} className='mt-0.5' />
+        <span>
+          A subject teacher stays the same for the whole session. General AI can
+          switch once, after the lesson.
+        </span>
+      </p>
+      <p className='mt-2 flex items-start gap-2 text-sm text-dim'>
         <Icon name='info' size={16} className='mt-0.5' />
         <span>
           Lessons come from the AI&rsquo;s own knowledge. They have no sources

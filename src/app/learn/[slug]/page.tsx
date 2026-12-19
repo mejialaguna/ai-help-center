@@ -7,6 +7,7 @@ import { notFound } from 'next/navigation';
 import { LessonReader } from '@/components/lesson-reader';
 import type { LessonTurn } from '@/components/lesson-reader';
 import { env } from '@/env';
+import type { Teacher } from '@/lib/ai/teachers';
 import type { LessonLevel } from '@/lib/ai/types';
 import { currentUser, requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
@@ -24,6 +25,7 @@ interface Found {
   session: HelpSession;
   owner: Owner;
   level: LessonLevel;
+  teacher: Teacher;
 }
 
 /**
@@ -41,7 +43,12 @@ const load = cache(async (slug: string): Promise<Found | undefined> => {
   if (!session || !owner || session.source.kind !== 'lesson') {
     return undefined;
   }
-  return { session, owner, level: session.source.level };
+  return {
+    session,
+    owner,
+    level: session.source.level,
+    teacher: session.source.teacher,
+  };
 });
 
 interface PageProps {
@@ -118,6 +125,7 @@ export default async function LessonPage({
       slug={session.article.slug}
       subject={session.article.title}
       level={level}
+      teacher={found.teacher}
       history={history}
       notice={<SourceLine {...found} />}
       favorite={session.favorite}

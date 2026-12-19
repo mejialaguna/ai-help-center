@@ -1,29 +1,43 @@
 import type { ReactNode } from 'react';
 
-/** The round mark of the AI that teaches a lesson. */
-export function TeacherEmblem({ size = 39 }: { size?: number }): ReactNode {
+import { Icon } from '@/components/icons';
+import type { IconName } from '@/components/icons';
+import { TEACHER_NAMES } from '@/lib/ai/teachers';
+import type { Teacher } from '@/lib/ai/teachers';
+
+const EMBLEMS: Record<Teacher, { icon: IconName; colors: string }> = {
+  general: { icon: 'sparkle', colors: 'bg-[#ffe0ef] text-[#c0005d]' },
+  math: { icon: 'geometry', colors: 'bg-[#eae6ff] text-[#6842e7]' },
+  english: { icon: 'book', colors: 'bg-[#fff1bf] text-[#915900]' },
+  science: { icon: 'flask', colors: 'bg-[#d9f5ec] text-[#008064]' },
+  history: { icon: 'landmark', colors: 'bg-[#f6e4dc] text-[#99482e]' },
+};
+
+export function TeacherEmblem({
+  teacher,
+  size = 39,
+}: {
+  teacher: Teacher;
+  size?: number;
+}): ReactNode {
+  const { icon, colors } = EMBLEMS[teacher];
   return (
     <span
       aria-hidden='true'
       style={{ width: size, height: size }}
-      className='inline-grid flex-none place-items-center rounded-full bg-[#ffe0ef] text-[#c0005d]'
+      className={`inline-grid flex-none place-items-center rounded-full ${colors}`}
     >
-      <svg viewBox='0 0 24 24' className='h-[57%] w-[57%]'>
-        <path
-          fill='currentColor'
-          d='M9 2Q10 11 18 12Q10 13 9 22Q8 13 0 12Q8 11 9 2ZM19 0Q19 5 24 6Q19 7 19 12Q18 7 14 6Q18 5 19 0ZM19 15Q19 18 22 19Q19 20 19 23Q18 20 15 19Q18 18 19 15Z'
-        />
-      </svg>
+      <Icon name={icon} size={Math.round(size * 0.53)} />
     </span>
   );
 }
 
 /** The emblem and the name, as at the top of a lesson and each answer. */
-export function Speaker(): ReactNode {
+export function Speaker({ teacher }: { teacher: Teacher }): ReactNode {
   return (
     <span className='flex items-center gap-2.5 font-[650] max-[700px]:text-[0.9375rem]'>
-      <TeacherEmblem />
-      General AI
+      <TeacherEmblem teacher={teacher} />
+      {TEACHER_NAMES[teacher]}
     </span>
   );
 }
