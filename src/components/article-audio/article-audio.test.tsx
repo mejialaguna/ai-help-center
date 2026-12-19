@@ -1,7 +1,62 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { ArticleAudio } from './article-audio';
+import { ArticleAudio, pickVoice } from './article-audio';
+
+/** A browser voice, as speechSynthesis.getVoices() lists it. */
+function voice(
+  name: string,
+  lang: string,
+  isDefault = false,
+): SpeechSynthesisVoice {
+  return {
+    name,
+    lang,
+    default: isDefault,
+    localService: true,
+    voiceURI: name,
+  };
+}
+
+describe('pickVoice', () => {
+  it("picks Edge's Natural voice over its older ones", () => {
+    const edge = [
+      voice('Microsoft David - English (United States)', 'en-US', true),
+      voice(
+        'Microsoft Aria Online (Natural) - English (United States)',
+        'en-US',
+      ),
+      voice('Microsoft Denise Online (Natural) - French (France)', 'fr-FR'),
+    ];
+    expect(pickVoice(edge, 'en')?.name).toBe(
+      'Microsoft Aria Online (Natural) - English (United States)',
+    );
+  });
+
+  it("picks Chrome's Google voice in the reader's region", () => {
+    const chrome = [
+      voice('Samantha', 'en-US', true),
+      voice('Google UK English Female', 'en-GB'),
+      voice('Google US English', 'en-US'),
+    ];
+    expect(pickVoice(chrome, 'en-US')?.name).toBe('Google US English');
+  });
+
+  it('picks an Apple Premium voice over an Enhanced one on Safari', () => {
+    const safari = [
+      voice('Samantha', 'en-US', true),
+      voice('Ava (Enhanced)', 'en-US'),
+      voice('Zoe (Premium)', 'en-US'),
+    ];
+    expect(pickVoice(safari, 'en')?.name).toBe('Zoe (Premium)');
+  });
+
+  it("leaves the browser's default when no voice stands out, or none speaks the language", () => {
+    expect(pickVoice([voice('Samantha', 'en-US', true)], 'en')).toBeUndefined();
+    expect(pickVoice([voice('Google español', 'es-ES')], 'en')).toBeUndefined();
+    expect(pickVoice([], 'en')).toBeUndefined();
+  });
+});
 
 const loadSource = jest.fn();
 const attachMedia = jest.fn();
@@ -110,10 +165,15 @@ describe('ArticleAudio reading aloud', () => {
     cancel: jest.fn(),
     pause: jest.fn(),
     resume: jest.fn(),
+    getVoices: jest.fn((): SpeechSynthesisVoice[] => []),
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
   };
 
   class Utterance {
     text: string;
+    voice: SpeechSynthesisVoice | null = null;
+    lang = '';
     onend: (() => void) | null = null;
     onerror: ((event: { error: string }) => void) | null = null;
     constructor(text: string) {
@@ -183,6 +243,31 @@ describe('ArticleAudio reading aloud', () => {
     speech.cancel.mockClear();
     unmount();
     expect(speech.cancel).toHaveBeenCalled();
+  });
+
+  it("reads with the browser's most natural voice, even one listed late", async () => {
+    // Chrome lists its voices a moment after the page opens.
+    render(<ArticleAudio paragraphs={['First.']} />);
+    const listed = speech.addEventListener.mock.calls.find(
+      ([type]) => type === 'voiceschanged',
+    )?.[1] as (() => void) | undefined;
+    speech.getVoices.mockReturnValue([
+      voice('Microsoft David - English (United States)', 'en-US', true),
+      voice(
+        'Microsoft Aria Online (Natural) - English (United States)',
+        'en-US',
+      ),
+    ]);
+    act(() => listed?.());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Read aloud' }));
+    expect(spoken()[0]?.voice?.name).toBe(
+      'Microsoft Aria Online (Natural) - English (United States)',
+    );
+    expect(spoken()[0]?.lang).toBe('en-US');
+    expect(
+      screen.getByText(/Voice: Microsoft Aria Online \(Natural\)/),
+    ).toBeInTheDocument();
   });
 
   it('shows nothing in a browser that cannot speak', () => {

@@ -133,6 +133,54 @@ function useSpeech(): boolean {
 
 type Speaking = 'idle' | 'speaking' | 'paused';
 
+/** Voice name words, best first: each browser's most natural voices. */
+const VOICE_QUALITY: [RegExp, number][] = [
+  // Edge: "Microsoft Aria Online (Natural)"; some systems say "Neural".
+  [/natural|neural/i, 4],
+  // Safari and Apple devices: voices the reader downloaded.
+  [/premium/i, 3],
+  [/enhanced/i, 2],
+  // Chrome: "Google US English", better than the system default.
+  [/google/i, 1],
+];
+
+/**
+ * The most natural voice the browser offers in `language` (such as "en" or
+ * "en-US"), by its name. Undefined: none stands out, so the browser's own
+ * default speaks. One rule for every browser: each lists its own voices.
+ */
+export function pickVoice(
+  voices: readonly SpeechSynthesisVoice[],
+  language: string,
+): SpeechSynthesisVoice | undefined {
+  const wanted = language.toLowerCase().replace('_', '-');
+  const base = wanted.split('-')[0] ?? '';
+  let best: { voice: SpeechSynthesisVoice; score: number } | undefined;
+  for (const voice of voices) {
+    const lang = voice.lang.toLowerCase().replace('_', '-');
+    if (base === '' || lang.split('-')[0] !== base) {
+      continue;
+    }
+    const quality =
+      VOICE_QUALITY.find(([pattern]) => pattern.test(voice.name))?.[1] ?? 0;
+    if (quality === 0) {
+      continue;
+    }
+    // Ties go to the exact region ("en-US" for "en-US"), then the default.
+    const score =
+      quality + (lang === wanted ? 0.5 : 0) + (voice.default ? 0.1 : 0);
+    if (!best || score > best.score) {
+      best = { voice, score };
+    }
+  }
+  return best?.voice;
+}
+
+/** The reader's language for a voice: the page's, else the browser's. */
+function readingLanguage(): string {
+  return document.documentElement.lang || navigator.language || 'en';
+}
+
 /**
  * The reader's own browser reads the paragraphs aloud, one at a time (a long
  * text in one piece can stop part way in Chrome). No text leaves the device.
@@ -143,6 +191,24 @@ function ReadAloud({ paragraphs }: { paragraphs: string[] }): ReactNode {
   // Each start or stop is a new run; an older run's events are ignored.
   const runRef = useRef(0);
   const startedRef = useRef(false);
+  // The voice for this reading, picked when it starts.
+  const voiceRef = useRef<SpeechSynthesisVoice | undefined>(undefined);
+  const [voiceName, setVoiceName] = useState<string | null>(null);
+  // Chrome lists its voices a moment after the page opens.
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (!supported) {
+      return undefined;
+    }
+    const synth = window.speechSynthesis;
+    const update = (): void => {
+      voicesRef.current = synth.getVoices();
+    };
+    update();
+    synth.addEventListener('voiceschanged', update);
+    return () => synth.removeEventListener('voiceschanged', update);
+  }, [supported]);
 
   useEffect(
     () => () => {
@@ -164,6 +230,11 @@ function ReadAloud({ paragraphs }: { paragraphs: string[] }): ReactNode {
       return;
     }
     const utterance = new SpeechSynthesisUtterance(text);
+    const voice = voiceRef.current;
+    if (voice) {
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+    }
     utterance.onend = () => speak(index + 1, run);
     utterance.onerror = (event) => {
       // Stop and a new start cancel the current paragraph on purpose.
@@ -180,6 +251,12 @@ function ReadAloud({ paragraphs }: { paragraphs: string[] }): ReactNode {
     startedRef.current = true;
     runRef.current += 1;
     window.speechSynthesis.cancel();
+    const voices =
+      voicesRef.current.length > 0
+        ? voicesRef.current
+        : window.speechSynthesis.getVoices();
+    voiceRef.current = pickVoice(voices, readingLanguage());
+    setVoiceName(voiceRef.current?.name ?? null);
     setSpeaking('speaking');
     speak(0, runRef.current);
   }
@@ -235,6 +312,7 @@ function ReadAloud({ paragraphs }: { paragraphs: string[] }): ReactNode {
           : speaking === 'paused'
             ? 'Paused.'
             : 'Reading aloud…'}
+        {speaking !== 'idle' && voiceName !== null && ` Voice: ${voiceName}.`}
       </span>
     </div>
   );
