@@ -1,1 +1,1 @@
-export { LoginForm } from './login-form';
+export { afterSignIn, LoginForm } from './login-form';

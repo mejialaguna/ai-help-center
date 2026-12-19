@@ -19,9 +19,15 @@ The two features:
   answer links to the paragraph it used, and the page highlights it. If the
   article does not have the answer, the reply is "The article does not say."
 
-**Your own page.** The home page takes a URL or pasted text and opens it at
-`/help/<session>` with the same two features. **My sessions** (`/sessions`)
-lists them with every question and answer, to open, rename, or delete. See
+**Your own page.** **Ask a page** (`/ask`, also on the home page) takes a URL
+or pasted text and opens it at `/help/<session>` with the same two features. **My sessions** (`/sessions`)
+lists them six to a page, with search (names, addresses, questions and
+answers), a type filter and sorting. Each row opens a preview of its summary
+and questions, and has Open, Rename and Delete. A bookmark saves a session to
+your favorites (the `favorited_at` column, migration `0009`): the **Saved**
+filter, the Save button on each session page and **Saved sessions** in the
+account menu reach them. **New session** starts a page, a paste or a lesson
+from there. See
 [Pages a visitor brings](#pages-a-visitor-brings) for how the server reads
 a URL safely.
 
@@ -200,12 +206,13 @@ flowchart LR
 | Path                               | What is there                                        |
 | ---------------------------------- | ---------------------------------------------------- |
 | `src/app/page.tsx`                 | The home page: what the project shows                |
+| `src/app/ask/page.tsx`             | Ask a page: start a session from a URL or text       |
 | `src/app/demo/`                    | The demo help center: article list and article pages |
 | `src/app/api/sessions/route.ts`    | Turns a URL or pasted text into a session            |
 | `src/lib/sources/`                 | Safe page fetch, text extraction, session store      |
 | `src/app/help/[slug]/page.tsx`     | The page for a session, with its saved answers       |
-| `src/app/sessions/page.tsx`        | My sessions: open, rename, or delete                 |
-| `src/app/api/sessions/[slug]/`     | Rename (`PATCH`) or delete (`DELETE`) a session      |
+| `src/app/sessions/page.tsx`        | My sessions: search, save, preview, rename, delete   |
+| `src/app/api/sessions/[slug]/`     | Preview (`GET`), rename or save (`PATCH`), `DELETE`  |
 | `src/lib/ai/run.ts`                | The one entry point: cache, provider call, fallback  |
 | `src/lib/ai/anthropic-provider.ts` | The Claude request: citations, caching, refusals     |
 | `src/lib/ai/mock-provider.ts`      | Demo mode, the fallback, and the eval baseline       |
@@ -345,8 +352,9 @@ toward the same daily caps and budget. The lesson, chat and quiz evals ask
 
 ## Learn
 
-`/learn` teaches any subject at one of three levels: Kid, Teen, or Adult. The
-form sends the subject and level to `POST /api/sessions`, which saves a
+`/learn` teaches any subject at one of three levels: Kid, Teen, or Adult. It
+is for signed-in accounts: a visitor is sent to sign in, and
+`POST /api/sessions` refuses a lesson without an account. The form sends the subject and level to `POST /api/sessions`, which saves a
 lesson in `help_sessions` (`source_kind` is `lesson`, the level is in
 `section`, and there are no paragraphs) and returns a slug. No AI runs yet.
 The reader opens `/learn/<slug>`, and the page asks `POST /api/ai` for the
@@ -356,8 +364,9 @@ lesson. It streams in, and is saved as the session's `lesson` turn.
 request sends the lesson and the whole chat so far, so the AI can see what
 "the second one" means. The request is cached up to its last message
 (`cache_control` on the request), so the next message reads the earlier
-turns from the cache. A lesson takes at most 30 messages
-(`MAX_LESSON_QUESTIONS`); after that the page offers a new lesson and the
+turns from the cache. A lesson takes at most 30 requests, the lesson itself
+included, so 29 chat messages (`MAX_LESSON_QUESTIONS`; an admin has no limit,
+no daily cap and no budget switch to demo mode); after that the page offers a new lesson and the
 API answers `409` `lesson_full`.
 
 **Quizzes.** When the learner asks for a quiz ("Quiz me with 5 questions",
@@ -474,7 +483,7 @@ is known only after it runs, so the last request of the day can still take
 a person a few cents past it.
 
 **A user's allowance is set on `/admin/requests`.** Each user row shows what
-they spent today and their allowance, with a field to change it (stored in
+they spent today and their allowance; **Manage** opens a pop-up to change it (stored in
 `users.daily_budget_micro_usd`; empty means the default). It applies from
 their next request: raising a user from $2 to $5 mid-day gives them the
 difference at once, and each day refills to $5. Admins have no caps.
@@ -494,16 +503,20 @@ days; after that the admin must issue a new one. At the first sign-in the
 person must choose their own password: until then, the account has no rights
 beyond a visitor's. Changing a password signs out every other
 browser. The header menu (**Admin** or **Account**) has Settings and Sign
-out; it never shows the username. A user's Settings page, `/account`, has
+out; it shows two letters of the username, never the whole name. On a phone
+it also holds the main links. A user's Settings page, `/account`, has
 Change password (needs the current one) and Request a password reset. The
 first-password page, `/account/password`, opens only while
 `must_change_password` is true: on a new account and after an admin reset.
 A user who forgets their password uses "Forgot your password? Request a
 reset" on `/login`. The request shows in the admin inbox as a
 password reset; approving it gives the same account a new temporary password
-and signs it out everywhere. The admin can also reset a password from the
-users table on the same page. The same table has a **Seat** select (Active or
-Deactivated) and a **Delete** button, each behind a confirm pop-up. A
+and signs it out everywhere. The inbox filters by status (All, Pending,
+Approved, Declined); **Review** opens a pending request, and Decline asks
+first. The admin can also reset a password from a user's **Manage** pop-up
+on the same page (it opens the user's pending reset request, if there is
+one). The same pop-up sets the **Seat** (Active or Inactive) and has
+**Delete user**, which asks first. A
 deactivated account is signed out everywhere and cannot sign in (it can
 still use the site as a visitor). Delete removes the account, its sessions
 and every request from its email. Admin accounts can be neither deactivated
@@ -569,8 +582,10 @@ deletes them.
 
 **The event log.** Each AI request, page read, account request, sign-in, and
 admin decision is stored in `events` with its result (`ok`, `failed`,
-`cap_reached`, `blocked_bot`, ...). The dashboard shows the last 24 hours,
-today's spend against the budget, and the pending requests.
+`cap_reached`, `blocked_bot`, ...). The dashboard's All servers tab shows
+the last 24 hours, today's spend against the budget, and the pending
+requests. Its This server tab shows the in-memory numbers. Each tab exports
+as CSV.
 
 | Path                         | What is there                                  |
 | ---------------------------- | ---------------------------------------------- |
@@ -612,7 +627,7 @@ These workflows are set up but have not run yet.
 - The rate limit trusts the `x-forwarded-for` header. Use it only behind a
   proxy that overwrites that header. With no proxy, a client can send a new
   value on each request and never reach the limit.
-- The dashboard has no login. It shows counts only, no emails.
+- The AI dashboard is for admins only. It shows counts only, no emails.
 - The daily cap counts by IP, and the IP comes from `x-forwarded-for` (see
   above). Behind a proxy that does not overwrite it, the IP count can be
   faked, and the cookie count is the only one left.
