@@ -51,14 +51,18 @@ const question = z.string().trim().min(3).max(300);
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
   z.object({ kind: z.literal('ask'), slug: z.string().max(80), question }),
-  // The subject and level were saved when the lesson was made.
-  z.object({ kind: z.literal('lesson'), slug: z.string().max(80) }),
+  // The subject and level were saved when the lesson was made. `teacher`,
+  // on a lesson and a follow-up, is the one the reader's page shows. A
+  // different one means another tab switched it, and the page is out of date.
+  z.object({
+    kind: z.literal('lesson'),
+    slug: z.string().max(80),
+    teacher: z.enum(TEACHERS).optional(),
+  }),
   z.object({
     kind: z.literal('followup'),
     slug: z.string().max(80),
     question,
-    // The teacher the reader's page shows. A different one means another
-    // tab switched it, and the page is out of date.
     teacher: z.enum(TEACHERS).optional(),
   }),
 ]);
@@ -144,6 +148,18 @@ async function prepareLesson(
   if (body.kind !== 'lesson' && body.kind !== 'followup') {
     return NOT_FOUND;
   }
+  const { level, teacher } = document;
+  // First, so a stale page learns why, even before the new lesson exists.
+  // The page would otherwise show the new teacher's lesson or answer under
+  // the old teacher's name.
+  if (body.teacher !== undefined && body.teacher !== teacher) {
+    return {
+      status: 409,
+      message:
+        'This session changed in another tab or window. Reload the page to see it.',
+      code: 'teacher_changed',
+    };
+  }
   const turns = await listTurns(db, document.session.id);
   // A lesson that demo mode wrote is a placeholder, and one that was cut
   // short is half a lesson: either can be asked for again, and a follow-up
@@ -153,7 +169,6 @@ async function prepareLesson(
       turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
   const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
-  const { level, teacher } = document;
   const model = env.AI_LEARN_MODEL;
 
   if (body.kind === 'lesson') {
@@ -182,17 +197,6 @@ async function prepareLesson(
     };
   }
 
-  // First, so a stale page learns why, even before the new lesson exists.
-  // The page would otherwise show this answer under the old teacher, built
-  // on a lesson it never showed.
-  if (body.teacher !== undefined && body.teacher !== teacher) {
-    return {
-      status: 409,
-      message:
-        'This session changed in another tab or window. Reload the page to see it.',
-      code: 'teacher_changed',
-    };
-  }
   if (!lesson || lesson.status !== 'ok') {
     return { status: 409, message: 'Wait for the lesson before you ask.' };
   }

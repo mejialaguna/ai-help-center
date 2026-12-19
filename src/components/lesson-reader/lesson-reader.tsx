@@ -260,7 +260,7 @@ export function LessonReader({
     // lesson is asked for. Starting at once would let the unmount cancel
     // the request, and a guard would then stop the second one.
     const timer = setTimeout(() => {
-      void run({ kind: 'lesson', slug });
+      void run({ kind: 'lesson', slug, teacher: initialTeacher });
     }, 0);
     return () => {
       clearTimeout(timer);
@@ -310,7 +310,8 @@ export function LessonReader({
       setTeacher(next);
       setTurns([]);
       setOutcome(null);
-      void run({ kind: 'lesson', slug });
+      // `next`, not `teacher`: this render's `teacher` is still the old one.
+      void run({ kind: 'lesson', slug, teacher: next });
     } else if (response?.status === 409) {
       const payload = (await response.json().catch(() => null)) as {
         code?: string;
@@ -478,7 +479,9 @@ export function LessonReader({
                     <button
                       type='button'
                       disabled={busy}
-                      onClick={() => void run({ kind: 'lesson', slug })}
+                      onClick={() =>
+                        void run({ kind: 'lesson', slug, teacher })
+                      }
                       className={`${SECONDARY} mt-5`}
                     >
                       Write the lesson again
@@ -492,7 +495,7 @@ export function LessonReader({
               // is no lesson to show, so offer to ask again.
               <button
                 type='button'
-                onClick={() => void run({ kind: 'lesson', slug })}
+                onClick={() => void run({ kind: 'lesson', slug, teacher })}
                 className={SECONDARY}
               >
                 Try again

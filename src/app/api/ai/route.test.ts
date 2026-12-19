@@ -455,6 +455,59 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(await listTurns(db, lesson.id)).toEqual([]);
   });
 
+  it('refuses a lesson for a page that shows the teacher another tab replaced', async () => {
+    const owner = 'a7a7a7a7-7777-4777-8777-777777777777';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(
+      await postAs(
+        { kind: 'lesson', slug, teacher: 'general' },
+        owner,
+        '10.0.8.7',
+      ),
+    );
+    // Tab A switches: the session has no lesson until Science writes one.
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+
+    // Tab B still shows General AI and clicks "Write the lesson again".
+    const stale = await postAs(
+      { kind: 'lesson', slug, teacher: 'general' },
+      owner,
+      '10.0.8.7',
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'teacher_changed' });
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // Tab A writes the Science lesson as usual.
+    const fresh = (
+      await readEvents(
+        await postAs(
+          { kind: 'lesson', slug, teacher: 'science' },
+          owner,
+          '10.0.8.7',
+        ),
+      )
+    ).at(-1);
+    expect(fresh?.type).toBe('done');
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+    ]);
+  });
+
   it('refuses a question from a page that shows the teacher another tab replaced', async () => {
     const owner = 'a6a6a6a6-6666-4666-8666-666666666666';
     const db = await getDb();

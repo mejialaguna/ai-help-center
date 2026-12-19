@@ -460,7 +460,7 @@ describe('LessonReader', () => {
     ).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledTimes(1);
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'lesson', slug: 'volcanoes-abc' },
+      { kind: 'lesson', slug: 'volcanoes-abc', teacher: 'general' },
       expect.any(Function),
       expect.any(AbortSignal),
     );
@@ -605,7 +605,7 @@ describe('LessonReader', () => {
       screen.getByRole('button', { name: 'Write the lesson again' }),
     );
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'lesson', slug: 'volcanoes-abc' },
+      { kind: 'lesson', slug: 'volcanoes-abc', teacher: 'general' },
       expect.any(Function),
       expect.any(AbortSignal),
     );
@@ -778,7 +778,7 @@ describe('LessonReader', () => {
         body: JSON.stringify({ teacher: 'science' }),
       });
       expect(mockedRequestAi).toHaveBeenCalledWith(
-        { kind: 'lesson', slug: 'tides-abc' },
+        { kind: 'lesson', slug: 'tides-abc', teacher: 'science' },
         expect.any(Function),
         expect.any(AbortSignal),
       );
