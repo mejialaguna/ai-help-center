@@ -455,6 +455,67 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(await listTurns(db, lesson.id)).toEqual([]);
   });
 
+  it('refuses a question from a page that shows the teacher another tab replaced', async () => {
+    const owner = 'a6a6a6a6-6666-4666-8666-666666666666';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.6'));
+
+    // Tab B switches, and the Science teacher writes the new lesson.
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.6'));
+    const used = await usedToday(owner, '10.0.8.6');
+
+    // Tab A still shows General AI's lesson.
+    const stale = await postAs(
+      {
+        kind: 'followup',
+        slug,
+        question: 'Why twice a day?',
+        teacher: 'general',
+      },
+      owner,
+      '10.0.8.6',
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'teacher_changed' });
+    // Refused before the cap: only the usage check itself was counted.
+    expect(await usedToday(owner, '10.0.8.6')).toBe(used + 1);
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+    ]);
+
+    // A page that shows the new teacher asks as usual.
+    const fresh = (
+      await readEvents(
+        await postAs(
+          {
+            kind: 'followup',
+            slug,
+            question: 'Why twice a day?',
+            teacher: 'science',
+          },
+          owner,
+          '10.0.8.6',
+        ),
+      )
+    ).at(-1);
+    expect(fresh?.type).toBe('done');
+  });
+
   it('saves a quiz answer with its quiz, and sends it back as part of the chat', async () => {
     const owner = 'a4b4c4d4-4444-4444-8444-444444444444';
     const db = await getDb();

@@ -12,6 +12,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
@@ -451,7 +452,11 @@ export async function switchLessonTeacher(
   teacher: SubjectTeacher,
 ): Promise<'switched' | 'locked' | 'not_suggested' | 'not_found'> {
   const [session] = await db
-    .select({ title: helpSessions.title, teacher: helpSessions.teacher })
+    .select({
+      id: helpSessions.id,
+      title: helpSessions.title,
+      teacher: helpSessions.teacher,
+    })
     .from(helpSessions)
     .where(
       and(
@@ -477,7 +482,8 @@ export async function switchLessonTeacher(
   // teacher with the old lesson. (The database driver has no multi-statement
   // transactions; a data-modifying CTE is one statement.) A follow-up still
   // streaming is saved later by addTurn, which drops it once the teacher
-  // has changed.
+  // has changed. One saved while this statement ran is invisible to it, so
+  // dropQuestionsWithoutLesson removes it after the switch.
   const result = await db.execute(sql`
     with switched as (
       update ${helpSessions} set "teacher" = ${teacher}
@@ -497,7 +503,41 @@ export async function switchLessonTeacher(
       where ${helpSessionTurns.sessionId} in (select "id" from switched)
     )
     select "id" from switched`);
-  return rowCount(result) > 0 ? 'switched' : 'locked';
+  if (rowCount(result) === 0) {
+    return 'locked';
+  }
+  await dropQuestionsWithoutLesson(db, session.id);
+  return 'switched';
+}
+
+const earlier = alias(helpSessionTurns, 'earlier');
+
+/**
+ * Removes a session's questions that no lesson comes before. A question is
+ * asked about a lesson, so one with none is left over from the teacher before
+ * a switch.
+ *
+ * The switch needs this because of one race. A General AI follow-up can be
+ * saved while the switch statement runs. The switch cannot see that question
+ * (it reads the turns as they were when it started), and addTurn's check ran
+ * before the switch was saved, so it keeps the question too. This runs after
+ * the switch is saved, so it sees every question saved before that. A
+ * question saved later is dropped by addTurn, which then sees the new
+ * teacher.
+ */
+export async function dropQuestionsWithoutLesson(
+  db: Db,
+  sessionId: string,
+): Promise<void> {
+  await db
+    .delete(helpSessionTurns)
+    .where(
+      and(
+        eq(helpSessionTurns.sessionId, sessionId),
+        eq(helpSessionTurns.kind, 'ask'),
+        sql`not exists (select 1 from ${helpSessionTurns} ${earlier} where ${earlier.sessionId} = ${helpSessionTurns.sessionId} and ${earlier.kind} = 'lesson' and ${earlier.createdAt} <= ${helpSessionTurns.createdAt})`,
+      ),
+    );
 }
 
 /** Deletes a session and its questions and answers. */
@@ -570,9 +610,11 @@ export function toPreview(turns: SessionTurn[]): SessionPreview {
  * Saves one turn. For a lesson, pass the teacher that wrote it: if the
  * session's teacher changed while the answer streamed (a switch from another
  * tab), the turn is removed again, so one chat never holds two teachers.
- * Checking after the insert closes the race: a switch that runs before the
- * check is seen by it, and one that runs after it sees the saved question and
- * refuses (`switchLessonTeacher`), or removes a saved lesson itself.
+ * The check runs after the insert. A switch saved before the check is seen
+ * here. A switch that starts after the insert is saved sees the question and
+ * refuses (`switchLessonTeacher`), or removes a saved lesson itself. A switch
+ * that runs between the two is not seen by either side: the switch removes
+ * that question afterwards (`dropQuestionsWithoutLesson`).
  */
 export async function addTurn(
   db: Db,

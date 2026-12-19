@@ -15,6 +15,7 @@ import {
   createLesson,
   createSession,
   deleteSession,
+  dropQuestionsWithoutLesson,
   favoriteSession,
   getSession,
   listSessions,
@@ -573,6 +574,45 @@ describe('help sessions', () => {
       ),
     ).toBe('saved');
     expect(await listTurns(db, lesson.id)).toHaveLength(1);
+  });
+
+  it('removes questions with no lesson before them, the leftovers of a switch race', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok' as const,
+      fallback: false,
+    };
+    // A General AI follow-up the switch could not see: no lesson before it.
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'ask',
+      question: 'Why?',
+      answer: 'Two bulges.',
+    });
+    await dropQuestionsWithoutLesson(db, lesson.id);
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // The new teacher's lesson and a question about it stay.
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'lesson',
+      question: null,
+      answer: 'Science.',
+    });
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'ask',
+      question: 'And the Sun?',
+      answer: 'Smaller tides.',
+    });
+    await dropQuestionsWithoutLesson(db, lesson.id);
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+      expect.objectContaining({ kind: 'ask', question: 'And the Sun?' }),
+    ]);
   });
 
   it('saves a lesson with its subject and level, and lists it with the other sessions', async () => {

@@ -89,7 +89,12 @@ describe('LessonReader', () => {
     expect(await screen.findByRole('region', { name: 'Quiz' })).toBeVisible();
     expect(screen.getByText(QUIZ_ME_MESSAGE)).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'followup', slug: 'volcanoes-abc', question: QUIZ_ME_MESSAGE },
+      {
+        kind: 'followup',
+        slug: 'volcanoes-abc',
+        question: QUIZ_ME_MESSAGE,
+        teacher: 'general',
+      },
       expect.any(Function),
       expect.any(AbortSignal),
     );
@@ -210,6 +215,7 @@ describe('LessonReader', () => {
       kind: 'followup',
       slug: 'volcanoes-abc',
       question: 'Explain it more simply.',
+      teacher: 'general',
     });
     expect(screen.getByLabelText('Ask a follow-up question')).toHaveValue(
       'What is ash',
@@ -548,6 +554,8 @@ describe('LessonReader', () => {
         kind: 'followup',
         slug: 'volcanoes-abc',
         question: 'Are there volcanoes under the sea?',
+        // The page's teacher, so the server can spot a stale page.
+        teacher: 'general',
       },
       expect.any(Function),
       expect.any(AbortSignal),
@@ -927,6 +935,35 @@ describe('LessonReader', () => {
       ).toBeInTheDocument();
       // The answer is not shown as a saved turn, and no more questions.
       expect(screen.queryByText('Two bulges.')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('asks for a reload when a question finds the teacher changed in another tab', async () => {
+      respondWith([
+        {
+          type: 'error',
+          message: 'This session changed in another tab or window.',
+          code: 'teacher_changed',
+        },
+      ]);
+      renderGeneralTides();
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Why twice a day?{Enter}',
+      );
+      const note = await screen.findByRole('status');
+      expect(note).toHaveTextContent(
+        'This session changed in another tab or window',
+      );
+      expect(
+        within(note).getByRole('button', { name: 'Reload the page' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByLabelText('Ask a follow-up question'),
       ).not.toBeInTheDocument();

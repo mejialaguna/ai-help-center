@@ -227,6 +227,12 @@ export function LessonReader({
           } else if (event.code === 'lesson_full') {
             setFull(true);
             setPhase('idle');
+          } else if (event.code === 'teacher_changed') {
+            // Another tab switched the teacher: the server refused this
+            // question before any cost, and this page is out of date.
+            setStale(true);
+            setTeacherNote(STALE_NOTE);
+            setPhase('idle');
           } else if (event.code === 'lesson_written') {
             // Another tab wrote it: the saved lesson shows after a reload.
             window.location.reload();
@@ -280,7 +286,7 @@ export function LessonReader({
       return;
     }
     setTeacherNote(null);
-    void run({ kind: 'followup', slug, question });
+    void run({ kind: 'followup', slug, question, teacher });
   }
 
   /**
@@ -643,7 +649,12 @@ export function LessonReader({
                 // The nudges hide while the answer comes in: keep keyboard
                 // focus on the page by moving it to the question box.
                 followupRef.current?.focus();
-                void run({ kind: 'followup', slug, question: nudge.question });
+                void run({
+                  kind: 'followup',
+                  slug,
+                  question: nudge.question,
+                  teacher,
+                });
               }}
               className='min-h-[33px] cursor-pointer rounded-[20px] border border-line px-[13px] py-[7px] text-sm font-medium text-[#46454f] hover:border-[#eda3c9] hover:bg-[#fff6fb] hover:text-[#ad0058]'
             >

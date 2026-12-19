@@ -125,7 +125,9 @@ export type AiErrorCode =
   /** Another request is writing this lesson now. */
   | 'lesson_busy'
   /** The lesson has used all its questions. */
-  | 'lesson_full';
+  | 'lesson_full'
+  /** Another tab switched the teacher: the page is out of date. */
+  | 'teacher_changed';
 
 /** One line of the NDJSON stream from POST /api/ai. */
 export type AiStreamEvent =

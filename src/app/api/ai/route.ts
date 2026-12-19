@@ -7,6 +7,7 @@ import { lessonQuestionLimit } from '@/lib/ai/prompts';
 import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
+import { TEACHERS } from '@/lib/ai/teachers';
 import { isLessonTask } from '@/lib/ai/types';
 import type {
   AiErrorCode,
@@ -52,7 +53,14 @@ const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ask'), slug: z.string().max(80), question }),
   // The subject and level were saved when the lesson was made.
   z.object({ kind: z.literal('lesson'), slug: z.string().max(80) }),
-  z.object({ kind: z.literal('followup'), slug: z.string().max(80), question }),
+  z.object({
+    kind: z.literal('followup'),
+    slug: z.string().max(80),
+    question,
+    // The teacher the reader's page shows. A different one means another
+    // tab switched it, and the page is out of date.
+    teacher: z.enum(TEACHERS).optional(),
+  }),
 ]);
 
 type Body = z.infer<typeof bodySchema>;
@@ -174,6 +182,17 @@ async function prepareLesson(
     };
   }
 
+  // First, so a stale page learns why, even before the new lesson exists.
+  // The page would otherwise show this answer under the old teacher, built
+  // on a lesson it never showed.
+  if (body.teacher !== undefined && body.teacher !== teacher) {
+    return {
+      status: 409,
+      message:
+        'This session changed in another tab or window. Reload the page to see it.',
+      code: 'teacher_changed',
+    };
+  }
   if (!lesson || lesson.status !== 'ok') {
     return { status: 409, message: 'Wait for the lesson before you ask.' };
   }
