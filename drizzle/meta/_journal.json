@@ -57,6 +57,13 @@
       "when": 1797633686311,
       "tag": "0007_user_daily_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797637044848,
+      "tag": "0008_turn_quiz",
+      "breakpoints": true
     }
   ]
 }

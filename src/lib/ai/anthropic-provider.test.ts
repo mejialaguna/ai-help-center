@@ -1,8 +1,10 @@
 /** @jest-environment node */
 import { getArticle } from '@/content/articles';
 
-import { anthropicProvider } from './anthropic-provider';
+import { anthropicProvider, QUIZ_SHOWN, QUIZ_TOOL } from './anthropic-provider';
 import { LEARN_SYSTEM_PROMPT } from './prompts';
+
+import type { Quiz } from './quiz';
 
 const stream = jest.fn();
 
@@ -18,6 +20,32 @@ if (!article) {
   throw new Error('Test article is missing');
 }
 const citedParagraph = article.paragraphs[3] ?? '';
+
+const quiz: Quiz = {
+  questions: [
+    {
+      type: 'multiple_choice',
+      question: 'What pulls the sea?',
+      choices: ['The moon', 'The wind', 'Fish'],
+      answer: 0,
+      why: 'The moon pulls the water toward it.',
+    },
+    {
+      type: 'true_false',
+      question: 'There are two high tides a day.',
+      choices: ['True', 'False'],
+      answer: 0,
+      why: 'Most coasts get two.',
+    },
+  ],
+};
+
+const tides = {
+  kind: 'followup',
+  subject: 'Tides',
+  level: 'adult',
+  lesson: 'The moon pulls the sea.',
+} as const;
 
 function reply(message: Record<string, unknown>, deltas: string[] = []): void {
   stream.mockReturnValue({
@@ -215,7 +243,152 @@ describe('anthropicProvider', () => {
     ]);
     expect(request.messages[1]?.content).toBe('The moon pulls the sea.');
     expect(request.messages[2]?.content).toContain('Why twice a day?');
-    expect(request.messages[3]?.content).toBe('Two bulges.');
+    expect(request.messages[3]?.content).toEqual([
+      { type: 'text', text: 'Two bulges.' },
+    ]);
     expect(request.messages[4]?.content).toContain('What is a spring tide?');
+  });
+
+  it('sends the quiz tool on every Learn request, lets only a follow-up use it, and caches the chat', async () => {
+    reply({ content: [] });
+    await anthropicProvider.run(
+      { kind: 'lesson', subject: 'Tides', level: 'adult' },
+      { onText: () => {} },
+    );
+    expect(stream.mock.lastCall?.[0]).toMatchObject({
+      tools: [QUIZ_TOOL],
+      tool_choice: { type: 'none' },
+      cache_control: { type: 'ephemeral' },
+    });
+
+    await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+    expect(stream.mock.lastCall?.[0]).toMatchObject({
+      tools: [QUIZ_TOOL],
+      tool_choice: { type: 'auto', disable_parallel_tool_use: true },
+      cache_control: { type: 'ephemeral' },
+    });
+    expect(QUIZ_TOOL).toMatchObject({
+      strict: true,
+      input_schema: { additionalProperties: false },
+    });
+  });
+
+  it('sends an earlier quiz as a tool call, and its result before the next message', async () => {
+    reply({ content: [] });
+
+    await anthropicProvider.run(
+      {
+        ...tides,
+        history: [
+          { question: 'Quiz me', answer: 'Here you go.', quiz },
+          { question: 'Why was 1 wrong?', answer: 'Because…' },
+        ],
+        question: 'Quiz me again',
+      },
+      { onText: () => {} },
+    );
+
+    const request = stream.mock.lastCall?.[0] as {
+      messages: { role: string; content: unknown }[];
+    };
+    expect(request.messages[3]?.content).toEqual([
+      { type: 'text', text: 'Here you go.' },
+      { type: 'tool_use', id: 'toolu_quiz_0', name: 'quiz', input: quiz },
+    ]);
+    expect(request.messages[4]?.content).toEqual([
+      {
+        type: 'tool_result',
+        tool_use_id: 'toolu_quiz_0',
+        content: QUIZ_SHOWN,
+      },
+      { type: 'text', text: expect.stringContaining('Why was 1 wrong?') },
+    ]);
+    // No quiz in the turn before: the last message is plain text.
+    expect(request.messages[6]?.content).toEqual(
+      expect.stringContaining('Quiz me again'),
+    );
+  });
+
+  it('returns the quiz from a tool call', async () => {
+    reply({
+      stop_reason: 'tool_use',
+      content: [
+        { type: 'text', text: 'Here you go.' },
+        { type: 'tool_use', id: 'toolu_1', name: 'quiz', input: quiz },
+      ],
+    });
+
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result).toMatchObject({ text: 'Here you go.', quiz, status: 'ok' });
+  });
+
+  it('reports a quiz with no question that fits the rules as cut short, with no quiz', async () => {
+    reply({
+      stop_reason: 'tool_use',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'quiz',
+          input: {
+            questions: [{ ...quiz.questions[0], answer: 7 }],
+          },
+        },
+      ],
+    });
+
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result.status).toBe('truncated');
+    expect(result).not.toHaveProperty('quiz');
+  });
+
+  it('drops a quiz cut off at the token limit even when its questions so far fit', async () => {
+    reply({
+      stop_reason: 'max_tokens',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'toolu_1',
+          name: 'quiz',
+          input: {
+            questions: [{ ...quiz.questions[0], why: 'The moon pulls the' }],
+          },
+        },
+      ],
+    });
+
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result.status).toBe('truncated');
+    expect(result).not.toHaveProperty('quiz');
+  });
+
+  it('reports a quiz cut off at the token limit as cut short, with no quiz', async () => {
+    reply({
+      stop_reason: 'max_tokens',
+      content: [{ type: 'tool_use', id: 'toolu_1', name: 'quiz', input: {} }],
+    });
+
+    const result = await anthropicProvider.run(
+      { ...tides, history: [], question: 'Quiz me' },
+      { onText: () => {} },
+    );
+
+    expect(result.status).toBe('truncated');
+    expect(result).not.toHaveProperty('quiz');
   });
 });

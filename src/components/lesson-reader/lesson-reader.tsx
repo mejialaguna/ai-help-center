@@ -3,11 +3,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
+import Link from 'next/link';
+
 import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
-import { LEVELS } from '@/lib/ai/prompts';
+import {
+  LEVELS,
+  MAX_LESSON_QUESTIONS,
+  QUIZ_ME_MESSAGE,
+} from '@/lib/ai/prompts';
+import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
+import { QuizCard } from '@/components/quiz-card';
 import { usageLine, useUsage } from '@/components/use-usage';
 
 type Phase = 'idle' | 'streaming' | 'done' | 'error';
@@ -22,6 +30,8 @@ export interface LessonTurn {
   truncated?: boolean;
   /** No AI wrote it: demo mode answered because the AI was not available. */
   fallback: boolean;
+  /** The answer was a quiz. */
+  quiz?: Quiz;
 }
 
 function formatCost(outcome: AiOutcome): string {
@@ -98,6 +108,9 @@ export function LessonReader({
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<LessonTurn[]>(history);
+  // Set when the server says the lesson has no questions left, e.g. after
+  // another tab used them up.
+  const [full, setFull] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
 
   async function run(body: LessonRequest): Promise<void> {
@@ -129,13 +142,15 @@ export function LessonReader({
                 truncated: event.outcome.status === 'truncated',
                 fallback:
                   event.outcome.degraded || event.budgetReached === true,
+                ...(event.outcome.quiz ? { quiz: event.outcome.quiz } : {}),
               },
             ]);
             setBudgetReached(event.budgetReached === true);
             if (event.usage) {
               setUsage(event.usage);
             }
-            if (body.kind === 'followup') {
+            // The "Quiz me" button leaves a half-typed question alone.
+            if (body.kind === 'followup' && body.question !== QUIZ_ME_MESSAGE) {
               setQuestion('');
             }
             setPhase('done');
@@ -147,6 +162,9 @@ export function LessonReader({
               setUsage(known);
             }
             setCapOpen(true);
+            setPhase('idle');
+          } else if (event.code === 'lesson_full') {
+            setFull(true);
             setPhase('idle');
           } else if (event.code === 'lesson_written') {
             // Another tab wrote it: the saved lesson shows after a reload.
@@ -202,6 +220,10 @@ export function LessonReader({
   const canRewrite =
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
   const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
+  // The server counts the same turns and refuses past the limit.
+  const questionsLeft = full
+    ? 0
+    : Math.max(0, MAX_LESSON_QUESTIONS - followups.length);
   const lastWasLesson = pending?.kind === 'lesson';
 
   return (
@@ -289,12 +311,9 @@ export function LessonReader({
       </section>
 
       {(followups.length > 0 || streamingFollowup) && (
-        <section
-          aria-label='Follow-up questions'
-          className='mt-10 max-w-[38rem]'
-        >
+        <section aria-label='Your questions' className='mt-10 max-w-[38rem]'>
           <h2 className='border-b-2 border-ink pb-1.5 font-label text-base font-bold'>
-            Follow-up questions
+            Your questions
           </h2>
           <ol className='text-[1.0625rem]'>
             {followups.map((turn, index) => (
@@ -317,6 +336,13 @@ export function LessonReader({
                     </p>
                   ) : (
                     <Paragraphs text={turn.answer} />
+                  )}
+                  {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
+                  {turn.truncated && !turn.fallback && !turn.quiz && (
+                    // A quiz cut off at the output limit has no text at all.
+                    <p className='mt-2 font-label text-sm font-semibold text-magenta-ink'>
+                      This answer was cut short. Ask again.
+                    </p>
                   )}
                 </div>
               </li>
@@ -350,7 +376,17 @@ export function LessonReader({
         </p>
       )}
 
-      {canAsk && (
+      {canAsk && questionsLeft === 0 && (
+        <p className='note mt-10 max-w-[38rem] font-label'>
+          This lesson has had all {MAX_LESSON_QUESTIONS} of its questions.{' '}
+          <Link href='/learn' className='link'>
+            Start a new lesson
+          </Link>{' '}
+          to keep learning.
+        </p>
+      )}
+
+      {canAsk && questionsLeft > 0 && (
         <form onSubmit={handleAsk} className='mt-10 max-w-[38rem]'>
           <label htmlFor='followup' className='label'>
             Ask a follow-up question
@@ -365,12 +401,26 @@ export function LessonReader({
             placeholder='Can you give another example?'
             className='field mt-1'
           />
-          <button type='submit' disabled={busy} className='btn mt-3'>
-            Ask
-          </button>
+          <div className='mt-3 flex flex-wrap gap-3'>
+            <button type='submit' disabled={busy} className='btn'>
+              Ask
+            </button>
+            <button
+              type='button'
+              disabled={busy}
+              onClick={() =>
+                void run({ kind: 'followup', slug, question: QUIZ_ME_MESSAGE })
+              }
+              className='btn btn-outline'
+            >
+              Quiz me
+            </button>
+          </div>
           <p className='help mt-3 text-[0.9375rem]'>
-            The AI teaches from what it knows. It has no sources to check, so
-            check important facts elsewhere.
+            {questionsLeft} of {MAX_LESSON_QUESTIONS} questions left for this
+            lesson. Ask for a quiz any time, such as &ldquo;Quiz me with 5
+            questions.&rdquo; The AI teaches from what it knows. It has no
+            sources to check, so check important facts elsewhere.
           </p>
         </form>
       )}

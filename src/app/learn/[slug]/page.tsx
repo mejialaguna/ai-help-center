@@ -99,6 +99,7 @@ export default async function LessonPage({
             refused: turn.status === 'refused',
             truncated: turn.status === 'truncated',
             fallback: turn.fallback,
+            ...(turn.quiz ? { quiz: turn.quiz } : {}),
           },
         ],
   );

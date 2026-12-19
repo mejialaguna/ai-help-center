@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 import type { Article } from '@/content/articles';
+import type { Quiz } from '@/lib/ai/quiz';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
@@ -51,6 +52,8 @@ export interface SessionTurn {
   status: string;
   /** No AI model wrote it: the answer is quoted from the document. */
   fallback: boolean;
+  /** A Learn follow-up answered with a quiz. Null for other turns. */
+  quiz: Quiz | null;
   createdAt: Date;
 }
 
@@ -357,6 +360,7 @@ export async function listTurns(
       citedParagraphs: helpSessionTurns.citedParagraphs,
       status: helpSessionTurns.status,
       fallback: helpSessionTurns.fallback,
+      quiz: helpSessionTurns.quiz,
       createdAt: helpSessionTurns.createdAt,
     })
     .from(helpSessionTurns)
@@ -370,7 +374,8 @@ export async function addTurn(
   turn: Pick<
     SessionTurn,
     'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status' | 'fallback'
-  >,
+  > &
+    Partial<Pick<SessionTurn, 'quiz'>>,
 ): Promise<void> {
   await db.insert(helpSessionTurns).values({ sessionId, ...turn });
 }

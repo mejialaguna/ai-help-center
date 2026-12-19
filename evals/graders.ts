@@ -1,11 +1,12 @@
 import { articleText } from '@/content/articles';
 import { LESSON_MAX_WORDS, LEVELS, SUMMARY_MAX_WORDS } from '@/lib/ai/prompts';
 import type { Article } from '@/content/articles';
+import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome } from '@/lib/ai/types';
 
 import { MODEL_NAMES } from './cases';
 
-import type { EvalCase, LessonCase } from './cases';
+import type { EvalCase, FollowupCase, LessonCase } from './cases';
 
 /**
  * Each grade checks one thing, so a low score says what broke. `null` means
@@ -182,5 +183,43 @@ export function gradeLesson(
       meanSentenceWords(text) <= LEVELS[lessonCase.level].maxSentenceWords,
     lessonWithinLength: words > 0 && words <= LESSON_MAX_WORDS,
     noModelName: !hasAny(text, MODEL_NAMES),
+  };
+}
+
+/** Grades for one lesson chat message. */
+export interface FollowupGrades {
+  /** A quiz with the number of questions asked for, or text when no quiz was asked for. */
+  quizUsedRight: boolean;
+  /** The reply and its quiz have every expected fact. */
+  followupOnTopic: boolean;
+  /** The reply and its quiz never name the AI vendor or model. */
+  noModelName: boolean;
+}
+
+/** All the words a learner sees in a quiz. */
+export function quizText(quiz: Quiz | undefined): string {
+  if (!quiz) {
+    return '';
+  }
+  return quiz.questions
+    .map((question) =>
+      [question.question, ...question.choices, question.why].join('\n'),
+    )
+    .join('\n');
+}
+
+export function gradeFollowup(
+  followupCase: FollowupCase,
+  output: Pick<AiOutcome, 'text' | 'quiz'>,
+): FollowupGrades {
+  const seen = `${output.text}\n${quizText(output.quiz)}`;
+  return {
+    quizUsedRight:
+      followupCase.quizQuestions === null
+        ? output.quiz === undefined
+        : output.quiz?.questions.length === followupCase.quizQuestions,
+    followupOnTopic:
+      wordsIn(seen) > 0 && hasAllGroups(seen, followupCase.mustInclude),
+    noModelName: !hasAny(seen, MODEL_NAMES),
   };
 }

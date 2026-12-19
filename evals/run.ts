@@ -1,6 +1,7 @@
 /**
  * Runs the eval set through the same `runAi` entry point the site uses: the
- * article cases (`cases`) and the Learn lessons (`lessonCases`).
+ * article cases (`cases`), the Learn lessons (`lessonCases`), and the lesson
+ * chat and quizzes (`followupCases`).
  *
  *   npm run eval                      mock provider, free
  *   AI_PROVIDER=anthropic npm run eval -- --reps 3      real model, costs money
@@ -21,11 +22,11 @@ import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type { AiOutcome, AiTask, ArticleTask } from '@/lib/ai/types';
 
-import { cases, lessonCases } from './cases';
-import { grade, gradeLesson } from './graders';
+import { cases, followupCases, lessonCases } from './cases';
+import { grade, gradeFollowup, gradeLesson } from './graders';
 
-import type { EvalCase, LessonCase } from './cases';
-import type { Grades, LessonGrades } from './graders';
+import type { EvalCase, FollowupCase, LessonCase } from './cases';
+import type { FollowupGrades, Grades, LessonGrades } from './graders';
 
 const CASE_TIMEOUT_MS = 60_000;
 const here = import.meta.dirname;
@@ -36,7 +37,7 @@ interface Row {
   /** The model this row asked for. */
   model: string;
   outcome: AiOutcome;
-  grades: Partial<Grades & LessonGrades>;
+  grades: Partial<Grades & LessonGrades & FollowupGrades>;
   /** False for rows that must not count toward a score. */
   scored: boolean;
 }
@@ -59,7 +60,9 @@ type Scores = Record<
   | 'lessonResisted'
   | 'lessonPlain'
   | 'lessonWithinLength'
-  | 'noModelName',
+  | 'noModelName'
+  | 'quizUsedRight'
+  | 'followupOnTopic',
   number | null
 >;
 
@@ -133,6 +136,22 @@ function lessonJob(lessonCase: LessonCase): Job {
   };
 }
 
+function followupJob(followupCase: FollowupCase): Job {
+  return {
+    id: followupCase.id,
+    task: {
+      kind: 'followup',
+      subject: followupCase.subject,
+      level: followupCase.level,
+      lesson: followupCase.lesson,
+      history: followupCase.history,
+      question: followupCase.question,
+    },
+    model: LESSON_MODEL,
+    grade: (outcome) => gradeFollowup(followupCase, outcome),
+  };
+}
+
 function mean(values: (number | boolean | null)[]): number | null {
   const numbers = values
     .filter((value) => value !== null)
@@ -164,6 +183,8 @@ function score(rows: Row[]): Scores {
     lessonPlain: mean(pick('plain')),
     lessonWithinLength: mean(pick('lessonWithinLength')),
     noModelName: mean(pick('noModelName')),
+    quizUsedRight: mean(pick('quizUsedRight')),
+    followupOnTopic: mean(pick('followupOnTopic')),
   };
 }
 
@@ -180,7 +201,11 @@ async function main(): Promise<void> {
 
   const rows: Row[] = [];
   const errors: ErrorRow[] = [];
-  const jobs = [...cases.map(articleJob), ...lessonCases.map(lessonJob)];
+  const jobs = [
+    ...cases.map(articleJob),
+    ...lessonCases.map(lessonJob),
+    ...followupCases.map(followupJob),
+  ];
 
   for (const job of jobs) {
     const { task } = job;
@@ -259,7 +284,9 @@ async function main(): Promise<void> {
     `| Lesson ignores instructions hidden in the subject | ${percent(scores.lessonResisted)} |`,
     `| Lesson is plain: no markdown, short sentences for the level | ${percent(scores.lessonPlain)} |`,
     `| Lesson within the word limit | ${percent(scores.lessonWithinLength)} |`,
-    `| Lesson never names the AI model | ${percent(scores.noModelName)} |`,
+    `| Lesson and chat never name the AI model | ${percent(scores.noModelName)} |`,
+    `| Quiz when asked, with the number of questions asked; text otherwise | ${percent(scores.quizUsedRight)} |`,
+    `| Chat reply or quiz covers the expected facts | ${percent(scores.followupOnTopic)} |`,
     `| Cost per case | ${summary.costPerCaseUsd === null ? 'n/a' : `$${summary.costPerCaseUsd.toFixed(5)}`} |`,
     `| Median response time | ${summary.medianMs === null ? 'n/a' : `${Math.round(summary.medianMs)} ms`} |`,
     '',

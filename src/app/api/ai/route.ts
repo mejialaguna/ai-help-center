@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { env } from '@/env';
 import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
+import { MAX_LESSON_QUESTIONS } from '@/lib/ai/prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type {
@@ -58,12 +59,6 @@ type Body = z.infer<typeof bodySchema>;
  * guards one server instance; across instances the caps bound the cost.
  */
 const writingLessons = new Set<string>();
-
-/**
- * Earlier follow-ups sent with a new one, so "what about the second one?"
- * makes sense. Older ones are left out to bound the cost.
- */
-const MAX_FOLLOWUP_HISTORY = 4;
 
 const mockProvider = createMockProvider({ chunkDelayMs: 20 });
 const provider =
@@ -175,17 +170,28 @@ async function prepareLesson(
   if (!lesson || lesson.status !== 'ok') {
     return { status: 409, message: 'Wait for the lesson before you ask.' };
   }
-  const history: LessonExchange[] = turns
-    .filter(
-      (turn) =>
-        turn.kind === 'ask' &&
-        turn.question !== null &&
-        turn.status === 'ok' &&
-        !turn.fallback &&
-        turn.createdAt >= lesson.createdAt,
-    )
-    .slice(-MAX_FOLLOWUP_HISTORY)
-    .map((turn) => ({ question: turn.question ?? '', answer: turn.answer }));
+  const asked = turns.filter(
+    (turn) =>
+      turn.kind === 'ask' &&
+      turn.question !== null &&
+      turn.createdAt >= lesson.createdAt,
+  );
+  if (asked.length >= MAX_LESSON_QUESTIONS) {
+    return {
+      status: 409,
+      message: `This lesson has had all ${MAX_LESSON_QUESTIONS} of its questions. Start a new lesson to keep learning.`,
+      code: 'lesson_full',
+    };
+  }
+  // The whole chat, so "why was the second one wrong?" makes sense. Answers
+  // that failed, were cut short, or came from demo mode are left out.
+  const history: LessonExchange[] = asked
+    .filter((turn) => turn.status === 'ok' && !turn.fallback)
+    .map((turn) => ({
+      question: turn.question ?? '',
+      answer: turn.answer,
+      ...(turn.quiz ? { quiz: turn.quiz } : {}),
+    }));
   return {
     task: {
       kind: 'followup',
@@ -199,7 +205,14 @@ async function prepareLesson(
     inputChars:
       subject.length +
       lesson.answer.length +
-      history.reduce((sum, h) => sum + h.question.length + h.answer.length, 0) +
+      history.reduce(
+        (sum, h) =>
+          sum +
+          h.question.length +
+          h.answer.length +
+          (h.quiz ? JSON.stringify(h.quiz).length : 0),
+        0,
+      ) +
       body.question.length,
   };
 }
@@ -481,6 +494,7 @@ export async function POST(request: Request): Promise<Response> {
               // the fallback does. Either way no AI model wrote it. A lesson
               // has no citations.
               fallback: outcome.degraded || overBudget,
+              quiz: outcome.quiz ?? null,
             }).catch((error: unknown) => {
               // eslint-disable-next-line no-console -- server log for a lost turn
               console.error('Saving the answer failed', error);
