@@ -496,6 +496,44 @@ describe('help sessions', () => {
     expect(await listTurns(db, lesson.id)).toHaveLength(2);
   });
 
+  it('switches only to the teacher that fits the subject, and only after the lesson', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const slug = lesson.article.slug;
+    // No lesson yet: nothing to switch.
+    expect(await switchLessonTeacher(db, slug, owner, 'science')).toBe(
+      'locked',
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    // Tides fit Science, not History.
+    expect(await switchLessonTeacher(db, slug, owner, 'history')).toBe(
+      'not_suggested',
+    );
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+
+    const dns = await createLesson(db, owner, 'How does DNS work?', 'adult');
+    await addTurn(db, dns.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Names to numbers.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    // No teacher fits: General AI stays.
+    expect(
+      await switchLessonTeacher(db, dns.article.slug, owner, 'science'),
+    ).toBe('not_suggested');
+  });
+
   it('drops a General AI answer that is saved after the teacher switched', async () => {
     const db = await getDb();
     const owner = visitor();

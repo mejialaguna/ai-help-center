@@ -861,10 +861,34 @@ describe('LessonReader', () => {
       expect(mockedRequestAi).not.toHaveBeenCalled();
     });
 
-    it('keeps the lesson when the switch is refused as locked', async () => {
+    function refuseSwitch(code: string): void {
+      // jsdom has no Response: a plain object with the parts the page reads.
       global.fetch = jest.fn(() =>
-        Promise.resolve({ ok: false, status: 409 } as Response),
+        Promise.resolve({
+          ok: false,
+          status: 409,
+          json: () => Promise.resolve({ code }),
+        }),
       ) as unknown as typeof fetch;
+    }
+
+    it('keeps the lesson when no new lesson can be written today', async () => {
+      refuseSwitch('switch_unavailable');
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'The AI cannot write a new lesson right now, so your lesson stays.',
+      );
+      expect(
+        screen.getByText('A volcano is a mountain.', { exact: false }),
+      ).toBeInTheDocument();
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    });
+
+    it('keeps the lesson when the switch is refused as locked', async () => {
+      refuseSwitch('teacher_locked');
       renderGeneralTides();
       await userEvent.click(
         screen.getByRole('button', { name: 'Switch to the Science teacher' }),

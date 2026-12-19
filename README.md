@@ -380,9 +380,16 @@ the page offers a new session. General AI takes mixed subjects.
 Each request uses the shared rules and one profile in
 `src/lib/ai/teacher-prompts.ts`. Each profile has four methods. The History teacher can put events in order,
 explain causes, check a source or compare two accounts of a U.S. event. The teacher can change methods if the learner gets
-stuck. A lesson is about 200 words, never over 250. A reply aims for 50 words.
-The prompt asks for more detail when the learner asks again or needs a
-full explanation. The app does not check words against an ASD-STE100 dictionary.
+stuck. A lesson is about 200 words, never over 250. A reply is at most 120
+words, even when the learner asks for more. When the learner asks again, the
+teacher explains with a new example inside that limit. The app does not check
+words against an ASD-STE100 dictionary.
+
+General AI's one switch goes only to the teacher that fits the subject
+(`suggestTeacher`), after the lesson and before the first follow-up. The
+server refuses it (409 `switch_unavailable`) when the learner has no request
+or allowance left today, or the site's AI budget is spent: the switch removes
+the lesson, so a new one must be possible.
 
 `POST /api/sessions` saves the subject, level and teacher in `help_sessions`
 and returns a slug. The level uses `section`. Migration `0010` adds the

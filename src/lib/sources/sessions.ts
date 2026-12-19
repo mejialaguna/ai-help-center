@@ -15,7 +15,7 @@ import {
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
-import { toTeacher } from '@/lib/ai/teachers';
+import { suggestTeacher, toTeacher } from '@/lib/ai/teachers';
 import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
@@ -422,12 +422,6 @@ export async function favoriteSession(
 }
 
 /**
- * The one teacher switch a General AI lesson gets, before its first
- * follow-up. The lesson General AI wrote is removed, so the new teacher
- * writes it again and the chat has one teacher. A subject teacher, or a
- * lesson with a follow-up, is locked.
- */
-/**
  * The rows a raw `db.execute` returned. Both drivers (Neon over HTTP and
  * PGlite) give `{ rows: [...] }`; the shared `Db` type cannot say so.
  */
@@ -443,12 +437,41 @@ function rowCount(result: unknown): number {
   return 0;
 }
 
+/**
+ * The one teacher switch a General AI lesson gets: to the teacher that fits
+ * its subject, after the lesson and before the first follow-up. The lesson
+ * General AI wrote is removed, so the new teacher writes it again and the
+ * chat has one teacher. A subject teacher, or a lesson with a follow-up, is
+ * locked. The caller checks the caps first (the new lesson must be possible).
+ */
 export async function switchLessonTeacher(
   db: Db,
   slug: string,
   owner: Owner,
   teacher: SubjectTeacher,
-): Promise<'switched' | 'locked' | 'not_found'> {
+): Promise<'switched' | 'locked' | 'not_suggested' | 'not_found'> {
+  const [session] = await db
+    .select({ title: helpSessions.title, teacher: helpSessions.teacher })
+    .from(helpSessions)
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        eq(helpSessions.sourceKind, 'lesson'),
+      ),
+    );
+  if (!session) {
+    return 'not_found';
+  }
+  if (toTeacher(session.teacher) !== 'general') {
+    return 'locked';
+  }
+  // The page offers only the teacher that fits the subject; so does the
+  // server. A subject with no fitting teacher stays with General AI.
+  if (suggestTeacher(session.title) !== teacher) {
+    return 'not_suggested';
+  }
   // One statement checks, sets the teacher and removes the General AI turns,
   // so two tabs cannot both switch, and a failure cannot leave the new
   // teacher with the old lesson. (The database driver has no multi-statement
@@ -464,6 +487,8 @@ export async function switchLessonTeacher(
         gt(helpSessions.expiresAt, new Date()),
         eq(helpSessions.sourceKind, 'lesson'),
         or(isNull(helpSessions.teacher), eq(helpSessions.teacher, 'general')),
+        // After the lesson, before the first follow-up.
+        sql`exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'lesson')`,
         sql`not exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'ask')`,
       )}
       returning ${helpSessions.id}
@@ -472,21 +497,7 @@ export async function switchLessonTeacher(
       where ${helpSessionTurns.sessionId} in (select "id" from switched)
     )
     select "id" from switched`);
-  if (rowCount(result) > 0) {
-    return 'switched';
-  }
-  const found = await db
-    .select({ id: helpSessions.id })
-    .from(helpSessions)
-    .where(
-      and(
-        eq(helpSessions.slug, slug),
-        ownedBy(owner),
-        gt(helpSessions.expiresAt, new Date()),
-        eq(helpSessions.sourceKind, 'lesson'),
-      ),
-    );
-  return found.length > 0 ? 'locked' : 'not_found';
+  return rowCount(result) > 0 ? 'switched' : 'locked';
 }
 
 /** Deletes a session and its questions and answers. */

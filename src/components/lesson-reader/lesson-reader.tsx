@@ -60,6 +60,8 @@ const FIXED_TEACHER_NOTE =
   'Your teacher stays the same for this whole session, so the AI does not mix up two teachers. To use another teacher, start a new session.';
 const SWITCH_ONCE_NOTE =
   'To change the teacher, use the switch above. You can switch once, before your first question.';
+const SWITCH_UNAVAILABLE_NOTE =
+  'The AI cannot write a new lesson right now, so your lesson stays. You can switch when the AI is back.';
 
 function formatCost(outcome: AiOutcome): string {
   if (outcome.cached) {
@@ -291,7 +293,14 @@ export function LessonReader({
       setOutcome(null);
       void run({ kind: 'lesson', slug });
     } else if (response?.status === 409) {
-      setTeacherNote(FIXED_TEACHER_NOTE);
+      const payload = (await response.json().catch(() => null)) as {
+        code?: string;
+      } | null;
+      setTeacherNote(
+        payload?.code === 'switch_unavailable'
+          ? SWITCH_UNAVAILABLE_NOTE
+          : FIXED_TEACHER_NOTE,
+      );
     } else {
       setError('Could not switch the teacher. Try again.');
     }
@@ -321,11 +330,17 @@ export function LessonReader({
   const canNudge = canAsk && questionsLeft > 0 && !busy && !switching;
   // General AI may switch to the suggested teacher once: after the lesson,
   // and before the first follow-up. Any other teacher is fixed from the start.
+  // The switch removes this lesson, so it is offered only while a new one
+  // can be written: a request and allowance left, and the AI on. The
+  // server checks the same.
+  const aiAvailable =
+    !budgetReached && usage?.remaining !== 0 && usage?.budgetRemainingUsd !== 0;
   const canSwitch =
     switchTo !== null &&
     teacher === 'general' &&
     canAsk &&
     followups.length === 0 &&
+    aiAvailable &&
     !busy;
   const locked = teacher !== 'general' || followups.length > 0;
 
