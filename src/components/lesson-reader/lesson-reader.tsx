@@ -60,6 +60,8 @@ const FIXED_TEACHER_NOTE =
   'Your teacher stays the same for this whole session, so the AI does not mix up two teachers. To use another teacher, start a new session.';
 const SWITCH_ONCE_NOTE =
   'To change the teacher, use the switch above. You can switch once, before your first question.';
+const STALE_NOTE =
+  'This session changed in another tab or window, and its teacher is now fixed.';
 const SWITCH_UNAVAILABLE_NOTE =
   'The AI cannot write a new lesson right now, so your lesson stays. You can switch when the AI is back.';
 
@@ -148,6 +150,8 @@ export function LessonReader({
   // cannot have.
   const [teacherNote, setTeacherNote] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
+  // Set when another tab changed this session's teacher.
+  const [stale, setStale] = useState(false);
   // General AI offers one switch, and only to the teacher that fits the
   // subject. No teacher fits: no switch.
   const suggested = suggestTeacher(subject);
@@ -296,11 +300,15 @@ export function LessonReader({
       const payload = (await response.json().catch(() => null)) as {
         code?: string;
       } | null;
-      setTeacherNote(
-        payload?.code === 'switch_unavailable'
-          ? SWITCH_UNAVAILABLE_NOTE
-          : FIXED_TEACHER_NOTE,
-      );
+      if (payload?.code === 'switch_unavailable') {
+        setTeacherNote(SWITCH_UNAVAILABLE_NOTE);
+      } else {
+        // Another tab already switched: the server has a new teacher and
+        // removed this lesson. What this page shows is out of date, so it
+        // offers no switch and no question until a reload.
+        setStale(true);
+        setTeacherNote(STALE_NOTE);
+      }
     } else {
       setError('Could not switch the teacher. Try again.');
     }
@@ -316,7 +324,8 @@ export function LessonReader({
   // a whole lesson takes follow-up questions.
   const canRewrite =
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
-  const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
+  const canAsk =
+    !stale && lesson !== undefined && !canRewrite && !lesson.refused;
   // The lesson itself is one of the questions. The server counts the same
   // turns and refuses past the limit. An admin has a higher limit.
   // The server page says who the reader is, so the limit is right before
@@ -579,6 +588,15 @@ export function LessonReader({
               >
                 Start a new session
               </Link>
+            )}
+            {teacherNote === STALE_NOTE && (
+              <button
+                type='button'
+                onClick={() => window.location.reload()}
+                className='cursor-pointer font-semibold text-[#ab0056] underline underline-offset-[3px]'
+              >
+                Reload the page
+              </button>
             )}
           </span>
         </p>

@@ -887,7 +887,7 @@ describe('LessonReader', () => {
       expect(mockedRequestAi).not.toHaveBeenCalled();
     });
 
-    it('keeps the lesson when the switch is refused as locked', async () => {
+    it('asks for a reload, and offers no switch or question, after another tab switched', async () => {
       refuseSwitch('teacher_locked');
       renderGeneralTides();
       await userEvent.click(
@@ -895,14 +895,21 @@ describe('LessonReader', () => {
       );
       const note = await screen.findByRole('status');
       expect(note).toHaveTextContent(
-        'Your teacher stays the same for this whole session',
+        'This session changed in another tab or window',
       );
       expect(
-        within(note).getByRole('link', { name: 'Start a new session' }),
-      ).toHaveAttribute('href', '/learn');
-      expect(
-        screen.getByText('A volcano is a mountain.', { exact: false }),
+        within(note).getByRole('button', { name: 'Reload the page' }),
       ).toBeInTheDocument();
+      // The page is out of date: the server removed this lesson.
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Quiz me' }),
+      ).not.toBeInTheDocument();
       expect(mockedRequestAi).not.toHaveBeenCalled();
     });
 
