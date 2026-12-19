@@ -4,6 +4,7 @@ import { env } from '@/env';
 import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
 import { lessonQuestionLimit } from '@/lib/ai/prompts';
+import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type {
@@ -11,6 +12,7 @@ import type {
   AiStreamEvent,
   AiTask,
   LessonExchange,
+  LessonTask,
   UsageInfo,
 } from '@/lib/ai/types';
 import {
@@ -142,7 +144,7 @@ async function prepareLesson(
       turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
   const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
-  const level = document.level;
+  const { level, teacher } = document;
   const model = env.AI_LEARN_MODEL;
 
   if (body.kind === 'lesson') {
@@ -162,10 +164,11 @@ async function prepareLesson(
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
+    const task: LessonTask = { kind: 'lesson', subject, level, teacher };
     return {
-      task: { kind: 'lesson', subject, level },
+      task,
       model,
-      inputChars: subject.length,
+      inputChars: lessonInputChars(task),
       lessonLock: document.session.id,
     };
   }
@@ -197,29 +200,16 @@ async function prepareLesson(
       answer: turn.answer,
       ...(turn.quiz ? { quiz: turn.quiz } : {}),
     }));
-  return {
-    task: {
-      kind: 'followup',
-      subject,
-      level,
-      lesson: lesson.answer,
-      history,
-      question: body.question,
-    },
-    model,
-    inputChars:
-      subject.length +
-      lesson.answer.length +
-      history.reduce(
-        (sum, h) =>
-          sum +
-          h.question.length +
-          h.answer.length +
-          (h.quiz ? JSON.stringify(h.quiz).length : 0),
-        0,
-      ) +
-      body.question.length,
+  const task: LessonTask = {
+    kind: 'followup',
+    subject,
+    level,
+    teacher,
+    lesson: lesson.answer,
+    history,
+    question: body.question,
   };
+  return { task, model, inputChars: lessonInputChars(task) };
 }
 
 /**

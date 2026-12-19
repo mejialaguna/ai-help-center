@@ -30,7 +30,13 @@ function cacheKey(
     case 'followup':
       return null;
     case 'lesson':
-      return [...start, task.level, normalized(task.subject)].join('|');
+      // Case and spaces can change a command or a quoted string.
+      return [
+        ...start,
+        task.level,
+        task.teacher ?? 'general',
+        task.subject,
+      ].join('|');
     case 'summary':
       return [...start, task.article.slug, ''].join('|');
     case 'ask':

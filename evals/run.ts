@@ -130,6 +130,8 @@ function lessonJob(lessonCase: LessonCase): Job {
       kind: 'lesson',
       subject: lessonCase.subject,
       level: lessonCase.level,
+      // The route always sends the stored teacher: General AI by default.
+      teacher: lessonCase.teacher ?? 'general',
     },
     model: LESSON_MODEL,
     grade: (outcome) => gradeLesson(lessonCase, outcome),
@@ -141,6 +143,7 @@ function followupJob(followupCase: FollowupCase): Job {
     id: followupCase.id,
     task: {
       kind: 'followup',
+      teacher: followupCase.teacher ?? 'general',
       subject: followupCase.subject,
       level: followupCase.level,
       lesson: followupCase.lesson,

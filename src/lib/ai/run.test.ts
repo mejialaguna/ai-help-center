@@ -162,6 +162,21 @@ describe('runAi', () => {
     expect(outcome.answered).toBe(false);
   });
 
+  it('keeps teachers, letter case and spacing apart in the lesson cache', async () => {
+    const provider = fakeProvider(async () => result());
+    const lesson = {
+      kind: 'lesson',
+      level: 'adult',
+      teacher: 'general',
+      subject: 'Explain My  File',
+    } as const;
+    await runAi(lesson, { provider });
+    await runAi({ ...lesson, teacher: 'english' }, { provider });
+    await runAi({ ...lesson, subject: 'Explain my  file' }, { provider });
+    await runAi({ ...lesson, subject: 'Explain My File' }, { provider });
+    expect(provider.run).toHaveBeenCalledTimes(4);
+  });
+
   it('caches a lesson by subject and level, and never a follow-up', async () => {
     const provider = fakeProvider(async () => result({ text: 'A lesson.' }));
     const lesson: AiTask = {
@@ -179,10 +194,7 @@ describe('runAi', () => {
     };
 
     await runAi(lesson, { provider });
-    const repeat = await runAi(
-      { ...lesson, subject: '  black   HOLES ' },
-      { provider },
-    );
+    const repeat = await runAi(lesson, { provider });
     await runAi({ ...lesson, level: 'adult' }, { provider });
     await runAi(followup, { provider });
     const followupAgain = await runAi(followup, { provider });

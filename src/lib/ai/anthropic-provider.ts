@@ -6,12 +6,12 @@ import { env } from '@/env';
 import { locateParagraph } from './citations';
 import {
   followupPrompt,
-  LEARN_SYSTEM_PROMPT,
   lessonPrompt,
   SYSTEM_PROMPT,
   userPrompt,
 } from './prompts';
 import { MAX_QUIZ_QUESTIONS, parseQuiz, QUIZ_TOOL_NAME } from './quiz';
+import { teacherPrompt } from './teacher-prompts';
 import { isLessonTask } from './types';
 
 import type {
@@ -33,7 +33,7 @@ import type { Quiz } from './quiz';
 export const MAX_TOKENS = 4096;
 
 /**
- * A lesson is at most 250 words and a follow-up 120, so a lower cap keeps
+ * Lessons and follow-ups are usually short. A lower cap keeps
  * room for medium-effort thinking and halves the cost held before the call
  * on the most expensive model.
  */
@@ -242,9 +242,9 @@ function lessonRequest(task: LessonTask): MessageParams {
     // Teaching from memory is harder than reading one article, and a wrong
     // fact has no document to catch it. Medium effort buys more care.
     output_config: { effort: 'medium' },
-    system: LEARN_SYSTEM_PROMPT,
-    // Every Learn request sends the same tool and system prompt, so that
-    // prefix is cached across learners. A lesson must be text: 'none'.
+    // A session with no stored teacher is General AI, as on the site.
+    system: teacherPrompt(task.teacher ?? 'general'),
+    // A lesson must be text. Only a follow-up can call the quiz tool.
     tools: [QUIZ_TOOL],
     // At most one quiz per reply: the page shows and saves one.
     tool_choice:

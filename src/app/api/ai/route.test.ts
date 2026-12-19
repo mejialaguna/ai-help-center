@@ -18,6 +18,7 @@ import {
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
 } from '@/lib/ai/prompts';
+import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST } from './route';
@@ -562,6 +563,46 @@ describe('POST /api/ai with Learn lessons', () => {
         `all ${MAX_ADMIN_LESSON_QUESTIONS} of its questions`,
       ) as unknown,
     });
+  });
+
+  it('has a subject teacher turn away a question on another subject', async () => {
+    const owner = 'a9b9c9d9-9999-4999-8999-999999999999';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'How do tides work?',
+      'teen',
+      { teacher: 'science' },
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    const ask = async (text: string): Promise<AiStreamEvent | undefined> =>
+      (
+        await readEvents(
+          await postAs(
+            { kind: 'followup', slug: lesson.article.slug, question: text },
+            owner,
+            '10.0.8.40',
+          ),
+        )
+      ).at(-1);
+
+    expect(await ask('Why did the Roman Empire fall?')).toMatchObject({
+      type: 'done',
+      outcome: { text: OTHER_SUBJECT_REPLY },
+    });
+    const onSubject = await ask('Why are there two tides a day?');
+    expect(onSubject).toMatchObject({ type: 'done' });
+    expect(onSubject?.type === 'done' ? onSubject.outcome.text : '').not.toBe(
+      OTHER_SUBJECT_REPLY,
+    );
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {
