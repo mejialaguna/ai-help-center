@@ -282,8 +282,11 @@ export function DeleteDialog({
  * given, is saved right after.
  */
 export function NewSessionDialog({
+  canLearn,
   onClose,
 }: {
+  /** Lessons are for signed-in accounts; a visitor is not offered one. */
+  canLearn: boolean;
   onClose: () => void;
 }): ReactNode {
   const router = useRouter();
@@ -331,7 +334,8 @@ export function NewSessionDialog({
   return (
     <Modal title='New session' onClose={onClose} busy={busy}>
       <p className='leading-[1.65] text-[#53515d]'>
-        Bring a web page or some text and ask about it, or learn a subject.
+        Bring a web page or some text and ask about it
+        {canLearn ? ', or learn a subject.' : '.'}
       </p>
       <form onSubmit={(event) => void submit(event)}>
         <label htmlFor='new-name' className={LABEL}>
@@ -362,11 +366,13 @@ export function NewSessionDialog({
           }}
           className={`${FIELD} cursor-pointer`}
         >
-          {KINDS.map((entry) => (
-            <option key={entry.kind} value={entry.kind}>
-              {entry.label}
-            </option>
-          ))}
+          {KINDS.filter((entry) => canLearn || entry.kind !== 'lesson').map(
+            (entry) => (
+              <option key={entry.kind} value={entry.kind}>
+                {entry.label}
+              </option>
+            ),
+          )}
         </select>
 
         {kind === 'url' && (

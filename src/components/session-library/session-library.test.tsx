@@ -395,11 +395,26 @@ describe('SessionLibrary', () => {
     ).toHaveFocus();
   });
 
+  it('offers a lesson only to a signed-in account', async () => {
+    render(<SessionLibrary items={ITEMS} />);
+    await userEvent.click(screen.getByRole('button', { name: 'New session' }));
+    const dialog = screen.getByRole('dialog', { name: 'New session' });
+    const kinds = within(
+      within(dialog).getByRole('combobox', { name: 'Source type' }),
+    )
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'));
+    expect(kinds).toEqual(['url', 'text']);
+    expect(
+      within(dialog).queryByText(/learn a subject/),
+    ).not.toBeInTheDocument();
+  });
+
   it('starts a named lesson and opens it', async () => {
     fetchMock
       .mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }))
       .mockResolvedValueOnce(respond(200, { ok: true }));
-    render(<SessionLibrary items={ITEMS} />);
+    render(<SessionLibrary items={ITEMS} canLearn />);
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     const dialog = screen.getByRole('dialog', { name: 'New session' });
     await userEvent.type(
@@ -441,7 +456,7 @@ describe('SessionLibrary', () => {
 
   it('sends no rename for a session started with no name', async () => {
     fetchMock.mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }));
-    render(<SessionLibrary items={ITEMS} />);
+    render(<SessionLibrary items={ITEMS} canLearn />);
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     const dialog = screen.getByRole('dialog', { name: 'New session' });
     await userEvent.selectOptions(

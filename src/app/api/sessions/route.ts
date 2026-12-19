@@ -221,6 +221,14 @@ export async function POST(request: Request): Promise<Response> {
   // first, in one statement, so requests at the same moment cannot all pass.
   try {
     const db = await getDb();
+    // Learn is for signed-in accounts. Refused before the count, so a
+    // refused lesson uses none of the site's new sessions for the day.
+    if (
+      body.type === 'lesson' &&
+      (await requestOwner(db, request))?.kind !== 'user'
+    ) {
+      return error(401, 'Sign in to start a lesson.');
+    }
     const today = await increment(db, 'sessions-total', utcDay());
     if (today > MAX_NEW_SESSIONS_PER_DAY) {
       await log('cap_reached', { source: body.type });

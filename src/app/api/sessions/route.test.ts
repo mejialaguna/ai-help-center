@@ -322,6 +322,26 @@ describe('POST /api/sessions', () => {
     });
     expect((await post(lesson, { cookie })).status).toBe(401);
   });
+
+  it('counts no new session for the day when it refuses a lesson', async () => {
+    const db = await getDb();
+    const total = async (): Promise<number> =>
+      (
+        await db
+          .select({ count: usageDaily.count })
+          .from(usageDaily)
+          .where(eq(usageDaily.key, 'sessions-total'))
+      ).find(() => true)?.count ?? 0;
+    const before = await total();
+
+    const refused = await post({
+      type: 'lesson',
+      subject: 'Tides',
+      level: 'kid',
+    });
+    expect(refused.status).toBe(401);
+    expect(await total()).toBe(before);
+  });
 });
 
 describe('GET /api/sessions', () => {

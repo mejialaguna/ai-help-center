@@ -70,10 +70,13 @@ const CONTROL =
 export function SessionLibrary({
   items: serverItems,
   savedFirst = false,
+  canLearn = false,
 }: {
   items: LibraryItem[];
   /** Open on the Saved filter, e.g. from the account menu. */
   savedFirst?: boolean;
+  /** A signed-in account: New session offers a lesson. */
+  canLearn?: boolean;
 }): ReactNode {
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -409,7 +412,7 @@ export function SessionLibrary({
       )}
 
       {dialog?.type === 'new' && (
-        <NewSessionDialog onClose={() => setDialog(null)} />
+        <NewSessionDialog canLearn={canLearn} onClose={() => setDialog(null)} />
       )}
       {open && dialog?.type === 'preview' && (
         <PreviewDialog

@@ -62,6 +62,7 @@ export default async function MySessionsPage({
         // A new key when the Saved link is followed from this same page.
         key={savedFirst ? 'saved' : 'all'}
         savedFirst={savedFirst}
+        canLearn={owner?.kind === 'user'}
         items={sessions.map((session) => ({
           slug: session.slug,
           name: session.name,
