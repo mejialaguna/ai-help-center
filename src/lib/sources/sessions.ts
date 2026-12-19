@@ -232,7 +232,9 @@ export async function createLesson(
   options: { now?: Date; teacher?: Teacher } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
-  const title = subject.trim().slice(0, MAX_SUBJECT_CHARS);
+  // One line, so "black  holes" and "black holes" are the same lesson (and
+  // share a cache entry). Case is kept.
+  const title = subject.trim().replace(/\s+/g, ' ').slice(0, MAX_SUBJECT_CHARS);
   const [row] = await db
     .insert(helpSessions)
     .values({
@@ -425,32 +427,52 @@ export async function favoriteSession(
  * writes it again and the chat has one teacher. A subject teacher, or a
  * lesson with a follow-up, is locked.
  */
+/**
+ * The rows a raw `db.execute` returned. Both drivers (Neon over HTTP and
+ * PGlite) give `{ rows: [...] }`; the shared `Db` type cannot say so.
+ */
+function rowCount(result: unknown): number {
+  if (
+    typeof result === 'object' &&
+    result !== null &&
+    'rows' in result &&
+    Array.isArray(result.rows)
+  ) {
+    return result.rows.length;
+  }
+  return 0;
+}
+
 export async function switchLessonTeacher(
   db: Db,
   slug: string,
   owner: Owner,
   teacher: SubjectTeacher,
 ): Promise<'switched' | 'locked' | 'not_found'> {
-  // One statement checks and sets, so two tabs cannot both switch.
-  const rows = await db
-    .update(helpSessions)
-    .set({ teacher })
-    .where(
-      and(
+  // One statement checks, sets the teacher and removes the General AI turns,
+  // so two tabs cannot both switch, and a failure cannot leave the new
+  // teacher with the old lesson. (The database driver has no multi-statement
+  // transactions; a data-modifying CTE is one statement.) A follow-up still
+  // streaming is saved later by addTurn, which drops it once the teacher
+  // has changed.
+  const result = await db.execute(sql`
+    with switched as (
+      update ${helpSessions} set "teacher" = ${teacher}
+      where ${and(
         eq(helpSessions.slug, slug),
         ownedBy(owner),
         gt(helpSessions.expiresAt, new Date()),
         eq(helpSessions.sourceKind, 'lesson'),
         or(isNull(helpSessions.teacher), eq(helpSessions.teacher, 'general')),
         sql`not exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'ask')`,
-      ),
+      )}
+      returning ${helpSessions.id}
+    ), removed as (
+      delete from ${helpSessionTurns}
+      where ${helpSessionTurns.sessionId} in (select "id" from switched)
     )
-    .returning({ id: helpSessions.id });
-  const switched = rows[0];
-  if (switched) {
-    await db
-      .delete(helpSessionTurns)
-      .where(eq(helpSessionTurns.sessionId, switched.id));
+    select "id" from switched`);
+  if (rowCount(result) > 0) {
     return 'switched';
   }
   const found = await db
@@ -533,6 +555,14 @@ export function toPreview(turns: SessionTurn[]): SessionPreview {
   return { overview, questions };
 }
 
+/**
+ * Saves one turn. For a lesson, pass the teacher that wrote it: if the
+ * session's teacher changed while the answer streamed (a switch from another
+ * tab), the turn is removed again, so one chat never holds two teachers.
+ * Checking after the insert closes the race: a switch that runs before the
+ * check is seen by it, and one that runs after it sees the saved question and
+ * refuses (`switchLessonTeacher`), or removes a saved lesson itself.
+ */
 export async function addTurn(
   db: Db,
   sessionId: string,
@@ -541,8 +571,24 @@ export async function addTurn(
     'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status' | 'fallback'
   > &
     Partial<Pick<SessionTurn, 'quiz'>>,
-): Promise<void> {
-  await db.insert(helpSessionTurns).values({ sessionId, ...turn });
+  options: { teacher?: Teacher } = {},
+): Promise<'saved' | 'dropped'> {
+  const [saved] = await db
+    .insert(helpSessionTurns)
+    .values({ sessionId, ...turn })
+    .returning({ id: helpSessionTurns.id });
+  if (options.teacher === undefined || !saved) {
+    return 'saved';
+  }
+  const [session] = await db
+    .select({ teacher: helpSessions.teacher })
+    .from(helpSessions)
+    .where(eq(helpSessions.id, sessionId));
+  if (session && toTeacher(session.teacher) === options.teacher) {
+    return 'saved';
+  }
+  await db.delete(helpSessionTurns).where(eq(helpSessionTurns.id, saved.id));
+  return 'dropped';
 }
 
 /**

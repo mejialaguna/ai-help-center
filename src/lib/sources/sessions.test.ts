@@ -496,6 +496,47 @@ describe('help sessions', () => {
     expect(await listTurns(db, lesson.id)).toHaveLength(2);
   });
 
+  it('drops a General AI answer that is saved after the teacher switched', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok' as const,
+      fallback: false,
+    };
+    await addTurn(
+      db,
+      lesson.id,
+      { ...turn, kind: 'lesson', question: null, answer: 'Moon.' },
+      { teacher: 'general' },
+    );
+    // Tab A's follow-up streams; tab B switches before it is saved.
+    expect(
+      await switchLessonTeacher(db, lesson.article.slug, owner, 'science'),
+    ).toBe('switched');
+    expect(
+      await addTurn(
+        db,
+        lesson.id,
+        { ...turn, kind: 'ask', question: 'Why?', answer: 'Two bulges.' },
+        { teacher: 'general' },
+      ),
+    ).toBe('dropped');
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // The new teacher's lesson is kept.
+    expect(
+      await addTurn(
+        db,
+        lesson.id,
+        { ...turn, kind: 'lesson', question: null, answer: 'Science.' },
+        { teacher: 'science' },
+      ),
+    ).toBe('saved');
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+  });
+
   it('saves a lesson with its subject and level, and lists it with the other sessions', async () => {
     const db = await getDb();
     const owner = visitor();
@@ -506,8 +547,9 @@ describe('help sessions', () => {
       'kid',
     );
 
+    // Spaces are collapsed: one line, one lesson for the same words.
     expect(lesson.article).toMatchObject({
-      title: 'How   rainbows form',
+      title: 'How rainbows form',
       paragraphs: [],
     });
     // No teacher picked: General AI, which may switch once later.
@@ -532,7 +574,7 @@ describe('help sessions', () => {
     expect(await listSessions(db, owner)).toEqual([
       expect.objectContaining({
         slug: lesson.article.slug,
-        name: 'How   rainbows form',
+        name: 'How rainbows form',
         source: { kind: 'lesson', level: 'kid', teacher: 'general' },
         turns: 1,
         questions: 0,

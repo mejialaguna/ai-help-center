@@ -7,6 +7,7 @@ import { lessonQuestionLimit } from '@/lib/ai/prompts';
 import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
+import { isLessonTask } from '@/lib/ai/types';
 import type {
   AiErrorCode,
   AiStreamEvent,
@@ -469,32 +470,39 @@ export async function POST(request: Request): Promise<Response> {
           if (document.kind !== 'demo') {
             // Saved for the owner's history. A failure here must not lose the
             // answer the reader already has.
-            await addTurn(db, document.session.id, {
-              kind:
-                body.kind === 'followup'
-                  ? 'ask'
-                  : body.kind === 'lesson'
-                    ? 'lesson'
-                    : body.kind,
-              question:
-                body.kind === 'ask' || body.kind === 'followup'
-                  ? body.question
-                  : null,
-              answer: outcome.text,
-              citedParagraphs: [
-                ...new Set(
-                  outcome.citations
-                    .map((citation) => citation.paragraph)
-                    .filter((paragraph) => paragraph >= 0),
-                ),
-              ].sort((a, b) => a - b),
-              status: outcome.status,
-              // Over the budget the mock provider answers; on a failed call
-              // the fallback does. Either way no AI model wrote it. A lesson
-              // has no citations.
-              fallback: outcome.degraded || overBudget,
-              quiz: outcome.quiz ?? null,
-            }).catch((error: unknown) => {
+            await addTurn(
+              db,
+              document.session.id,
+              {
+                kind:
+                  body.kind === 'followup'
+                    ? 'ask'
+                    : body.kind === 'lesson'
+                      ? 'lesson'
+                      : body.kind,
+                question:
+                  body.kind === 'ask' || body.kind === 'followup'
+                    ? body.question
+                    : null,
+                answer: outcome.text,
+                citedParagraphs: [
+                  ...new Set(
+                    outcome.citations
+                      .map((citation) => citation.paragraph)
+                      .filter((paragraph) => paragraph >= 0),
+                  ),
+                ].sort((a, b) => a - b),
+                status: outcome.status,
+                // Over the budget the mock provider answers; on a failed call
+                // the fallback does. Either way no AI model wrote it. A lesson
+                // has no citations.
+                fallback: outcome.degraded || overBudget,
+                quiz: outcome.quiz ?? null,
+              },
+              // A lesson turn is kept only if its teacher still teaches the
+              // session: a switch in another tab drops it.
+              isLessonTask(task) ? { teacher: task.teacher ?? 'general' } : {},
+            ).catch((error: unknown) => {
               // eslint-disable-next-line no-console -- server log for a lost turn
               console.error('Saving the answer failed', error);
             });
