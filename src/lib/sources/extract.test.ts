@@ -153,5 +153,42 @@ describe('extractFromHtml', () => {
     );
     expect(document.author).toBe('Jane Doe');
     expect(document.published).toBe('2026-12-18');
+    // No audio in the page: none is made up.
+    expect(document.audio).toBeUndefined();
+  });
+
+  it("finds the page's own audio of the article", async () => {
+    const html = `<!DOCTYPE html><html><head><title>Committee named</title>
+        <meta property="og:audio" content="https://cdn.example.com/committee.mp3">
+      </head>
+      <body><main><article>
+        <h1>Committee named</h1>
+        <p>The mayor on Friday named the 14 members of a review committee.</p>
+        <p>The committee will report its findings to the mayor next year.</p>
+      </article></main></body></html>`;
+    const document = await extractFromHtml(
+      html,
+      'https://news.example.com/committee',
+    );
+    expect(document.audio).toBe('https://cdn.example.com/committee.mp3');
+  });
+
+  it('finds a narration a script fills in, from the player the page shows', async () => {
+    const html = `<!DOCTYPE html><html><head><title>Committee named</title></head>
+      <body><main><article>
+        <h1>Committee named</h1>
+        <button type="button">Listen to article</button><audio></audio>
+        <p>The mayor on Friday named the 14 members of a review committee.</p>
+        <p>The committee will report its findings to the mayor next year.</p>
+      </article></main>
+      <script>window.__DATA__={"audio":"https:\\/\\/media.example.com\\/audio-articles\\/a1\\/article_a1.m3u8"}</script>
+      </body></html>`;
+    const document = await extractFromHtml(
+      html,
+      'https://news.example.com/committee',
+    );
+    expect(document.audio).toBe(
+      'https://media.example.com/audio-articles/a1/article_a1.m3u8',
+    );
   });
 });

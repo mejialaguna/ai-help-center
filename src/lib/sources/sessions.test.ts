@@ -68,17 +68,27 @@ describe('help sessions', () => {
     const page = await createSession(
       db,
       owner,
-      { ...DOCUMENT, author: 'Jane Doe', published: '2026-12-18' },
+      {
+        ...DOCUMENT,
+        author: 'Jane Doe',
+        published: '2026-12-18',
+        audio: 'https://media.example.com/article_a1.m3u8',
+      },
       { kind: 'url', url: 'https://news.example.com/committee' },
     );
     expect(
       (await getSession(db, page.article.slug, owner))?.article,
-    ).toMatchObject({ author: 'Jane Doe', published: '2026-12-18' });
+    ).toMatchObject({
+      author: 'Jane Doe',
+      published: '2026-12-18',
+      audio: 'https://media.example.com/article_a1.m3u8',
+    });
 
     const paste = await createSession(db, owner, DOCUMENT, { kind: 'text' });
     const pasted = (await getSession(db, paste.article.slug, owner))?.article;
     expect(pasted).not.toHaveProperty('author');
     expect(pasted).not.toHaveProperty('published');
+    expect(pasted).not.toHaveProperty('audio');
   });
 
   it('keeps a user session 30 days and a visitor session 24 hours', async () => {

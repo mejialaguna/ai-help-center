@@ -85,6 +85,13 @@
       "when": 1797703563825,
       "tag": "0011_article_byline",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797706667807,
+      "tag": "0012_article_audio",
+      "breakpoints": true
     }
   ]
 }

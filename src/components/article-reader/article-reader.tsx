@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 
 import Link from 'next/link';
 
+import { ArticleAudio } from '@/components/article-audio';
 import { CapDialog } from '@/components/cap-dialog';
 import {
   BookmarkButton,
@@ -123,6 +124,9 @@ export function ArticleReader({
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [highlight, setHighlight] = useState<number | null>(null);
+  // The paragraph the browser's voice is reading.
+  const [reading, setReading] = useState<number | null>(null);
+  const lastRead = useRef<number | null>(null);
   const [turns, setTurns] = useState<ReaderTurn[]>(history);
   const controllerRef = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -254,6 +258,39 @@ export function ArticleReader({
     void run({ kind: 'summary', slug: article.slug });
   }
 
+  // Follow the voice: when it moves to a paragraph off the screen, and the
+  // reader could see the one before, scroll to the new one. A reader who
+  // has scrolled away is left there.
+  useEffect(() => {
+    const before = lastRead.current;
+    lastRead.current = reading;
+    if (reading === null || before === null || before === reading) {
+      return;
+    }
+    const onScreen = (element: HTMLElement | null): boolean => {
+      const box = element?.getBoundingClientRect();
+      const top = document
+        .querySelector('body > header')
+        ?.getBoundingClientRect().bottom;
+      return (
+        box !== undefined && box.bottom > (top ?? 0) && box.top < innerHeight
+      );
+    };
+    const next = document.getElementById(`paragraph-${reading}`);
+    if (
+      next &&
+      !onScreen(next) &&
+      onScreen(document.getElementById(`paragraph-${before}`))
+    ) {
+      next.scrollIntoView({
+        block: 'center',
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'auto'
+          : 'smooth',
+      });
+    }
+  }, [reading]);
+
   function showParagraph(index: number, from: HTMLButtonElement): void {
     citedFrom.current = from;
     setHighlight(index);
@@ -363,6 +400,11 @@ export function ArticleReader({
               Updated <time dateTime={article.updated}>{article.updated}</time>
             </p>
           )}
+          <ArticleAudio
+            {...(article.audio !== undefined ? { src: article.audio } : {})}
+            paragraphs={article.paragraphs}
+            onReading={setReading}
+          />
           {notice}
           <div className='mt-5 hidden max-[820px]:block'>
             <button
@@ -389,7 +431,11 @@ export function ArticleReader({
                   tabIndex={-1}
                   aria-label={`Paragraph ${index + 1}`}
                   data-active={marked}
-                  className='-mx-3 grid scroll-my-5 grid-cols-[29px_minmax(0,1fr)] gap-3 rounded-[10px] px-3 py-3.5 outline-none data-[active=true]:bg-[#fff2f8] data-[active=true]:shadow-[inset_3px_0_var(--color-rose)] max-[700px]:-mx-2 max-[700px]:gap-2 max-[700px]:px-2 max-[700px]:py-[13px]'
+                  // The paragraph the voice is reading: the same mark as a
+                  // cited one, paler. A cited paragraph keeps its own.
+                  data-reading={reading === index && !marked}
+                  aria-current={reading === index ? 'true' : undefined}
+                  className='-mx-3 grid scroll-my-5 grid-cols-[29px_minmax(0,1fr)] gap-3 rounded-[10px] px-3 py-3.5 outline-none transition-[background-color,box-shadow] duration-300 motion-reduce:transition-none data-[reading=true]:bg-[#fff7fb] data-[reading=true]:shadow-[inset_3px_0_var(--color-rose)] data-[active=true]:bg-[#fff2f8] data-[active=true]:shadow-[inset_3px_0_var(--color-rose)] max-[700px]:-mx-2 max-[700px]:gap-2 max-[700px]:px-2 max-[700px]:py-[13px]'
                 >
                   <span
                     aria-hidden='true'
