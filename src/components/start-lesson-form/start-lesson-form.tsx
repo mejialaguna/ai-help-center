@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { Icon } from '@/components/icons';
 import { LEVELS } from '@/lib/ai/prompts';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
@@ -15,8 +16,22 @@ import type { LessonLevel } from '@/lib/ai/types';
  */
 const MAX_SUBJECT_CHARS = 120;
 
+/** Topic chips: the label, and the subject it fills in. */
+const STARTERS = [
+  { label: 'Rainbows', subject: 'How do rainbows form?' },
+  { label: 'Fractions', subject: 'How do fractions work?' },
+  { label: 'Photosynthesis', subject: 'How does photosynthesis work?' },
+];
+
+/** A row of buttons that look like one switch; the pressed one is white. */
+export const SEGMENTS =
+  'flex flex-none gap-[3px] rounded-[10px] bg-[#f2f2f5] p-1 max-[700px]:w-full';
+export const SEGMENT =
+  'flex min-h-9 min-w-20 cursor-pointer items-center justify-center gap-[7px] rounded-[7px] border border-transparent px-[15px] text-[0.9375rem] font-[550] text-[#585862] hover:text-[#ab0054] aria-pressed:border-line aria-pressed:bg-white aria-pressed:font-[650] aria-pressed:text-night aria-pressed:shadow-[0_1px_3px_#1b152114] max-[700px]:min-w-0 max-[700px]:flex-1 max-[700px]:px-2';
+
 export function StartLessonForm(): ReactNode {
   const router = useRouter();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [subject, setSubject] = useState('');
   const [level, setLevel] = useState<LessonLevel>('teen');
   const [busy, setBusy] = useState(false);
@@ -24,6 +39,11 @@ export function StartLessonForm(): ReactNode {
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    // Enter calls requestSubmit(), which ignores the disabled button: one
+    // lesson per click.
+    if (busy) {
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -50,53 +70,94 @@ export function StartLessonForm(): ReactNode {
 
   return (
     <form onSubmit={(event) => void start(event)}>
-      <label htmlFor='lesson-subject' className='label'>
-        Subject
-      </label>
-      <input
+      <h2 className='mt-2 mb-3.5 font-display text-[1.625rem] leading-[1.25] font-bold tracking-[-0.035em] max-[700px]:text-[1.375rem]'>
+        <label htmlFor='lesson-subject'>What would you like to learn?</label>
+      </h2>
+      <textarea
+        ref={field}
         id='lesson-subject'
         value={subject}
-        onChange={(event) => setSubject(event.target.value)}
+        onChange={(event) => setSubject(event.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(event) => {
+          // A subject is one line: Enter starts the lesson.
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }}
         required
         minLength={2}
         maxLength={MAX_SUBJECT_CHARS}
-        placeholder='How do vaccines work?'
-        className='field mt-1'
+        rows={2}
+        aria-describedby='lesson-starters'
+        placeholder='Enter a topic or ask a question…'
+        className='block min-h-24 w-full resize-y rounded-xl border border-[#d6d5db] bg-white px-[18px] py-4 text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none max-[700px]:min-h-[86px] max-[700px]:p-[13px]'
       />
-
-      <p id='lesson-level-label' className='label mt-5'>
-        Level
-      </p>
-      <div
-        role='group'
-        aria-labelledby='lesson-level-label'
-        className='mt-1.5 flex gap-7'
-      >
-        {LESSON_LEVELS.map((value) => (
-          <button
-            key={value}
-            type='button'
-            aria-pressed={level === value}
-            onClick={() => setLevel(value)}
-            className='choice'
-          >
-            {LEVELS[value].label}
-          </button>
-        ))}
+      <div className='mt-[13px] mb-[26px] flex flex-wrap items-center gap-3 text-sm text-dim max-[700px]:mb-5 max-[700px]:gap-[7px]'>
+        <span id='lesson-starters'>Try a topic</span>
+        <div className='flex flex-wrap gap-2 max-[700px]:gap-1.5'>
+          {STARTERS.map((starter) => (
+            <button
+              key={starter.label}
+              type='button'
+              onClick={() => {
+                setSubject(starter.subject);
+                field.current?.focus();
+              }}
+              className='min-h-[33px] cursor-pointer rounded-[20px] border border-line px-[13px] py-[7px] text-sm font-medium text-[#46454f] hover:border-[#eda3c9] hover:bg-[#fff6fb] hover:text-[#ad0058] max-[700px]:px-2.5 max-[700px]:py-1.5 max-[700px]:text-[0.8125rem]'
+            >
+              {starter.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <button type='submit' disabled={busy} className='btn mt-5'>
-        {busy ? 'Starting…' : 'Start the lesson'}
-      </button>
+      <div className='flex items-center justify-between gap-4 max-[700px]:flex-col max-[700px]:items-stretch'>
+        <div className='flex items-center gap-[18px] max-[700px]:w-full max-[700px]:gap-3'>
+          <strong id='lesson-level-label' className='font-semibold'>
+            Level
+          </strong>
+          <div
+            role='group'
+            aria-labelledby='lesson-level-label'
+            className={`${SEGMENTS} max-[700px]:flex-1`}
+          >
+            {LESSON_LEVELS.map((value) => (
+              <button
+                key={value}
+                type='button'
+                aria-pressed={level === value}
+                onClick={() => setLevel(value)}
+                className={SEGMENT}
+              >
+                {LEVELS[value].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button
+          type='submit'
+          disabled={busy}
+          className='inline-flex min-h-[50px] min-w-[177px] cursor-pointer items-center justify-center rounded-[9px] border border-night bg-night px-[19px] text-base font-semibold text-white hover:bg-[#36343f] disabled:cursor-not-allowed disabled:opacity-60'
+        >
+          {busy ? 'Starting…' : 'Start lesson'}
+        </button>
+      </div>
 
       {error && (
-        <p role='alert' className='alert mt-4'>
+        <p
+          role='alert'
+          className='mt-4 text-[0.9375rem] font-semibold text-danger'
+        >
           {error}
         </p>
       )}
-      <p className='help mt-5 text-[0.9375rem]'>
-        Lessons are saved in My sessions, where only you can open them: 24 hours
-        in this browser, or 30 days when you are signed in.
+      <p className='mt-5 flex items-start gap-2 text-sm text-dim max-[700px]:mt-[15px]'>
+        <Icon name='info' size={16} className='mt-0.5' />
+        <span>
+          Lessons come from the AI&rsquo;s own knowledge. They have no sources
+          to check, so check important facts elsewhere.
+        </span>
       </p>
     </form>
   );

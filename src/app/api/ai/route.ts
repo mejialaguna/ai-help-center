@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { env } from '@/env';
 import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
-import { MAX_LESSON_QUESTIONS } from '@/lib/ai/prompts';
+import { lessonQuestionLimit } from '@/lib/ai/prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type {
@@ -14,6 +14,7 @@ import type {
   UsageInfo,
 } from '@/lib/ai/types';
 import {
+  ADMIN_BUDGET_MULTIPLE,
   budgetReached,
   chargePerson,
   consumeAiRequest,
@@ -126,6 +127,8 @@ async function prepareLesson(
   db: Db,
   document: FoundDocument & { kind: 'lesson' },
   body: Body,
+  /** An admin gets a higher limit on a lesson's questions. */
+  isAdmin: boolean,
 ): Promise<Prepared | Refusal> {
   if (body.kind !== 'lesson' && body.kind !== 'followup') {
     return NOT_FOUND;
@@ -176,10 +179,12 @@ async function prepareLesson(
       turn.question !== null &&
       turn.createdAt >= lesson.createdAt,
   );
-  if (asked.length >= MAX_LESSON_QUESTIONS) {
+  // The lesson itself is one of the limit, so follow-ups get one fewer.
+  const limit = lessonQuestionLimit(isAdmin);
+  if (asked.length >= limit - 1) {
     return {
       status: 409,
-      message: `This lesson has had all ${MAX_LESSON_QUESTIONS} of its questions. Start a new lesson to keep learning.`,
+      message: `This lesson has had all ${limit} of its questions. Start a new lesson to keep learning.`,
       code: 'lesson_full',
     };
   }
@@ -226,9 +231,10 @@ async function prepare(
   db: Db,
   document: FoundDocument,
   body: Body,
+  isAdmin: boolean,
 ): Promise<Prepared | Refusal> {
   if (document.kind === 'lesson') {
-    return prepareLesson(db, document, body);
+    return prepareLesson(db, document, body, isAdmin);
   }
   const { article } = document;
   // The invented demo articles go to the small model; a visitor's own page
@@ -280,7 +286,10 @@ async function admit(
   if (!document) {
     return { found: false, refusal: NOT_FOUND, headers };
   }
-  const prepared = await prepare(db, document, body);
+  // An admin has no daily cap, a higher lesson question limit, and keeps the
+  // AI model past the site's daily budget, up to ADMIN_BUDGET_MULTIPLE times it.
+  const isAdmin = identity.kind === 'user' && identity.user.role === 'admin';
+  const prepared = await prepare(db, document, body, isAdmin);
   if (!('task' in prepared)) {
     return { found: false, refusal: prepared, headers };
   }
@@ -303,7 +312,7 @@ async function admit(
     overBudget =
       cap.allowed &&
       provider !== mockProvider &&
-      (await budgetReached(db, day));
+      (await budgetReached(db, day, isAdmin ? ADMIN_BUDGET_MULTIPLE : 1));
     if (overBudget && cap.heldUsd > 0) {
       await chargePerson(db, identity, day, 0 - cap.heldUsd);
       cap = { ...cap, heldUsd: 0 };

@@ -106,7 +106,7 @@ export async function POST(request: Request): Promise<Response> {
     await logEvent(db, { type: 'account.request', status: 'no_account' });
     return Response.json(
       {
-        error: 'No account has this email. You can request a seat instead.',
+        error: 'No seat with this email.',
         code: 'no_account',
       },
       { status: 404 },

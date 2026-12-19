@@ -39,11 +39,12 @@ describe('StartLessonForm', () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'volcanoes-abc123' }));
     render(<StartLessonForm />);
 
-    await userEvent.type(screen.getByLabelText('Subject'), 'Volcanoes');
-    await userEvent.click(screen.getByRole('button', { name: 'Kid' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start the lesson' }),
+    await userEvent.type(
+      screen.getByLabelText('What would you like to learn?'),
+      'Volcanoes',
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Kid' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions',
@@ -65,28 +66,28 @@ describe('StartLessonForm', () => {
     );
     render(<StartLessonForm />);
 
-    await userEvent.type(screen.getByLabelText('Subject'), 'Tides');
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start the lesson' }),
+    await userEvent.type(
+      screen.getByLabelText('What would you like to learn?'),
+      'Tides',
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Too many new sessions. Try again in a minute.',
     );
     expect(push).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('button', { name: 'Start the lesson' }),
-    ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Start lesson' })).toBeEnabled();
   });
 
   it('says so when the request fails', async () => {
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     render(<StartLessonForm />);
 
-    await userEvent.type(screen.getByLabelText('Subject'), 'Tides');
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start the lesson' }),
+    await userEvent.type(
+      screen.getByLabelText('What would you like to learn?'),
+      'Tides',
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The request failed. Check your connection and try again.',
@@ -95,9 +96,41 @@ describe('StartLessonForm', () => {
 
   it('limits the subject length', () => {
     render(<StartLessonForm />);
-    expect(screen.getByLabelText('Subject')).toHaveAttribute(
-      'maxLength',
-      '120',
+    expect(
+      screen.getByLabelText('What would you like to learn?'),
+    ).toHaveAttribute('maxLength', '120');
+  });
+
+  it('fills the subject from a topic chip', async () => {
+    render(<StartLessonForm />);
+    await userEvent.click(screen.getByRole('button', { name: 'Rainbows' }));
+    expect(screen.getByLabelText('What would you like to learn?')).toHaveValue(
+      'How do rainbows form?',
     );
+  });
+
+  it('starts the lesson with Enter', async () => {
+    fetchMock.mockReturnValue(reply(201, { slug: 'tides-abc' }));
+    render(<StartLessonForm />);
+    await userEvent.type(
+      screen.getByLabelText('What would you like to learn?'),
+      'Tides{Enter}',
+    );
+    expect(push).toHaveBeenCalledWith('/learn/tides-abc');
+  });
+});
+
+describe('StartLessonForm while starting', () => {
+  it('starts one lesson when Enter is pressed again during Starting…', async () => {
+    // The first request never finishes.
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    render(<StartLessonForm />);
+    const box = screen.getByLabelText('What would you like to learn?');
+    await userEvent.type(box, 'Volcanoes{Enter}');
+    expect(
+      screen.getByRole('button', { name: 'Starting…' }),
+    ).toBeInTheDocument();
+    await userEvent.type(box, '{Enter}');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

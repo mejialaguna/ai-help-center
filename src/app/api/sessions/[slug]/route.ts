@@ -4,15 +4,19 @@ import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
-import { ownerOf } from '@/lib/owner';
+import { ownerOf, requestOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   deleteSession,
+  favoriteSession,
+  getSession,
+  listTurns,
   MAX_NAME_CHARS,
   renameSession,
   SESSION_SLUG,
+  toPreview,
 } from '@/lib/sources/sessions';
 import type { Db } from '@/lib/db/client';
 
@@ -20,8 +24,12 @@ interface RouteContext {
   params: Promise<{ slug: string }>;
 }
 
-// An empty name goes back to the document title.
-const patchSchema = z.object({ name: z.string().max(MAX_NAME_CHARS) });
+// One change per request: a new name (empty goes back to the document
+// title), or saving to favorites and taking out.
+const patchSchema = z.union([
+  z.object({ name: z.string().max(MAX_NAME_CHARS) }).strict(),
+  z.object({ favorite: z.boolean() }).strict(),
+]);
 
 const GONE = { error: 'That session does not exist.' };
 
@@ -30,6 +38,10 @@ const GONE = { error: 'That session does not exist.' };
 // far below this.
 const CHANGES_PER_MINUTE = 30;
 const limiter = new RateLimiter(CHANGES_PER_MINUTE, 60_000);
+
+// Opening a session on the My sessions page reads it once.
+const READS_PER_MINUTE = 60;
+const readLimiter = new RateLimiter(READS_PER_MINUTE, 60_000);
 
 /** Checks origin and slug, finds the owner, and hands the work to `act`. */
 async function asOwner(
@@ -68,7 +80,44 @@ async function asOwner(
   }
 }
 
-/** Renames one of your sessions. */
+/**
+ * The summary (or lesson) and the questions and answers of one of your
+ * sessions, for the preview on My sessions. Read-only, from the caller's own
+ * cookies; no CORS headers, so another site cannot read it.
+ */
+export async function GET(
+  request: Request,
+  context: RouteContext,
+): Promise<Response> {
+  const limit = readLimiter.check(clientKey(request));
+  if (!limit.allowed) {
+    return Response.json(
+      { error: 'Too many requests. Try again in a minute.' },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(limit.retryAfterSeconds) },
+      },
+    );
+  }
+  const { slug } = await context.params;
+  try {
+    const db = await getDb();
+    const session = await getSession(db, slug, await requestOwner(db, request));
+    if (!session) {
+      return Response.json(GONE, { status: 404 });
+    }
+    return Response.json(toPreview(await listTurns(db, session.id)));
+  } catch (error) {
+    // eslint-disable-next-line no-console -- server log for a failed read
+    console.error('Session read failed', error);
+    return Response.json(
+      { error: 'The service is not available right now. Try again.' },
+      { status: 503 },
+    );
+  }
+}
+
+/** Renames one of your sessions, or saves it to your favorites. */
 export async function PATCH(
   request: Request,
   context: RouteContext,
@@ -79,14 +128,20 @@ export async function PATCH(
   const body = patchSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) {
     return Response.json(
-      { error: `Use a name of up to ${MAX_NAME_CHARS} characters.` },
+      {
+        error: `Send a name of up to ${MAX_NAME_CHARS} characters, or favorite true or false.`,
+      },
       { status: 400 },
     );
   }
+  const change = body.data;
   return asOwner(request, context, async (db, owner, actor, slug) => {
-    const ok = await renameSession(db, slug, owner, body.data.name);
+    const ok =
+      'favorite' in change
+        ? await favoriteSession(db, slug, owner, change.favorite)
+        : await renameSession(db, slug, owner, change.name);
     await logEvent(db, {
-      type: 'session.rename',
+      type: 'favorite' in change ? 'session.favorite' : 'session.rename',
       status: ok ? 'ok' : 'failed',
       actor,
     });

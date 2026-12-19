@@ -4,8 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 
+import { Icon } from '@/components/icons';
+import type { IconName } from '@/components/icons';
+import { isCurrent, navItemsFor } from '@/components/site-header/nav-items';
 import { useUsage } from '@/components/use-usage';
+
+import { initials } from './initials';
 
 async function signOut(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => null);
@@ -15,16 +21,37 @@ async function signOut(): Promise<void> {
   window.location.assign('/');
 }
 
+const NAV_ICONS: Record<string, IconName> = {
+  '/': 'home',
+  '/ask': 'web',
+  '/learn': 'lesson',
+  '/demo': 'text',
+  '/sessions': 'question',
+  '/dashboard': 'dashboard',
+};
+
+const ITEM =
+  'flex w-full cursor-pointer items-center gap-[9px] rounded-[7px] px-[13px] py-[11px] text-left text-[0.9375rem] font-medium hover:bg-[#f6f5f8] hover:text-rose-ink';
+
+/**
+ * Only on a small screen, where the header hides the main links. MainNav
+ * hides at max-[1000px] (below 1000px); this is its exact pair.
+ */
+const SMALL_ONLY = 'min-[1000px]:hidden';
+
 /**
  * The account links in the header. A client component, so the pages stay
  * static: the server does not read cookies to render them.
  *
- * A signed-in user gets a menu, "Admin" or "Account", with Settings and
- * Sign out. It is a disclosure (a button that shows a list of links), so it
+ * A signed-in user gets a menu, "Admin" or "Account", with Saved sessions,
+ * Settings and Sign out. It is a disclosure (a button that shows a list of links), so it
  * works with the keyboard and screen readers without menu-role key handling.
+ * On a small screen the menu also holds the main links; a visitor gets a
+ * "Menu" button there for them.
  */
 export function AccountNav(): ReactNode {
   const { user } = useUsage();
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
 
@@ -50,71 +77,150 @@ export function AccountNav(): ReactNode {
     };
   }, [open]);
 
-  if (!user) {
-    return (
-      <Link href='/login' className='link'>
-        Sign in
+  const signedIn = user !== null && !user.mustChangePassword;
+  const isAdmin = user?.role === 'admin';
+  const label = signedIn ? (isAdmin ? 'Admin' : 'Account') : 'Menu';
+
+  const navLinks = [
+    ...(pathname === '/' ? [] : [{ href: '/', label: 'Home' }]),
+    ...navItemsFor(user),
+  ].map(({ href, label: text }) => (
+    <li key={href} className={SMALL_ONLY}>
+      <Link
+        href={href}
+        aria-current={isCurrent(pathname, href) ? 'page' : undefined}
+        onClick={() => setOpen(false)}
+        className={`${ITEM} aria-[current=page]:font-semibold`}
+      >
+        <Icon name={NAV_ICONS[href] ?? 'home'} size={17} />
+        {text}
       </Link>
-    );
-  }
+    </li>
+  ));
 
-  if (user.mustChangePassword) {
-    return (
-      <>
-        <Link href='/account/password' className='link text-magenta-ink'>
-          Choose your password
-        </Link>
-        <button
-          type='button'
-          onClick={() => void signOut()}
-          className='cursor-pointer hover:text-magenta-ink'
-        >
-          Sign out
-        </button>
-      </>
-    );
-  }
-
-  const isAdmin = user.role === 'admin';
-  return (
-    <div ref={container} className='relative'>
+  const menu = (
+    <div ref={container} className={`relative ${signedIn ? '' : SMALL_ONLY}`}>
       <button
         type='button'
         aria-expanded={open}
         aria-controls='account-menu'
         onClick={() => setOpen((value) => !value)}
-        className='flex cursor-pointer items-center gap-1 hover:text-magenta-ink'
+        className={`flex cursor-pointer items-center gap-[9px] text-[0.9375rem] font-[550] hover:text-rose-ink ${
+          // The visitor's Menu button is only an icon: a 40px target.
+          signedIn ? '' : 'min-h-10 min-w-10 justify-center'
+        }`}
       >
-        {isAdmin ? 'Admin' : 'Account'}
-        <span aria-hidden='true' className='text-xs'>
-          ▾
+        {signedIn ? (
+          <span
+            aria-hidden='true'
+            className='grid h-[35px] w-[35px] place-items-center rounded-full bg-[#ffe1ed] text-[0.8125rem] font-bold text-[#8e1049]'
+          >
+            {initials(user.username, isAdmin)}
+          </span>
+        ) : (
+          <Icon name='menu' />
+        )}
+        <span className={signedIn ? 'max-[640px]:sr-only' : 'sr-only'}>
+          {label}
         </span>
+        {signedIn && <Icon name='down' size={16} />}
       </button>
       {open && (
         <ul
           id='account-menu'
-          className='absolute right-0 z-10 mt-2 w-44 border-2 border-ink bg-sheet py-1'
+          className='absolute top-full right-0 z-30 mt-3 min-w-[185px] rounded-xl border border-line bg-white p-1.5 text-night shadow-[0_8px_24px_#16141d15,0_2px_5px_#16141d09]'
         >
-          <li>
-            <Link
-              href={isAdmin ? '/admin/requests' : '/account'}
-              onClick={() => setOpen(false)}
-              className='block px-4 py-2 hover:bg-magenta-tint'
-            >
-              Settings
-            </Link>
-          </li>
-          <li>
-            <button
-              type='button'
-              onClick={() => void signOut()}
-              className='block w-full cursor-pointer px-4 py-2 text-left hover:bg-magenta-tint'
-            >
-              Sign out
-            </button>
-          </li>
+          {navLinks}
+          {signedIn && (
+            <>
+              <li
+                aria-hidden='true'
+                className={`${SMALL_ONLY} mx-2 my-1 border-t border-line`}
+              />
+              <li>
+                <Link
+                  href='/sessions?saved=1'
+                  onClick={() => setOpen(false)}
+                  className={ITEM}
+                >
+                  <Icon name='bookmark' size={17} />
+                  Saved sessions
+                </Link>
+              </li>
+              {isAdmin && (
+                <li>
+                  <Link
+                    href='/admin/requests'
+                    onClick={() => setOpen(false)}
+                    className={ITEM}
+                  >
+                    <Icon name='addUser' size={17} />
+                    Account requests
+                  </Link>
+                </li>
+              )}
+              <li>
+                <Link
+                  href='/account'
+                  onClick={() => setOpen(false)}
+                  className={ITEM}
+                >
+                  <Icon name='settings' size={17} />
+                  Settings
+                </Link>
+              </li>
+              <li>
+                <button
+                  type='button'
+                  onClick={() => void signOut()}
+                  className={ITEM}
+                >
+                  <Icon name='signOut' size={17} />
+                  Sign out
+                </button>
+              </li>
+            </>
+          )}
         </ul>
       )}
     </div>
   );
+
+  if (!user) {
+    return (
+      <div className='flex items-center gap-5'>
+        <Link
+          href='/login'
+          className='flex items-center gap-2 text-[0.9375rem] font-semibold text-night hover:text-rose-ink max-[540px]:text-sm'
+        >
+          <Icon name='signIn' size={18} className='max-[640px]:hidden' />
+          Sign in
+        </Link>
+        {menu}
+      </div>
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <div className='flex items-center gap-5 text-[0.9375rem] font-semibold'>
+        <Link
+          href='/account/password'
+          className='text-rose-ink underline underline-offset-4'
+        >
+          Choose your password
+        </Link>
+        <button
+          type='button'
+          onClick={() => void signOut()}
+          className='cursor-pointer hover:text-rose-ink'
+        >
+          Sign out
+        </button>
+        {menu}
+      </div>
+    );
+  }
+
+  return menu;
 }

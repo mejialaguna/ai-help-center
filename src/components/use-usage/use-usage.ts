@@ -34,7 +34,7 @@ interface UsagePayload {
   user: Account | null;
 }
 
-async function fetchUsage(): Promise<UsagePayload | null> {
+async function loadUsage(): Promise<UsagePayload | null> {
   try {
     const response = await fetch('/api/usage', { cache: 'no-store' });
     return response.ok ? ((await response.json()) as UsagePayload) : null;
@@ -42,6 +42,17 @@ async function fetchUsage(): Promise<UsagePayload | null> {
     // The counter is a hint. The server enforces the cap either way.
     return null;
   }
+}
+
+// The header alone has two useUsage() callers, and a reader page a third.
+// Calls made while one request is out share it, so a page load sends one.
+let inFlight: Promise<UsagePayload | null> | null = null;
+
+function fetchUsage(): Promise<UsagePayload | null> {
+  inFlight ??= loadUsage().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
 }
 
 /** What the visitor has left today, from GET /api/usage. */

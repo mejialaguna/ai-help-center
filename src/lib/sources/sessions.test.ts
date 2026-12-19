@@ -1,7 +1,10 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto';
 
+import { eq } from 'drizzle-orm';
+
 import { cleanupIfDue } from '@/lib/cleanup';
+import { helpSessions } from '@/lib/db/schema';
 import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
 import { makeUser } from '@/test/server';
@@ -12,12 +15,17 @@ import {
   createLesson,
   createSession,
   deleteSession,
+  favoriteSession,
   getSession,
   listSessions,
   listTurns,
   MAX_SESSIONS,
   renameSession,
+  searchSessions,
+  toPreview,
 } from './sessions';
+
+import type { SessionTurn } from './sessions';
 
 const DOCUMENT = {
   title: 'Refund rules',
@@ -144,6 +152,102 @@ describe('help sessions', () => {
     expect(await listSessions(db, visitor())).toEqual([]);
   });
 
+  it('searches the owner’s names, titles, addresses, questions and answers', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const text = await createSession(db, owner, DOCUMENT, { kind: 'text' });
+    const page = await createSession(
+      db,
+      owner,
+      { ...DOCUMENT, title: 'Invoices' },
+      { kind: 'url', url: 'https://example.com/billing' },
+    );
+    await addTurn(db, text.id, {
+      kind: 'ask',
+      question: 'How long do credit notes last?',
+      answer: 'They last one year.',
+      citedParagraphs: [1],
+      status: 'ok',
+      fallback: false,
+    });
+    await renameSession(db, page.article.slug, owner, 'Quarterly bills');
+
+    expect(await searchSessions(db, owner, 'refund')).toEqual([
+      text.article.slug,
+    ]);
+    expect(await searchSessions(db, owner, 'ONE YEAR')).toEqual([
+      text.article.slug,
+    ]);
+    expect(await searchSessions(db, owner, 'billing')).toEqual([
+      page.article.slug,
+    ]);
+    expect(await searchSessions(db, owner, 'quarterly')).toEqual([
+      page.article.slug,
+    ]);
+    expect((await searchSessions(db, owner, 'e')).sort()).toEqual(
+      [text.article.slug, page.article.slug].sort(),
+    );
+    // LIKE wildcards are plain text.
+    expect(await searchSessions(db, owner, '%')).toEqual([]);
+    expect(await searchSessions(db, owner, '_')).toEqual([]);
+    expect(await searchSessions(db, owner, '   ')).toEqual([]);
+    expect(await searchSessions(db, visitor(), 'refund')).toEqual([]);
+    expect(await searchSessions(db, null, 'refund')).toEqual([]);
+  });
+
+  it('previews the newest summary or lesson and every question', () => {
+    const turn = (
+      kind: SessionTurn['kind'],
+      answer: string,
+      extra: Partial<SessionTurn> = {},
+    ): SessionTurn => ({
+      id: answer,
+      kind,
+      question: null,
+      answer,
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+      quiz: null,
+      createdAt: new Date(),
+      ...extra,
+    });
+    const quiz = {
+      questions: [
+        {
+          type: 'true_false' as const,
+          question: 'Is it?',
+          choices: ['True', 'False'],
+          answer: 0,
+          why: 'It is.',
+        },
+      ],
+    };
+    expect(
+      toPreview([
+        turn('lesson', 'First lesson'),
+        turn('ask', 'Two.', { question: 'How many?' }),
+        turn('lesson', 'Second lesson'),
+        turn('ask', 'Here is a quiz.', { question: 'Quiz me', quiz }),
+      ]),
+    ).toEqual({
+      overview: { kind: 'lesson', text: 'Second lesson' },
+      questions: [
+        { id: 'Two.', question: 'How many?', answer: 'Two.', quizQuestions: 0 },
+        {
+          id: 'Here is a quiz.',
+          question: 'Quiz me',
+          answer: 'Here is a quiz.',
+          quizQuestions: 1,
+        },
+      ],
+    });
+    expect(toPreview([turn('summary', '')])).toEqual({
+      overview: null,
+      questions: [],
+    });
+  });
+
   it('renames back to the title with a blank name', async () => {
     const db = await getDb();
     const owner = visitor();
@@ -153,6 +257,50 @@ describe('help sessions', () => {
     await renameSession(db, session.article.slug, owner, 'Temp');
     await renameSession(db, session.article.slug, owner, '   ');
     expect((await listSessions(db, owner))[0]?.name).toBe('Refund rules');
+  });
+
+  it('saves a session to favorites and takes it out, for its owner only', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const session = await createSession(db, owner, DOCUMENT, {
+      kind: 'text',
+    });
+    const slug = session.article.slug;
+    expect(session.favorite).toBe(false);
+
+    expect(await favoriteSession(db, slug, visitor(), true)).toBe(false);
+    expect((await getSession(db, slug, owner))?.favorite).toBe(false);
+
+    expect(await favoriteSession(db, slug, owner, true)).toBe(true);
+    expect((await getSession(db, slug, owner))?.favorite).toBe(true);
+    expect((await listSessions(db, owner))[0]?.favorite).toBe(true);
+
+    expect(await favoriteSession(db, slug, owner, false)).toBe(true);
+    expect((await listSessions(db, owner))[0]?.favorite).toBe(false);
+  });
+
+  it('drops a favorite with its session, deleted or expired', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const gone = await createSession(db, owner, DOCUMENT, { kind: 'text' });
+    const old = await createSession(db, owner, DOCUMENT, { kind: 'text' });
+    await favoriteSession(db, gone.article.slug, owner, true);
+    await favoriteSession(db, old.article.slug, owner, true);
+
+    await deleteSession(db, gone.article.slug, owner);
+    await db
+      .update(helpSessions)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(helpSessions.slug, old.article.slug));
+
+    expect(await listSessions(db, owner)).toEqual([]);
+    // Saving either one again finds nothing to change.
+    expect(await favoriteSession(db, gone.article.slug, owner, true)).toBe(
+      false,
+    );
+    expect(await favoriteSession(db, old.article.slug, owner, true)).toBe(
+      false,
+    );
   });
 
   it('lets only the owner rename or delete', async () => {

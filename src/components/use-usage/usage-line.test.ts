@@ -22,7 +22,7 @@ describe('usageLine', () => {
     ).toBe('99 of 100 AI requests and $0.62 of $1.00 left today');
   });
 
-  it('shows nothing for an admin', () => {
+  it('tells an admin there are no daily caps', () => {
     expect(
       usageLine({
         ...visitor,
@@ -32,7 +32,7 @@ describe('usageLine', () => {
         budgetUsd: null,
         budgetRemainingUsd: null,
       }),
-    ).toBeNull();
+    ).toBe('No daily AI limits for admins: no requests cap, no allowance.');
   });
 });
 

@@ -73,7 +73,7 @@ function SourceLine({
   owner: Owner;
 }): ReactNode {
   return (
-    <div className='mt-5 border-t border-ink pt-3 font-label text-[1.0625rem] text-muted'>
+    <div className='mt-4 rounded-[11px] border border-[#e6e3ea] bg-[#f9f8fb] px-4 py-3.5 text-[0.9375rem] leading-[1.6] text-[#4c4b57]'>
       <p>
         {session.source.kind === 'url' ? (
           <>
@@ -82,7 +82,7 @@ function SourceLine({
               href={session.source.url}
               target='_blank'
               rel='noopener noreferrer nofollow'
-              className='link break-all text-ink'
+              className='break-all text-[#a90056] underline underline-offset-[3px]'
             >
               {session.source.url}
             </a>
@@ -101,7 +101,10 @@ function SourceLine({
           UTC
         </time>{' '}
         in{' '}
-        <Link href='/sessions' className='link text-ink'>
+        <Link
+          href='/sessions'
+          className='text-[#a90056] underline underline-offset-[3px]'
+        >
           My sessions
         </Link>
         .
@@ -142,6 +145,8 @@ export default async function HelpSessionPage({
             ],
       )}
       notice={<SourceNotice session={session} owner={owner} />}
+      crumb={{ href: '/sessions', label: 'My sessions' }}
+      favorite={session.favorite}
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
     />

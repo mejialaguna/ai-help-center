@@ -5,6 +5,7 @@ import type { Identity } from '@/lib/identity';
 import { makeUser } from '@/test/server';
 
 import {
+  ADMIN_BUDGET_MULTIPLE,
   budgetReached,
   chargePerson,
   consumeAiRequest,
@@ -114,6 +115,20 @@ describe('budgetReached', () => {
     expect(await budgetReached(db, '2026-01-01')).toBe(false);
     await addSpend(db, '2026-01-01', 0.01);
     expect(await budgetReached(db, '2026-01-01')).toBe(true);
+  });
+
+  it('turns true at a multiple of the budget only when the spend reaches it', async () => {
+    const db = await getDb();
+    const day = '2026-01-02';
+    await addSpend(
+      db,
+      day,
+      env.DAILY_BUDGET_USD * ADMIN_BUDGET_MULTIPLE - 0.01,
+    );
+    expect(await budgetReached(db, day)).toBe(true);
+    expect(await budgetReached(db, day, ADMIN_BUDGET_MULTIPLE)).toBe(false);
+    await addSpend(db, day, 0.01);
+    expect(await budgetReached(db, day, ADMIN_BUDGET_MULTIPLE)).toBe(true);
   });
 });
 

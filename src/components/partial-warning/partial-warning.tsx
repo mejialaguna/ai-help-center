@@ -28,9 +28,11 @@ export function PartialWarning({
     <div
       role='note'
       aria-label='Only part of the source is here'
-      className='note mt-5 font-label text-[1.0625rem]'
+      className='mt-4 border-l-[3px] border-rose pl-3 text-[0.9375rem] leading-[1.6] text-[#53515d]'
     >
-      <p className='font-bold'>Only part of this {source} is here.</p>
+      <p className='font-semibold text-night'>
+        Only part of this {source} is here.
+      </p>
       {charCut && (
         <p className='mt-1'>
           The {source} has about {count(limits.totalChars)} characters. The AI

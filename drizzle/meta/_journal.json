@@ -64,6 +64,13 @@
       "when": 1797637044848,
       "tag": "0008_turn_quiz",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797647257538,
+      "tag": "0009_session_favorite",
+      "breakpoints": true
     }
   ]
 }

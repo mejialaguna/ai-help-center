@@ -18,14 +18,29 @@ beforeEach(() => {
   global.fetch = fetchMock;
 });
 
+/** Opens the confirm step and sends the request. */
 async function clickRequest(): Promise<void> {
   render(<RequestResetButton />);
   await userEvent.click(
     screen.getByRole('button', { name: 'Request a password reset' }),
   );
+  await userEvent.click(screen.getByRole('button', { name: 'Request reset' }));
 }
 
 describe('RequestResetButton', () => {
+  it('asks first, and sends nothing on Cancel', async () => {
+    render(<RequestResetButton />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request a password reset' }),
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Request a password reset?' }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('posts the request and shows the server message', async () => {
     fetchMock.mockReturnValueOnce(
       reply(200, { message: 'The admin will send you a new password.' }),
@@ -38,6 +53,7 @@ describe('RequestResetButton', () => {
       '/api/account/reset-request',
       expect.objectContaining({ method: 'POST', body: '{}' }),
     );
+    expect(screen.getByText('Awaiting approval')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
   });
 

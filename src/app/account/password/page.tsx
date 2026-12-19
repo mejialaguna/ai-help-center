@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { redirect } from 'next/navigation';
 
+import { AuthBox } from '@/components/auth-box';
 import { ChangePasswordForm } from '@/components/change-password-form';
 import { currentUser } from '@/lib/current-user';
 
@@ -10,7 +11,7 @@ import type { Metadata } from 'next';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Choose your password',
+  title: 'Choose a new password',
   robots: { index: false, follow: false },
 };
 
@@ -28,13 +29,17 @@ export default async function ChoosePasswordPage(): Promise<ReactNode> {
     redirect('/account');
   }
   return (
-    <main className='pt-10 pb-4'>
-      <h1 className='page-title'>Choose your password</h1>
-      <p className='mt-4 max-w-[40rem] text-[1.1875rem] leading-relaxed'>
-        Signed in as <strong>{user.username}</strong>. Your password from the
-        admin was temporary. Choose your own to start using your account.
-      </p>
+    <AuthBox
+      title='Choose a new password'
+      compact
+      intro={
+        <>
+          You’re signed in as <strong>{user.username}</strong> with a temporary
+          password. Choose a new one to continue.
+        </>
+      }
+    >
       <ChangePasswordForm required />
-    </main>
+    </AuthBox>
   );
 }

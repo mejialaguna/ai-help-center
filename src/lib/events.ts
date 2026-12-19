@@ -7,6 +7,7 @@ export type EventType =
   | 'ai.request'
   | 'session.create'
   | 'session.rename'
+  | 'session.favorite'
   | 'session.delete'
   | 'account.request'
   | 'auth.signin'

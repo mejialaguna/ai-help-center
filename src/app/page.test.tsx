@@ -23,7 +23,7 @@ describe('Home page', () => {
       screen.getByRole('heading', { name: 'Try it on your own page' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Start a session' }),
+      screen.getByRole('button', { name: 'Start session' }),
     ).toBeInTheDocument();
   });
 
@@ -42,14 +42,21 @@ describe('Home page', () => {
     ).toHaveAttribute('href', '/learn');
   });
 
-  it('links to the demo and the dashboard', () => {
+  it('links to the sample help articles', () => {
+    render(<Home />);
+    expect(
+      screen.getByRole('link', { name: 'Browse articles' }),
+    ).toHaveAttribute('href', '/demo');
+  });
+
+  it('links to the demo, and not to the admin-only dashboard', () => {
     render(<Home />);
     expect(screen.getByRole('link', { name: 'Try the demo' })).toHaveAttribute(
       'href',
       '/demo',
     );
     expect(
-      screen.getByRole('link', { name: 'See the AI dashboard' }),
-    ).toHaveAttribute('href', '/dashboard');
+      screen.queryByRole('link', { name: 'See the AI dashboard' }),
+    ).toBeNull();
   });
 });

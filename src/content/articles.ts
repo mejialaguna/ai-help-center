@@ -12,6 +12,8 @@ export interface Article {
   intro: string;
   /** Absent for a page a visitor brought. */
   updated?: string;
+  /** One-tap questions the article answers. Absent for a visitor's page. */
+  suggestions?: string[];
   paragraphs: string[];
 }
 
@@ -23,6 +25,11 @@ export const articles: Article[] = [
     intro:
       'Let Fernhill email your customers before and after an invoice is due.',
     updated: '2026-01-14',
+    suggestions: [
+      'How do I turn reminders on?',
+      'When do reminders stop?',
+      'Which plans include automatic reminders?',
+    ],
     paragraphs: [
       'Fernhill can email your customers when an invoice is close to or past its due date. Reminders are off by default. To turn them on, go to Settings, then Invoices, then Reminders.',
       'The default schedule sends three reminders: 3 days before the due date, on the due date, and 7 days after it. You can change these dates. An invoice can have at most 5 reminders.',
@@ -38,6 +45,11 @@ export const articles: Article[] = [
     title: 'Export your data',
     intro: 'Download your invoices, customers, and payments as a file.',
     updated: '2026-02-03',
+    suggestions: [
+      'Who can export data?',
+      'How long does the download link work?',
+      'How do I get receipt images?',
+    ],
     paragraphs: [
       'You can export your invoices, customers, and payments as a CSV or JSON file. Only account owners and admins can start an export.',
       'Go to Settings, then Data, then Export. Pick the records you want and a date range. One export can cover up to 24 months.',
@@ -54,6 +66,11 @@ export const articles: Article[] = [
     intro:
       'Give money back to a customer, or give them credit toward a later invoice.',
     updated: '2026-04-21',
+    suggestions: [
+      'How long does a card refund take?',
+      'Can I refund a payment after 180 days?',
+      'Is the processing fee returned?',
+    ],
     paragraphs: [
       'You can refund a paid invoice in full or in part from the invoice page. A refund always goes back to the payment method the customer used.',
       'A card refund takes 5 to 10 business days to show on the statement of the customer. A refund to a bank account takes 3 business days.',
@@ -69,6 +86,11 @@ export const articles: Article[] = [
     title: 'Invite teammates and set roles',
     intro: 'Add people to your account and choose what each of them can do.',
     updated: '2026-05-09',
+    suggestions: [
+      'What can a Viewer do?',
+      'How long is an invitation valid?',
+      'How much does an extra seat cost?',
+    ],
     paragraphs: [
       'You add teammates from Settings, then Team. Each person gets an email invitation. The invitation is valid for 72 hours.',
       'Fernhill has four roles: Owner, Admin, Member, and Viewer. Every account has exactly one Owner.',

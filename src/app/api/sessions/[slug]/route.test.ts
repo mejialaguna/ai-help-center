@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
 import {
+  addTurn,
   createSession,
   getSession,
   listSessions,
 } from '@/lib/sources/sessions';
 import { makeUser } from '@/test/server';
 
-import { DELETE, PATCH } from './route';
+import { DELETE, GET, PATCH } from './route';
 
 const DOCUMENT = {
   title: 'Refund rules',
@@ -65,7 +66,59 @@ async function visitorSession(): Promise<{
   };
 }
 
+function read(slug: string, cookie: string | undefined): Promise<Response> {
+  ip += 1;
+  return GET(
+    new Request(`http://localhost/api/sessions/${slug}`, {
+      headers: {
+        'x-forwarded-for': `203.0.113.${ip}`,
+        ...(cookie ? { cookie } : {}),
+      },
+    }),
+    { params: Promise.resolve({ slug }) },
+  );
+}
+
 describe('/api/sessions/[slug]', () => {
+  it('previews your own session, and nobody else’s', async () => {
+    const db = await getDb();
+    const { slug, owner, cookie } = await visitorSession();
+    const session = await getSession(db, slug, owner);
+    if (!session) {
+      throw new Error('no session');
+    }
+    await addTurn(db, session.id, {
+      kind: 'summary',
+      question: null,
+      answer: 'Refunds are quick.',
+      citedParagraphs: [0],
+      status: 'ok',
+      fallback: false,
+    });
+    await addTurn(db, session.id, {
+      kind: 'ask',
+      question: 'How long?',
+      answer: '5 days.',
+      citedParagraphs: [0],
+      status: 'ok',
+      fallback: false,
+    });
+
+    const response = await read(slug, cookie);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      overview: { kind: 'summary', text: 'Refunds are quick.' },
+      questions: [
+        { question: 'How long?', answer: '5 days.', quizQuestions: 0 },
+      ],
+    });
+
+    const { cookie: other } = await makeUser(db, 'reader@example.com');
+    expect((await read(slug, other)).status).toBe(404);
+    expect((await read(slug, undefined)).status).toBe(404);
+    expect((await read('Bad Slug', cookie)).status).toBe(404);
+  });
+
   it('renames your own session', async () => {
     const { slug, owner, cookie } = await visitorSession();
     const response = await call('PATCH', slug, cookie, {
@@ -75,6 +128,30 @@ describe('/api/sessions/[slug]', () => {
     expect((await listSessions(await getDb(), owner))[0]?.name).toBe(
       'My refunds',
     );
+  });
+
+  it('saves your own session to favorites and takes it out', async () => {
+    const { slug, owner, cookie } = await visitorSession();
+    const db = await getDb();
+    expect(
+      (await call('PATCH', slug, cookie, { body: { favorite: true } })).status,
+    ).toBe(200);
+    expect((await getSession(db, slug, owner))?.favorite).toBe(true);
+    expect(
+      (await call('PATCH', slug, cookie, { body: { favorite: false } })).status,
+    ).toBe(200);
+    expect((await getSession(db, slug, owner))?.favorite).toBe(false);
+  });
+
+  it('takes one change per request', async () => {
+    const { slug, cookie } = await visitorSession();
+    for (const body of [
+      { name: 'x', favorite: true },
+      { favorite: 'yes' },
+      {},
+    ]) {
+      expect((await call('PATCH', slug, cookie, { body })).status).toBe(400);
+    }
   });
 
   it('deletes your own session', async () => {
@@ -95,9 +172,16 @@ describe('/api/sessions/[slug]', () => {
       expect(
         (await call('PATCH', slug, cookie, { body: { name: 'x' } })).status,
       ).toBe(404);
+      expect(
+        (await call('PATCH', slug, cookie, { body: { favorite: true } }))
+          .status,
+      ).toBe(404);
       expect((await call('DELETE', slug, cookie)).status).toBe(404);
     }
-    expect((await listSessions(db, owner))[0]?.name).toBe('Refund rules');
+    expect((await listSessions(db, owner))[0]).toMatchObject({
+      name: 'Refund rules',
+      favorite: false,
+    });
   });
 
   it('refuses another site, a bad slug and a long name', async () => {

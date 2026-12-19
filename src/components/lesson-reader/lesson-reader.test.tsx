@@ -1,11 +1,16 @@
 import { StrictMode } from 'react';
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { requestAi } from '@/lib/ai/client';
 import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
-import { MAX_LESSON_QUESTIONS, QUIZ_ME_MESSAGE } from '@/lib/ai/prompts';
+import {
+  MAX_ADMIN_LESSON_QUESTIONS,
+  MAX_LESSON_FOLLOWUPS,
+  MAX_LESSON_QUESTIONS,
+  QUIZ_ME_MESSAGE,
+} from '@/lib/ai/prompts';
 import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
 
 import { LessonReader } from './lesson-reader';
@@ -51,6 +56,8 @@ function respondWith(events: AiStreamEvent[]): void {
 
 beforeEach(() => {
   mockedRequestAi.mockReset();
+  // No usage unless a test gives one: useUsage() treats this as offline.
+  global.fetch = jest.fn().mockRejectedValue(new Error('offline'));
 });
 
 describe('LessonReader', () => {
@@ -113,7 +120,7 @@ describe('LessonReader', () => {
     expect(
       screen.getByText(
         new RegExp(
-          `${MAX_LESSON_QUESTIONS - 1} of ${MAX_LESSON_QUESTIONS} questions left`,
+          `${MAX_LESSON_QUESTIONS - 2} of ${MAX_LESSON_QUESTIONS} questions left`,
         ),
       ),
     ).toBeInTheDocument();
@@ -171,9 +178,128 @@ describe('LessonReader', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('sends a one-tap follow-up and keeps a half-typed question', async () => {
+    respondWith([
+      { type: 'text', text: 'Lava is hot rock.' },
+      { type: 'done', outcome: { ...outcome, text: 'Lava is hot rock.' } },
+    ]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    await userEvent.type(
+      screen.getByLabelText('Ask a follow-up question'),
+      'What is ash',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Explain it more simply' }),
+    );
+
+    expect(await screen.findByText('Lava is hot rock.')).toBeInTheDocument();
+    expect(mockedRequestAi.mock.calls[0]?.[0]).toEqual({
+      kind: 'followup',
+      slug: 'volcanoes-abc',
+      question: 'Explain it more simply.',
+    });
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveValue(
+      'What is ash',
+    );
+  });
+
+  it('ignores Enter while an answer is still coming in', async () => {
+    // The first answer never finishes: it is still streaming.
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Lava is' });
+      await new Promise(() => undefined);
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    const box = screen.getByLabelText('Ask a follow-up question');
+    await userEvent.type(box, 'What is lava?{Enter}');
+    expect(await screen.findByText('Lava is')).toBeInTheDocument();
+
+    await userEvent.type(box, 'And ash?{Enter}');
+    // One request: the paid answer still streaming is not cancelled.
+    expect(mockedRequestAi).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Lava is')).toBeInTheDocument();
+  });
+
+  it('keeps text typed while the answer streamed', async () => {
+    let finish: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Lava is' });
+      await new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({ type: 'done', outcome: { ...outcome, text: 'Hot.' } });
+          resolve();
+        };
+      });
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    const box = screen.getByLabelText('Ask a follow-up question');
+    await userEvent.type(box, 'What is lava?{Enter}');
+    expect(await screen.findByText('Lava is')).toBeInTheDocument();
+    await userEvent.type(box, ' And ash?');
+
+    await act(async () => finish());
+    expect(await screen.findByText('Hot.')).toBeInTheDocument();
+    expect(box).toHaveValue('What is lava? And ash?');
+  });
+
+  it('moves focus to the question box when a one-tap follow-up is used', async () => {
+    respondWith([{ type: 'done', outcome: { ...outcome, text: 'Yes.' } }]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Explain it more simply' }),
+    );
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveFocus();
+  });
+
+  it('sends the question with Enter', async () => {
+    respondWith([{ type: 'done', outcome: { ...outcome, text: 'Yes.' } }]);
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    await userEvent.type(
+      screen.getByLabelText('Ask a follow-up question'),
+      'Is lava hot?{Enter}',
+    );
+    expect(await screen.findByText('Yes.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveValue('');
+  });
+
   it('takes no more questions once the lesson has had all of them', () => {
     const asked: LessonTurn[] = Array.from(
-      { length: MAX_LESSON_QUESTIONS },
+      { length: MAX_LESSON_FOLLOWUPS },
       (_, index) => ({
         kind: 'ask',
         question: `Question ${index}?`,
@@ -197,6 +323,93 @@ describe('LessonReader', () => {
     expect(
       screen.getByRole('link', { name: 'Start a new lesson' }),
     ).toHaveAttribute('href', '/learn');
+  });
+
+  it('takes the admin limit from the page when the usage never loads', () => {
+    // beforeEach makes /api/usage fail, as when offline.
+    const asked: LessonTurn[] = Array.from(
+      { length: MAX_LESSON_FOLLOWUPS },
+      (_, index) => ({
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+        refused: false,
+        fallback: false,
+      }),
+    );
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn, ...asked]}
+        isAdmin
+      />,
+    );
+    expect(
+      screen.getByText(
+        new RegExp(
+          `^${MAX_ADMIN_LESSON_QUESTIONS - 1 - MAX_LESSON_FOLLOWUPS} of ${MAX_ADMIN_LESSON_QUESTIONS} questions left`,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Ask a follow-up question'),
+    ).toBeInTheDocument();
+  });
+
+  it(`gives an admin ${MAX_ADMIN_LESSON_QUESTIONS} questions a lesson`, async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: {
+            kind: 'admin',
+            limit: null,
+            used: 0,
+            remaining: null,
+            budgetUsd: null,
+            spentUsd: 0,
+            budgetRemainingUsd: null,
+          },
+          user: { username: 'boss', role: 'admin', mustChangePassword: false },
+        }),
+    } as unknown as Response);
+    const asked: LessonTurn[] = Array.from(
+      { length: MAX_LESSON_FOLLOWUPS },
+      (_, index) => ({
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+        refused: false,
+        fallback: false,
+      }),
+    );
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn, ...asked]}
+      />,
+    );
+
+    // The lesson and 29 follow-ups are used: 70 of 100 are left.
+    expect(
+      await screen.findByText(
+        new RegExp(
+          `^${MAX_ADMIN_LESSON_QUESTIONS - 1 - MAX_LESSON_FOLLOWUPS} of ${MAX_ADMIN_LESSON_QUESTIONS} questions left`,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Ask a follow-up question'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'No daily AI limits for admins: no requests cap, no allowance.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('asks for the lesson once when there is none, and shows it', async () => {
@@ -242,6 +455,10 @@ describe('LessonReader', () => {
     );
     expect(screen.getByText('Hot rock comes out of it.')).toBeInTheDocument();
     expect(mockedRequestAi).not.toHaveBeenCalled();
+    // The lesson itself is one of the 30.
+    expect(
+      screen.getByText(/^29 of 30 questions left for this lesson/),
+    ).toBeInTheDocument();
   });
 
   it('sends a follow-up question and shows the answer', async () => {
@@ -265,7 +482,7 @@ describe('LessonReader', () => {
       screen.getByLabelText('Ask a follow-up question'),
       'Are there volcanoes under the sea?',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(
       await screen.findByText('Yes, some are under the sea.'),

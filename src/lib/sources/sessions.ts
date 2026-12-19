@@ -1,6 +1,17 @@
 import { randomBytes } from 'node:crypto';
 
-import { and, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  ilike,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
@@ -28,6 +39,8 @@ export interface HelpSession {
   name: string | null;
   source: SessionSource;
   limits: SessionLimits;
+  /** The owner saved it to their favorites. */
+  favorite: boolean;
   createdAt: Date;
   expiresAt: Date;
 }
@@ -65,6 +78,7 @@ export interface SessionSummary {
   turns: number;
   /** Questions asked: 'ask' turns. A lesson's follow-ups. */
   questions: number;
+  favorite: boolean;
   createdAt: Date;
   expiresAt: Date;
 }
@@ -163,6 +177,7 @@ function toSession(row: SessionRow): HelpSession {
       totalChars: row.totalChars,
       pageCut: row.pageCut,
     },
+    favorite: row.favoritedAt !== null,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
   };
@@ -297,6 +312,7 @@ export async function listSessions(
       section: helpSessions.section,
       createdAt: helpSessions.createdAt,
       expiresAt: helpSessions.expiresAt,
+      favoritedAt: helpSessions.favoritedAt,
       turns: count(helpSessionTurns.id),
       // A rewritten lesson has two 'lesson' turns, so count questions apart.
       questions: sql<number>`count(*) filter (where ${helpSessionTurns.kind} = 'ask')`,
@@ -312,9 +328,52 @@ export async function listSessions(
     source: toSource(row),
     turns: Number(row.turns),
     questions: Number(row.questions),
+    favorite: row.favoritedAt !== null,
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
   }));
+}
+
+/** The longest search the My sessions page sends. */
+export const MAX_SEARCH_CHARS = 100;
+
+/** `%` and `_` match anything in LIKE; a backslash escapes them. */
+function likePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
+}
+
+/**
+ * Slugs of the owner's sessions whose name, title, web address, questions or
+ * answers contain the text, case ignored.
+ */
+export async function searchSessions(
+  db: Db,
+  owner: Owner | null,
+  query: string,
+): Promise<string[]> {
+  const text = query.trim().slice(0, MAX_SEARCH_CHARS);
+  if (!owner || text === '') {
+    return [];
+  }
+  const pattern = likePattern(text);
+  const rows = await db
+    .selectDistinct({ slug: helpSessions.slug })
+    .from(helpSessions)
+    .leftJoin(helpSessionTurns, eq(helpSessionTurns.sessionId, helpSessions.id))
+    .where(
+      and(
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        or(
+          ilike(helpSessions.name, pattern),
+          ilike(helpSessions.title, pattern),
+          ilike(helpSessions.sourceUrl, pattern),
+          ilike(helpSessionTurns.question, pattern),
+          ilike(helpSessionTurns.answer, pattern),
+        ),
+      ),
+    );
+  return rows.map((row) => row.slug);
 }
 
 /** Gives a session the owner's own name. Null or blank goes back to the title. */
@@ -329,6 +388,27 @@ export async function renameSession(
     .update(helpSessions)
     .set({ name: trimmed === '' ? null : trimmed.slice(0, MAX_NAME_CHARS) })
     .where(and(eq(helpSessions.slug, slug), ownedBy(owner)))
+    .returning({ id: helpSessions.id });
+  return rows.length > 0;
+}
+
+/** Saves a session to the owner's favorites, or takes it out. */
+export async function favoriteSession(
+  db: Db,
+  slug: string,
+  owner: Owner,
+  favorite: boolean,
+): Promise<boolean> {
+  const rows = await db
+    .update(helpSessions)
+    .set({ favoritedAt: favorite ? new Date() : null })
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+      ),
+    )
     .returning({ id: helpSessions.id });
   return rows.length > 0;
 }
@@ -366,6 +446,37 @@ export async function listTurns(
     .from(helpSessionTurns)
     .where(eq(helpSessionTurns.sessionId, sessionId))
     .orderBy(helpSessionTurns.createdAt);
+}
+
+/** What the My sessions page shows when someone opens a session there. */
+export interface SessionPreview {
+  /** The newest summary, or a lesson's newest text. Null: none yet. */
+  overview: { kind: 'summary' | 'lesson'; text: string } | null;
+  questions: {
+    id: string;
+    question: string;
+    answer: string;
+    quizQuestions: number;
+  }[];
+}
+
+export function toPreview(turns: SessionTurn[]): SessionPreview {
+  let overview: SessionPreview['overview'] = null;
+  const questions: SessionPreview['questions'] = [];
+  for (const turn of turns) {
+    if (turn.kind === 'ask') {
+      questions.push({
+        id: turn.id,
+        question: turn.question ?? '',
+        answer: turn.answer,
+        quizQuestions: turn.quiz?.questions.length ?? 0,
+      });
+    } else if (turn.answer.trim() !== '') {
+      // Oldest first, so the last one is the newest.
+      overview = { kind: turn.kind, text: turn.answer };
+    }
+  }
+  return { overview, questions };
 }
 
 export async function addTurn(

@@ -33,6 +33,7 @@ export default async function ArticlePage({
   return (
     <ArticleReader
       article={article}
+      sample
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
     />
