@@ -2,7 +2,7 @@
 import { getArticle } from '@/content/articles';
 
 import { anthropicProvider, QUIZ_SHOWN, QUIZ_TOOL } from './anthropic-provider';
-import { LEARN_SYSTEM_PROMPT } from './prompts';
+import { teacherPrompt } from './teacher-prompts';
 
 import type { Quiz } from './quiz';
 
@@ -202,7 +202,9 @@ describe('anthropicProvider', () => {
       output_config: { effort: string };
       messages: { role: string; content: unknown }[];
     };
-    expect(request.system).toBe(LEARN_SYSTEM_PROMPT);
+    // No teacher on the task: General AI, the site's default. The subject
+    // does not pick one.
+    expect(request.system).toBe(teacherPrompt('general'));
     expect(request.system).not.toContain('Photosynthesis');
     expect(request.output_config).toEqual({ effort: 'medium' });
     expect(stream.mock.lastCall?.[0]).toMatchObject({ max_tokens: 2048 });
@@ -211,9 +213,25 @@ describe('anthropicProvider', () => {
       expect.stringContaining('Subject: Photosynthesis'),
     );
     expect(request.messages[0]?.content).toEqual(
-      expect.stringContaining('child of about 8'),
+      expect.stringContaining('child of about 5'),
     );
     expect(result).toMatchObject({ text: 'Plants eat light.', citations: [] });
+  });
+
+  it('keeps the chosen teacher on follow-ups even if the topic suggests another', async () => {
+    reply({ content: [] });
+    await anthropicProvider.run(
+      {
+        ...tides,
+        teacher: 'english',
+        history: [],
+        question: 'Quiz me on the grammar.',
+      },
+      { onText: () => {} },
+    );
+    expect(stream.mock.lastCall?.[0]).toMatchObject({
+      system: teacherPrompt('english'),
+    });
   });
 
   it('sends a follow-up as a conversation: lesson, earlier follow-ups, then the question', async () => {

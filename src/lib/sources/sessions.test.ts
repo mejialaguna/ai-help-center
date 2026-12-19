@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { randomUUID } from 'node:crypto';
 
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
 import { cleanupIfDue } from '@/lib/cleanup';
 import { helpSessions } from '@/lib/db/schema';
@@ -15,6 +15,7 @@ import {
   createLesson,
   createSession,
   deleteSession,
+  dropQuestionsWithoutLesson,
   favoriteSession,
   getSession,
   listSessions,
@@ -22,6 +23,7 @@ import {
   MAX_SESSIONS,
   renameSession,
   searchSessions,
+  switchLessonTeacher,
   toPreview,
 } from './sessions';
 
@@ -405,6 +407,214 @@ describe('help sessions', () => {
     ]);
   });
 
+  it.each([null, 'engineering'])(
+    'uses General AI for a missing or unknown teacher (%s)',
+    async (teacher) => {
+      const db = await getDb();
+      const owner = visitor();
+      const lesson = await createLesson(db, owner, 'Fractions', 'kid');
+      await db
+        .update(helpSessions)
+        .set({ teacher: sql`${teacher}` })
+        .where(eq(helpSessions.id, lesson.id));
+      const saved = await getSession(db, lesson.article.slug, owner);
+      expect(saved?.source).toEqual({
+        kind: 'lesson',
+        level: 'kid',
+        teacher: 'general',
+      });
+    },
+  );
+
+  it.each([
+    ['arithmetic', 'math'],
+    ['advanced-math', 'math'],
+  ])('reads the retired %s teacher as %s', async (stored, teacher) => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Fractions', 'kid');
+    await db
+      .update(helpSessions)
+      .set({ teacher: sql`${stored}` })
+      .where(eq(helpSessions.id, lesson.id));
+    const saved = await getSession(db, lesson.article.slug, owner);
+    expect(saved?.source).toMatchObject({ teacher });
+  });
+
+  it('lets a General AI lesson switch teacher once, before its first follow-up', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const slug = lesson.article.slug;
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+
+    expect(await switchLessonTeacher(db, slug, visitor(), 'science')).toBe(
+      'not_found',
+    );
+    expect(await switchLessonTeacher(db, slug, owner, 'science')).toBe(
+      'switched',
+    );
+    // The General AI lesson is gone: the new teacher writes it again.
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+    expect((await getSession(db, slug, owner))?.source).toMatchObject({
+      teacher: 'science',
+    });
+    // A subject teacher is fixed.
+    expect(await switchLessonTeacher(db, slug, owner, 'math')).toBe('locked');
+  });
+
+  it('keeps the teacher once a General AI lesson has a follow-up', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok' as const,
+      fallback: false,
+    };
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+    });
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'ask',
+      question: 'Why twice a day?',
+      answer: 'Two bulges.',
+    });
+    expect(
+      await switchLessonTeacher(db, lesson.article.slug, owner, 'science'),
+    ).toBe('locked');
+    expect(await listTurns(db, lesson.id)).toHaveLength(2);
+  });
+
+  it('switches only to the teacher that fits the subject, and only after the lesson', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const slug = lesson.article.slug;
+    // No lesson yet: nothing to switch.
+    expect(await switchLessonTeacher(db, slug, owner, 'science')).toBe(
+      'locked',
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    // Tides fit Science, not History.
+    expect(await switchLessonTeacher(db, slug, owner, 'history')).toBe(
+      'not_suggested',
+    );
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+
+    const dns = await createLesson(db, owner, 'How does DNS work?', 'adult');
+    await addTurn(db, dns.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'Names to numbers.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    // No teacher fits: General AI stays.
+    expect(
+      await switchLessonTeacher(db, dns.article.slug, owner, 'science'),
+    ).toBe('not_suggested');
+  });
+
+  it('drops a General AI answer that is saved after the teacher switched', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok' as const,
+      fallback: false,
+    };
+    await addTurn(
+      db,
+      lesson.id,
+      { ...turn, kind: 'lesson', question: null, answer: 'Moon.' },
+      { teacher: 'general' },
+    );
+    // Tab A's follow-up streams; tab B switches before it is saved.
+    expect(
+      await switchLessonTeacher(db, lesson.article.slug, owner, 'science'),
+    ).toBe('switched');
+    expect(
+      await addTurn(
+        db,
+        lesson.id,
+        { ...turn, kind: 'ask', question: 'Why?', answer: 'Two bulges.' },
+        { teacher: 'general' },
+      ),
+    ).toBe('dropped');
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // The new teacher's lesson is kept.
+    expect(
+      await addTurn(
+        db,
+        lesson.id,
+        { ...turn, kind: 'lesson', question: null, answer: 'Science.' },
+        { teacher: 'science' },
+      ),
+    ).toBe('saved');
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+  });
+
+  it('removes questions with no lesson before them, the leftovers of a switch race', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const turn = {
+      citedParagraphs: [],
+      status: 'ok' as const,
+      fallback: false,
+    };
+    // A General AI follow-up the switch could not see: no lesson before it.
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'ask',
+      question: 'Why?',
+      answer: 'Two bulges.',
+    });
+    await dropQuestionsWithoutLesson(db, lesson.id);
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // The new teacher's lesson and a question about it stay.
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'lesson',
+      question: null,
+      answer: 'Science.',
+    });
+    await addTurn(db, lesson.id, {
+      ...turn,
+      kind: 'ask',
+      question: 'And the Sun?',
+      answer: 'Smaller tides.',
+    });
+    await dropQuestionsWithoutLesson(db, lesson.id);
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+      expect.objectContaining({ kind: 'ask', question: 'And the Sun?' }),
+    ]);
+  });
+
   it('saves a lesson with its subject and level, and lists it with the other sessions', async () => {
     const db = await getDb();
     const owner = visitor();
@@ -415,14 +625,20 @@ describe('help sessions', () => {
       'kid',
     );
 
+    // Spaces are collapsed: one line, one lesson for the same words.
     expect(lesson.article).toMatchObject({
       title: 'How rainbows form',
       paragraphs: [],
     });
-    expect(lesson.source).toEqual({ kind: 'lesson', level: 'kid' });
+    // No teacher picked: General AI, which may switch once later.
+    expect(lesson.source).toEqual({
+      kind: 'lesson',
+      level: 'kid',
+      teacher: 'general',
+    });
     expect(lesson.article.slug).toMatch(/^how-rainbows-form-[0-9a-f]{12}$/);
     expect(await getSession(db, lesson.article.slug, owner)).toMatchObject({
-      source: { kind: 'lesson', level: 'kid' },
+      source: { kind: 'lesson', level: 'kid', teacher: 'general' },
     });
 
     await addTurn(db, lesson.id, {
@@ -437,7 +653,7 @@ describe('help sessions', () => {
       expect.objectContaining({
         slug: lesson.article.slug,
         name: 'How rainbows form',
-        source: { kind: 'lesson', level: 'kid' },
+        source: { kind: 'lesson', level: 'kid', teacher: 'general' },
         turns: 1,
         questions: 0,
       }),

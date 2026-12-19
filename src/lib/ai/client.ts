@@ -1,10 +1,12 @@
+import type { Teacher } from './teachers';
 import type { AiErrorCode, AiStreamEvent, UsageInfo } from './types';
 
 export type AiRequest =
   | { kind: 'summary'; slug: string }
   | { kind: 'ask'; slug: string; question: string }
-  | { kind: 'lesson'; slug: string }
-  | { kind: 'followup'; slug: string; question: string };
+  /** `teacher`: the one the page shows, so the server can spot a stale page. */
+  | { kind: 'lesson'; slug: string; teacher: Teacher }
+  | { kind: 'followup'; slug: string; question: string; teacher: Teacher };
 
 export type ArticleRequest = Extract<AiRequest, { kind: 'summary' | 'ask' }>;
 export type LessonRequest = Extract<AiRequest, { kind: 'lesson' | 'followup' }>;

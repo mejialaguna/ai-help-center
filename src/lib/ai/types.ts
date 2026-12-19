@@ -1,6 +1,7 @@
 import type { Article } from '@/content/articles';
 
 import type { Quiz } from './quiz';
+import type { Teacher } from './teachers';
 
 export type ProviderName = 'mock' | 'anthropic';
 
@@ -24,7 +25,7 @@ export interface LessonExchange {
  * Learn tasks. There is no document: the lesson comes from the model's own
  * knowledge, so it has no citations.
  */
-export type LessonTask =
+export type LessonTask = { teacher?: Teacher } & (
   | { kind: 'lesson'; subject: string; level: LessonLevel }
   | {
       kind: 'followup';
@@ -34,7 +35,8 @@ export type LessonTask =
       /** The whole lesson chat so far, oldest first. */
       history: LessonExchange[];
       question: string;
-    };
+    }
+);
 
 export type AiTask = ArticleTask | LessonTask;
 
@@ -123,7 +125,9 @@ export type AiErrorCode =
   /** Another request is writing this lesson now. */
   | 'lesson_busy'
   /** The lesson has used all its questions. */
-  | 'lesson_full';
+  | 'lesson_full'
+  /** Another tab switched the teacher: the page is out of date. */
+  | 'teacher_changed';
 
 /** One line of the NDJSON stream from POST /api/ai. */
 export type AiStreamEvent =
@@ -134,5 +138,10 @@ export type AiStreamEvent =
       usage?: UsageInfo;
       /** The site's daily AI budget is spent, so demo mode answered. */
       budgetReached?: boolean;
+      /**
+       * Another tab switched the lesson's teacher while this answer
+       * streamed, so it was not saved. The page is out of date.
+       */
+      teacherChanged?: boolean;
     }
   | { type: 'error'; message: string; code?: AiErrorCode; usage?: UsageInfo };

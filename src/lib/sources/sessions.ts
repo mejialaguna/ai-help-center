@@ -12,9 +12,12 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
+import { suggestTeacher, toTeacher } from '@/lib/ai/teachers';
+import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
@@ -26,7 +29,7 @@ import type { ExtractedDocument } from './extract';
 export type SessionSource =
   | { kind: 'url'; url: string }
   | { kind: 'text' }
-  | { kind: 'lesson'; level: LessonLevel };
+  | { kind: 'lesson'; level: LessonLevel; teacher: Teacher };
 
 /**
  * A page or a paste someone brought, ready for the AI features, or a Learn
@@ -147,11 +150,12 @@ function isLevel(value: string): value is LessonLevel {
 }
 
 function toSource(
-  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section'>,
+  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section' | 'teacher'>,
 ): SessionSource {
   if (row.sourceKind === 'lesson') {
     return {
       kind: 'lesson',
+      teacher: toTeacher(row.teacher),
       level: isLevel(row.section) ? row.section : 'adult',
     };
   }
@@ -226,9 +230,11 @@ export async function createLesson(
   owner: Owner,
   subject: string,
   level: LessonLevel,
-  options: { now?: Date } = {},
+  options: { now?: Date; teacher?: Teacher } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
+  // One line, so "black  holes" and "black holes" are the same lesson (and
+  // share a cache entry). Case is kept.
   const title = subject.trim().replace(/\s+/g, ' ').slice(0, MAX_SUBJECT_CHARS);
   const [row] = await db
     .insert(helpSessions)
@@ -238,6 +244,8 @@ export async function createLesson(
       visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
       title,
       section: level,
+      // No pick means General AI. It may switch once, after the lesson.
+      teacher: options.teacher ?? 'general',
       sourceKind: 'lesson',
       sourceUrl: null,
       paragraphs: [],
@@ -310,6 +318,7 @@ export async function listSessions(
       sourceKind: helpSessions.sourceKind,
       sourceUrl: helpSessions.sourceUrl,
       section: helpSessions.section,
+      teacher: helpSessions.teacher,
       createdAt: helpSessions.createdAt,
       expiresAt: helpSessions.expiresAt,
       favoritedAt: helpSessions.favoritedAt,
@@ -413,6 +422,124 @@ export async function favoriteSession(
   return rows.length > 0;
 }
 
+/**
+ * The rows a raw `db.execute` returned. Both drivers (Neon over HTTP and
+ * PGlite) give `{ rows: [...] }`; the shared `Db` type cannot say so.
+ */
+function rowCount(result: unknown): number {
+  if (
+    typeof result === 'object' &&
+    result !== null &&
+    'rows' in result &&
+    Array.isArray(result.rows)
+  ) {
+    return result.rows.length;
+  }
+  return 0;
+}
+
+/**
+ * The one teacher switch a General AI lesson gets: to the teacher that fits
+ * its subject, after the lesson and before the first follow-up. The lesson
+ * General AI wrote is removed, so the new teacher writes it again and the
+ * chat has one teacher. A subject teacher, or a lesson with a follow-up, is
+ * locked. The caller checks the caps first (the new lesson must be possible).
+ */
+export async function switchLessonTeacher(
+  db: Db,
+  slug: string,
+  owner: Owner,
+  teacher: SubjectTeacher,
+): Promise<'switched' | 'locked' | 'not_suggested' | 'not_found'> {
+  const [session] = await db
+    .select({
+      id: helpSessions.id,
+      title: helpSessions.title,
+      teacher: helpSessions.teacher,
+    })
+    .from(helpSessions)
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        eq(helpSessions.sourceKind, 'lesson'),
+      ),
+    );
+  if (!session) {
+    return 'not_found';
+  }
+  if (toTeacher(session.teacher) !== 'general') {
+    return 'locked';
+  }
+  // The page offers only the teacher that fits the subject; so does the
+  // server. A subject with no fitting teacher stays with General AI.
+  if (suggestTeacher(session.title) !== teacher) {
+    return 'not_suggested';
+  }
+  // One statement checks, sets the teacher and removes the General AI turns,
+  // so two tabs cannot both switch, and a failure cannot leave the new
+  // teacher with the old lesson. (The database driver has no multi-statement
+  // transactions; a data-modifying CTE is one statement.) A follow-up still
+  // streaming is saved later by addTurn, which drops it once the teacher
+  // has changed. One saved while this statement ran is invisible to it, so
+  // dropQuestionsWithoutLesson removes it after the switch.
+  const result = await db.execute(sql`
+    with switched as (
+      update ${helpSessions} set "teacher" = ${teacher}
+      where ${and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        eq(helpSessions.sourceKind, 'lesson'),
+        or(isNull(helpSessions.teacher), eq(helpSessions.teacher, 'general')),
+        // After the lesson, before the first follow-up.
+        sql`exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'lesson')`,
+        sql`not exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'ask')`,
+      )}
+      returning ${helpSessions.id}
+    ), removed as (
+      delete from ${helpSessionTurns}
+      where ${helpSessionTurns.sessionId} in (select "id" from switched)
+    )
+    select "id" from switched`);
+  if (rowCount(result) === 0) {
+    return 'locked';
+  }
+  await dropQuestionsWithoutLesson(db, session.id);
+  return 'switched';
+}
+
+const earlier = alias(helpSessionTurns, 'earlier');
+
+/**
+ * Removes a session's questions that no lesson comes before. A question is
+ * asked about a lesson, so one with none is left over from the teacher before
+ * a switch.
+ *
+ * The switch needs this because of one race. A General AI follow-up can be
+ * saved while the switch statement runs. The switch cannot see that question
+ * (it reads the turns as they were when it started), and addTurn's check ran
+ * before the switch was saved, so it keeps the question too. This runs after
+ * the switch is saved, so it sees every question saved before that. A
+ * question saved later is dropped by addTurn, which then sees the new
+ * teacher.
+ */
+export async function dropQuestionsWithoutLesson(
+  db: Db,
+  sessionId: string,
+): Promise<void> {
+  await db
+    .delete(helpSessionTurns)
+    .where(
+      and(
+        eq(helpSessionTurns.sessionId, sessionId),
+        eq(helpSessionTurns.kind, 'ask'),
+        sql`not exists (select 1 from ${helpSessionTurns} ${earlier} where ${earlier.sessionId} = ${helpSessionTurns.sessionId} and ${earlier.kind} = 'lesson' and ${earlier.createdAt} <= ${helpSessionTurns.createdAt})`,
+      ),
+    );
+}
+
 /** Deletes a session and its questions and answers. */
 export async function deleteSession(
   db: Db,
@@ -479,6 +606,16 @@ export function toPreview(turns: SessionTurn[]): SessionPreview {
   return { overview, questions };
 }
 
+/**
+ * Saves one turn. For a lesson, pass the teacher that wrote it: if the
+ * session's teacher changed while the answer streamed (a switch from another
+ * tab), the turn is removed again, so one chat never holds two teachers.
+ * The check runs after the insert. A switch saved before the check is seen
+ * here. A switch that starts after the insert is saved sees the question and
+ * refuses (`switchLessonTeacher`), or removes a saved lesson itself. A switch
+ * that runs between the two is not seen by either side: the switch removes
+ * that question afterwards (`dropQuestionsWithoutLesson`).
+ */
 export async function addTurn(
   db: Db,
   sessionId: string,
@@ -487,8 +624,24 @@ export async function addTurn(
     'kind' | 'question' | 'answer' | 'citedParagraphs' | 'status' | 'fallback'
   > &
     Partial<Pick<SessionTurn, 'quiz'>>,
-): Promise<void> {
-  await db.insert(helpSessionTurns).values({ sessionId, ...turn });
+  options: { teacher?: Teacher } = {},
+): Promise<'saved' | 'dropped'> {
+  const [saved] = await db
+    .insert(helpSessionTurns)
+    .values({ sessionId, ...turn })
+    .returning({ id: helpSessionTurns.id });
+  if (options.teacher === undefined || !saved) {
+    return 'saved';
+  }
+  const [session] = await db
+    .select({ teacher: helpSessions.teacher })
+    .from(helpSessions)
+    .where(eq(helpSessions.id, sessionId));
+  if (session && toTeacher(session.teacher) === options.teacher) {
+    return 'saved';
+  }
+  await db.delete(helpSessionTurns).where(eq(helpSessionTurns.id, saved.id));
+  return 'dropped';
 }
 
 /**

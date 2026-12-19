@@ -8,6 +8,13 @@ import Link from 'next/link';
 import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
 import { LEVELS, QUIZ_ME_MESSAGE, lessonQuestionLimit } from '@/lib/ai/prompts';
+import {
+  asksForAnotherTeacher,
+  isOtherSubjectReply,
+  suggestTeacher,
+  TEACHER_NAMES,
+} from '@/lib/ai/teachers';
+import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
@@ -49,6 +56,15 @@ export interface LessonTurn {
   quiz?: Quiz;
 }
 
+const FIXED_TEACHER_NOTE =
+  'Your teacher stays the same for this whole session, so the AI does not mix up two teachers. To use another teacher, start a new session.';
+const SWITCH_ONCE_NOTE =
+  'To change the teacher, use the switch above. You can switch once, before your first question.';
+const STALE_NOTE =
+  'This session changed in another tab or window, and its teacher is now fixed.';
+const SWITCH_UNAVAILABLE_NOTE =
+  'The AI cannot write a new lesson right now, so your lesson stays. You can switch when the AI is back.';
+
 function formatCost(outcome: AiOutcome): string {
   if (outcome.cached) {
     return 'no cost (cached)';
@@ -71,20 +87,10 @@ function outcomeLine(outcome: AiOutcome, verb: 'Written' | 'Answered'): string {
   return `${verb} by AI in ${Math.round(outcome.ms)} ms for ${formatCost(outcome)}.${cut}`;
 }
 
-/** Lesson text as paragraphs. A blank line starts a new one. */
-function Paragraphs({ text }: { text: string }): ReactNode {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph !== '');
+// Keep line breaks and indentation in quoted text and code.
+function LessonText({ text }: { text: string }): ReactNode {
   return (
-    <div className='space-y-[9px]'>
-      {paragraphs.map((paragraph, index) => (
-        // Paragraphs of one text never reorder.
-        // eslint-disable-next-line react/no-array-index-key
-        <p key={index}>{paragraph}</p>
-      ))}
-    </div>
+    <div className='whitespace-pre-wrap [overflow-wrap:anywhere]'>{text}</div>
   );
 }
 
@@ -96,6 +102,7 @@ export function LessonReader({
   slug,
   subject,
   level,
+  teacher: initialTeacher,
   history = [],
   notice,
   favorite,
@@ -106,6 +113,12 @@ export function LessonReader({
   slug: string;
   subject: string;
   level: LessonLevel;
+  /**
+   * The session's saved teacher. Required, so a page cannot drop it and show
+   * a subject teacher's session as General AI. General AI may switch once
+   * (see canSwitch).
+   */
+  teacher: Teacher;
   /** The saved lesson and follow-ups, oldest first. */
   history?: LessonTurn[];
   /** Shown under the title, e.g. how long the lesson is kept. */
@@ -132,8 +145,21 @@ export function LessonReader({
   // Set when the server says the lesson has no questions left, e.g. after
   // another tab used them up.
   const [full, setFull] = useState(false);
+  const [teacher, setTeacher] = useState<Teacher>(initialTeacher);
+  // Shown when the learner asks for another teacher, which this session
+  // cannot have.
+  const [teacherNote, setTeacherNote] = useState<string | null>(null);
+  const [switching, setSwitching] = useState(false);
+  // Set when another tab changed this session's teacher.
+  const [stale, setStale] = useState(false);
+  // General AI offers one switch, and only to the teacher that fits the
+  // subject. No teacher fits: no switch.
+  const suggested = suggestTeacher(subject);
+  const switchTo: SubjectTeacher | null =
+    suggested === 'general' ? null : suggested;
   const controllerRef = useRef<AbortController | null>(null);
   const followupRef = useRef<HTMLTextAreaElement>(null);
+  const lessonRef = useRef<HTMLElement>(null);
 
   async function run(body: LessonRequest): Promise<void> {
     controllerRef.current?.abort();
@@ -152,6 +178,15 @@ export function LessonReader({
         (event) => {
           if (event.type === 'text') {
             setText((previous) => previous + event.text);
+          } else if (event.type === 'done' && event.teacherChanged === true) {
+            // Another tab switched the teacher while this streamed: the
+            // server did not keep the answer, and this page is out of date.
+            if (event.usage) {
+              setUsage(event.usage);
+            }
+            setStale(true);
+            setTeacherNote(STALE_NOTE);
+            setPhase('done');
           } else if (event.type === 'done') {
             setOutcome(event.outcome);
             setTurns((previous) => [
@@ -192,6 +227,12 @@ export function LessonReader({
           } else if (event.code === 'lesson_full') {
             setFull(true);
             setPhase('idle');
+          } else if (event.code === 'teacher_changed') {
+            // Another tab switched the teacher: the server refused this
+            // question before any cost, and this page is out of date.
+            setStale(true);
+            setTeacherNote(STALE_NOTE);
+            setPhase('idle');
           } else if (event.code === 'lesson_written') {
             // Another tab wrote it: the saved lesson shows after a reload.
             window.location.reload();
@@ -219,7 +260,7 @@ export function LessonReader({
     // lesson is asked for. Starting at once would let the unmount cancel
     // the request, and a guard would then stop the second one.
     const timer = setTimeout(() => {
-      void run({ kind: 'lesson', slug });
+      void run({ kind: 'lesson', slug, teacher: initialTeacher });
     }, 0);
     return () => {
       clearTimeout(timer);
@@ -234,11 +275,65 @@ export function LessonReader({
     event.preventDefault();
     // Enter calls requestSubmit(), which ignores the disabled Send button.
     // A second request now would cancel the answer still coming in, and
-    // that answer is already paid for.
-    if (phase === 'streaming') {
+    // that answer is already paid for. A switch in flight deletes the lesson,
+    // and a question sent now would be lost with it.
+    if (phase === 'streaming' || switching) {
       return;
     }
-    void run({ kind: 'followup', slug, question });
+    // One teacher a session: answered here, with no AI request.
+    if (asksForAnotherTeacher(question)) {
+      setTeacherNote(canSwitch ? SWITCH_ONCE_NOTE : FIXED_TEACHER_NOTE);
+      return;
+    }
+    setTeacherNote(null);
+    void run({ kind: 'followup', slug, question, teacher });
+  }
+
+  /**
+   * General AI's one switch, before the first follow-up. The server removes
+   * the lesson, so the new teacher writes it again.
+   */
+  async function switchTeacher(next: SubjectTeacher): Promise<void> {
+    setSwitching(true);
+    setTeacherNote(null);
+    setError(null);
+    const response = await fetch(`/api/sessions/${slug}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ teacher: next }),
+    }).catch(() => null);
+    setSwitching(false);
+    if (response?.ok) {
+      // The switch box and the question box go away while the new lesson
+      // is written: keep keyboard focus on the page, at the lesson.
+      lessonRef.current?.focus();
+      setTeacher(next);
+      setTurns([]);
+      setOutcome(null);
+      // `next`, not `teacher`: this render's `teacher` is still the old one.
+      void run({ kind: 'lesson', slug, teacher: next });
+    } else if (response?.status === 409) {
+      const payload = (await response.json().catch(() => null)) as {
+        code?: string;
+      } | null;
+      if (payload?.code === 'switch_unavailable') {
+        setTeacherNote(SWITCH_UNAVAILABLE_NOTE);
+      } else if (payload?.code === 'teacher_locked') {
+        // Another tab already switched: the server has a new teacher and
+        // removed this lesson. What this page shows is out of date, so it
+        // offers no switch and no question until a reload.
+        setStale(true);
+        setTeacherNote(STALE_NOTE);
+      } else {
+        // Any other refusal (such as teacher_not_suggested): nothing changed
+        // elsewhere, so the lesson and the questions stay.
+        setError(
+          'Could not switch the teacher. Reload the page and try again.',
+        );
+      }
+    } else {
+      setError('Could not switch the teacher. Try again.');
+    }
   }
 
   const busy = phase === 'streaming';
@@ -251,7 +346,8 @@ export function LessonReader({
   // a whole lesson takes follow-up questions.
   const canRewrite =
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
-  const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
+  const canAsk =
+    !stale && lesson !== undefined && !canRewrite && !lesson.refused;
   // The lesson itself is one of the questions. The server counts the same
   // turns and refuses past the limit. An admin has a higher limit.
   // The server page says who the reader is, so the limit is right before
@@ -262,12 +358,27 @@ export function LessonReader({
     : Math.max(0, questionLimit - 1 - followups.length);
   const lastWasLesson = pending?.kind === 'lesson';
 
-  const canNudge = canAsk && questionsLeft > 0 && !busy;
+  const canNudge = canAsk && questionsLeft > 0 && !busy && !switching;
+  // General AI may switch to the suggested teacher once: after the lesson,
+  // and before the first follow-up. Any other teacher is fixed from the start.
+  // The switch removes this lesson, so it is offered only while a new one
+  // can be written: a request and allowance left, and the AI on. The
+  // server checks the same.
+  const aiAvailable =
+    !budgetReached && usage?.remaining !== 0 && usage?.budgetRemainingUsd !== 0;
+  const canSwitch =
+    switchTo !== null &&
+    teacher === 'general' &&
+    canAsk &&
+    followups.length === 0 &&
+    aiAvailable &&
+    !busy;
+  const locked = teacher !== 'general' || followups.length > 0;
 
   return (
     <main className='mx-auto max-w-[850px] pt-[35px] pb-[50px] font-ui text-base text-night max-[700px]:pt-[23px]'>
       <div className='mb-[25px] flex items-center justify-between gap-4 max-[700px]:gap-2'>
-        <Speaker />
+        <Speaker teacher={teacher} />
         <div className='flex items-center gap-2'>
           {favorite !== undefined && (
             <SaveSessionButton
@@ -285,12 +396,27 @@ export function LessonReader({
           </Link>
         </div>
       </div>
-      <h1 className='font-display text-[clamp(2rem,4vw,3rem)] leading-[1.15] font-bold tracking-[-0.04em] [overflow-wrap:anywhere]'>
+      <h1 className='font-display text-[clamp(2rem,4vw,3rem)] leading-[1.15] font-bold tracking-[-0.04em] whitespace-pre-wrap [overflow-wrap:anywhere]'>
         {subject}
       </h1>
       <div className='mt-2 mb-4 text-[0.9375rem] text-dim'>
         <p>Lesson · {LEVELS[level].label} level</p>
         {notice}
+        {locked && (
+          <p className='mt-1 flex items-start gap-2 text-sm'>
+            <Icon name='lock' size={16} className='mt-0.5' />
+            <span>
+              Your teacher is fixed for this session. For another subject,{' '}
+              <Link
+                href='/learn'
+                className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
+              >
+                start a new session
+              </Link>
+              .
+            </span>
+          </p>
+        )}
       </div>
 
       {demoMode && (
@@ -316,18 +442,20 @@ export function LessonReader({
       )}
 
       <section
+        ref={lessonRef}
+        tabIndex={-1}
         aria-label='Lesson'
         aria-live='polite'
         className='pt-0.5 leading-[1.7]'
       >
         <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
-          <Speaker />
+          <Speaker teacher={teacher} />
           <div className='mt-[9px]'>
             {streamingLesson ? (
               text === '' ? (
                 <p className='text-dim'>Writing the lesson…</p>
               ) : (
-                <Paragraphs text={text} />
+                <LessonText text={text} />
               )
             ) : (
               lesson && (
@@ -342,7 +470,7 @@ export function LessonReader({
                       The AI declined to teach this subject. Try another one.
                     </p>
                   ) : (
-                    <Paragraphs text={lesson.answer} />
+                    <LessonText text={lesson.answer} />
                   )}
                   {lesson.truncated && !lesson.fallback && (
                     <p className={`${FLAG} mt-4`}>This lesson was cut short.</p>
@@ -351,7 +479,9 @@ export function LessonReader({
                     <button
                       type='button'
                       disabled={busy}
-                      onClick={() => void run({ kind: 'lesson', slug })}
+                      onClick={() =>
+                        void run({ kind: 'lesson', slug, teacher })
+                      }
                       className={`${SECONDARY} mt-5`}
                     >
                       Write the lesson again
@@ -360,12 +490,12 @@ export function LessonReader({
                 </>
               )
             )}
-            {!lesson && !busy && lastWasLesson && (
+            {!lesson && !busy && lastWasLesson && !stale && (
               // The first request failed (error, cap, cut-off stream): there
               // is no lesson to show, so offer to ask again.
               <button
                 type='button'
-                onClick={() => void run({ kind: 'lesson', slug })}
+                onClick={() => void run({ kind: 'lesson', slug, teacher })}
                 className={SECONDARY}
               >
                 Try again
@@ -383,7 +513,7 @@ export function LessonReader({
           <div key={index}>
             <p className={MINE}>{turn.question}</p>
             <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
-              <Speaker />
+              <Speaker teacher={teacher} />
               <div className='mt-[9px]'>
                 {turn.fallback && !turn.refused && (
                   <p className={FLAG}>
@@ -392,8 +522,19 @@ export function LessonReader({
                 )}
                 {turn.refused ? (
                   <p>The AI declined this request. Try a different question.</p>
+                ) : isOtherSubjectReply(turn.answer) ? (
+                  <p>
+                    That question is about a different subject.{' '}
+                    <Link
+                      href='/learn'
+                      className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
+                    >
+                      Start a new session
+                    </Link>{' '}
+                    to learn it with the right teacher.
+                  </p>
                 ) : (
-                  <Paragraphs text={turn.answer} />
+                  <LessonText text={turn.answer} />
                 )}
                 {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
                 {turn.truncated && !turn.fallback && !turn.quiz && (
@@ -412,12 +553,12 @@ export function LessonReader({
               {pending.kind === 'followup' ? pending.question : ''}
             </p>
             <div className='mt-3 mb-[26px]'>
-              <Speaker />
+              <Speaker teacher={teacher} />
               <div className='mt-[9px]'>
                 {text === '' ? (
                   <p className='text-dim'>Thinking…</p>
                 ) : (
-                  <Paragraphs text={text} />
+                  <LessonText text={text} />
                 )}
               </div>
             </div>
@@ -434,6 +575,54 @@ export function LessonReader({
           className='my-4 text-[0.9375rem] font-semibold text-danger'
         >
           {error}
+        </p>
+      )}
+
+      {canSwitch && switchTo && (
+        <div className='my-4 rounded-xl bg-[#fff6fa] px-4 py-3 text-sm text-[#523b47]'>
+          <p>
+            The <strong>{TEACHER_NAMES[switchTo]}</strong> teacher fits this
+            subject. You can switch once, before your first question. The new
+            teacher writes the lesson again.
+          </p>
+          <div className='mt-2'>
+            <button
+              type='button'
+              disabled={switching}
+              onClick={() => void switchTeacher(switchTo)}
+              className={`${SECONDARY} min-h-10!`}
+            >
+              {switching
+                ? 'Switching…'
+                : `Switch to the ${TEACHER_NAMES[switchTo]} teacher`}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {teacherNote && (
+        <p role='status' className={NOTE_BOX}>
+          <Icon name='lock' size={19} className='mt-0.5' />
+          <span>
+            {teacherNote}{' '}
+            {teacherNote === FIXED_TEACHER_NOTE && (
+              <Link
+                href='/learn'
+                className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
+              >
+                Start a new session
+              </Link>
+            )}
+            {teacherNote === STALE_NOTE && (
+              <button
+                type='button'
+                onClick={() => window.location.reload()}
+                className='cursor-pointer font-semibold text-[#ab0056] underline underline-offset-[3px]'
+              >
+                Reload the page
+              </button>
+            )}
+          </span>
         </p>
       )}
 
@@ -463,7 +652,12 @@ export function LessonReader({
                 // The nudges hide while the answer comes in: keep keyboard
                 // focus on the page by moving it to the question box.
                 followupRef.current?.focus();
-                void run({ kind: 'followup', slug, question: nudge.question });
+                void run({
+                  kind: 'followup',
+                  slug,
+                  question: nudge.question,
+                  teacher,
+                });
               }}
               className='min-h-[33px] cursor-pointer rounded-[20px] border border-line px-[13px] py-[7px] text-sm font-medium text-[#46454f] hover:border-[#eda3c9] hover:bg-[#fff6fb] hover:text-[#ad0058]'
             >
@@ -502,7 +696,7 @@ export function LessonReader({
           />
           <button
             type='submit'
-            disabled={busy}
+            disabled={busy || switching}
             className={`${PRIMARY} min-h-[52px]! px-[27px]! max-[700px]:px-[15px]`}
           >
             Send

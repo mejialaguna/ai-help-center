@@ -18,7 +18,9 @@ import {
   SECONDARY,
   send,
 } from '@/components/modal';
+import { TeacherSelect } from '@/components/start-lesson-form';
 import { LEVELS } from '@/lib/ai/prompts';
+import type { Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
@@ -295,6 +297,7 @@ export function NewSessionDialog({
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [subject, setSubject] = useState('');
+  const [teacher, setTeacher] = useState<Teacher>('general');
   const [level, setLevel] = useState<LessonLevel>('teen');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -308,7 +311,7 @@ export function NewSessionDialog({
         ? { type: 'url', url }
         : kind === 'text'
           ? { type: 'text', text }
-          : { type: 'lesson', subject, level };
+          : { type: 'lesson', subject, level, teacher };
     const created = await send('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -424,6 +427,13 @@ export function NewSessionDialog({
               placeholder='How do vaccines work?'
               className={FIELD}
             />
+            <div className='mt-4'>
+              <TeacherSelect
+                subject={subject}
+                value={teacher}
+                onChange={setTeacher}
+              />
+            </div>
             <label htmlFor='new-level' className={LABEL}>
               Level
             </label>

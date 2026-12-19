@@ -8,6 +8,7 @@ export type EventType =
   | 'session.create'
   | 'session.rename'
   | 'session.favorite'
+  | 'session.teacher'
   | 'session.delete'
   | 'account.request'
   | 'auth.signin'

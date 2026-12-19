@@ -1,0 +1,1 @@
+ALTER TABLE "help_sessions" ADD COLUMN "teacher" text;

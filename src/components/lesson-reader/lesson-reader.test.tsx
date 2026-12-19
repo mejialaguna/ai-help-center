@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { requestAi } from '@/lib/ai/client';
@@ -11,6 +11,7 @@ import {
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
 } from '@/lib/ai/prompts';
+import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
 
 import { LessonReader } from './lesson-reader';
@@ -74,6 +75,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -87,7 +89,12 @@ describe('LessonReader', () => {
     expect(await screen.findByRole('region', { name: 'Quiz' })).toBeVisible();
     expect(screen.getByText(QUIZ_ME_MESSAGE)).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'followup', slug: 'volcanoes-abc', question: QUIZ_ME_MESSAGE },
+      {
+        kind: 'followup',
+        slug: 'volcanoes-abc',
+        question: QUIZ_ME_MESSAGE,
+        teacher: 'general',
+      },
       expect.any(Function),
       expect.any(AbortSignal),
     );
@@ -102,6 +109,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[
           lessonTurn,
           {
@@ -132,6 +140,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[
           lessonTurn,
           {
@@ -164,6 +173,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -188,6 +198,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -204,6 +215,7 @@ describe('LessonReader', () => {
       kind: 'followup',
       slug: 'volcanoes-abc',
       question: 'Explain it more simply.',
+      teacher: 'general',
     });
     expect(screen.getByLabelText('Ask a follow-up question')).toHaveValue(
       'What is ash',
@@ -221,6 +233,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -250,6 +263,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -270,6 +284,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -286,6 +301,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -313,6 +329,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn, ...asked]}
       />,
     );
@@ -342,6 +359,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn, ...asked]}
         isAdmin
       />,
@@ -390,6 +408,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn, ...asked]}
       />,
     );
@@ -422,26 +441,61 @@ describe('LessonReader', () => {
     // the unmount between the two must not cancel it.
     render(
       <StrictMode>
-        <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />
+        <LessonReader
+          slug='volcanoes-abc'
+          subject='Volcanoes'
+          level='kid'
+          teacher='general'
+        />
       </StrictMode>,
     );
 
     expect(
-      await screen.findByText('Hot rock comes out of it.'),
+      await screen.findByText(/Hot rock comes out of it\./),
     ).toBeInTheDocument();
-    expect(screen.getByText('A volcano is a mountain.')).toBeInTheDocument();
+    expect(screen.getByText(/A volcano is a mountain\./)).toBeInTheDocument();
     expect(screen.getByText('Lesson · Kid level')).toBeInTheDocument();
     expect(
       screen.getByText('Written by AI in 2100 ms for $0.0036.'),
     ).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledTimes(1);
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'lesson', slug: 'volcanoes-abc' },
+      { kind: 'lesson', slug: 'volcanoes-abc', teacher: 'general' },
       expect.any(Function),
       expect.any(AbortSignal),
     );
     const signal = mockedRequestAi.mock.calls[0]?.[2];
     expect(signal?.aborted).toBe(false);
+  });
+
+  it('preserves line breaks, case and indentation in a reply', () => {
+    const answer = 'Run this.\n\n  cat "My  File.ts"\n\nE_NOFILE';
+    render(
+      <LessonReader
+        slug='files-abc'
+        subject='Files'
+        level='teen'
+        teacher='general'
+        history={[{ ...lessonTurn, answer }]}
+      />,
+    );
+    const reply = screen.getByText(/E_NOFILE/);
+    expect(reply.textContent).toBe(answer);
+    expect(reply).toHaveClass('whitespace-pre-wrap');
+  });
+
+  it('shows the saved teacher in the header and beside the answer', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='english'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    expect(screen.getAllByText('English')).toHaveLength(2);
+    expect(screen.queryByText('Science')).not.toBeInTheDocument();
   });
 
   it('shows a saved lesson without asking again', () => {
@@ -450,10 +504,11 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
-    expect(screen.getByText('Hot rock comes out of it.')).toBeInTheDocument();
+    expect(screen.getByText(/Hot rock comes out of it\./)).toBeInTheDocument();
     expect(mockedRequestAi).not.toHaveBeenCalled();
     // The lesson itself is one of the 30.
     expect(
@@ -474,6 +529,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='teen'
+        teacher='general'
         history={[lessonTurn]}
       />,
     );
@@ -498,6 +554,8 @@ describe('LessonReader', () => {
         kind: 'followup',
         slug: 'volcanoes-abc',
         question: 'Are there volcanoes under the sea?',
+        // The page's teacher, so the server can spot a stale page.
+        teacher: 'general',
       },
       expect.any(Function),
       expect.any(AbortSignal),
@@ -510,6 +568,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='adult'
+        teacher='general'
         history={[{ ...lessonTurn, answer: 'A volcano is', truncated: true }]}
       />,
     );
@@ -530,6 +589,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         level='adult'
+        teacher='general'
         history={[{ ...lessonTurn, answer: 'Placeholder.', fallback: true }]}
       />,
     );
@@ -545,12 +605,12 @@ describe('LessonReader', () => {
       screen.getByRole('button', { name: 'Write the lesson again' }),
     );
     expect(mockedRequestAi).toHaveBeenCalledWith(
-      { kind: 'lesson', slug: 'volcanoes-abc' },
+      { kind: 'lesson', slug: 'volcanoes-abc', teacher: 'general' },
       expect.any(Function),
       expect.any(AbortSignal),
     );
     expect(
-      await screen.findByText('Hot rock comes out of it.'),
+      await screen.findByText(/Hot rock comes out of it\./),
     ).toBeInTheDocument();
   });
 
@@ -559,7 +619,12 @@ describe('LessonReader', () => {
       { type: 'error', message: 'The AI service is not available right now.' },
     ]);
     render(
-      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='kid'
+        teacher='general'
+      />,
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -570,7 +635,12 @@ describe('LessonReader', () => {
   it('offers to try again when the first lesson request fails', async () => {
     respondWith([{ type: 'error', message: 'Too many requests.' }]);
     render(
-      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='kid'
+        teacher='general'
+      />,
     );
     const retry = await screen.findByRole('button', { name: 'Try again' });
 
@@ -581,7 +651,7 @@ describe('LessonReader', () => {
     await userEvent.click(retry);
 
     expect(
-      await screen.findByText('Hot rock comes out of it.'),
+      await screen.findByText(/Hot rock comes out of it\./),
     ).toBeInTheDocument();
     expect(mockedRequestAi).toHaveBeenCalledTimes(2);
     expect(
@@ -592,7 +662,12 @@ describe('LessonReader', () => {
   it('says so when the request fails', async () => {
     mockedRequestAi.mockRejectedValueOnce(new Error('offline'));
     render(
-      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='kid'
+        teacher='general'
+      />,
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -619,7 +694,12 @@ describe('LessonReader', () => {
       },
     ]);
     render(
-      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='kid'
+        teacher='general'
+      />,
     );
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
@@ -632,6 +712,7 @@ describe('LessonReader', () => {
         slug='x-abc'
         subject='Something'
         level='adult'
+        teacher='general'
         history={[{ ...lessonTurn, refused: true }]}
       />,
     );
@@ -648,11 +729,372 @@ describe('LessonReader', () => {
       { type: 'done', outcome: { ...outcome, model: 'claude-opus-5-5' } },
     ]);
     const { container } = render(
-      <LessonReader slug='volcanoes-abc' subject='Volcanoes' level='kid' />,
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='kid'
+        teacher='general'
+      />,
     );
     await screen.findByText('Written by AI in 2100 ms for $0.0036.');
     expect(container.textContent).not.toMatch(
       /claude|opus|sonnet|haiku|anthropic/i,
     );
+  });
+
+  describe('one teacher a session', () => {
+    function answerWith(text: string): void {
+      respondWith([{ type: 'done', outcome: { ...outcome, text } }]);
+    }
+
+    it('lets General AI switch once after the lesson, and writes the lesson again', async () => {
+      const fetchMock = jest.fn((url: string) =>
+        url === '/api/sessions/tides-abc'
+          ? Promise.resolve({ ok: true, status: 200 } as Response)
+          : Promise.reject(new Error('offline')),
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+      answerWith('Science lesson.');
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='general'
+          history={[lessonTurn]}
+        />,
+      );
+      expect(screen.getByText(/teacher fits this subject/)).toHaveTextContent(
+        'The Science teacher fits this subject.',
+      );
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+
+      expect(fetchMock).toHaveBeenCalledWith('/api/sessions/tides-abc', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teacher: 'science' }),
+      });
+      expect(mockedRequestAi).toHaveBeenCalledWith(
+        { kind: 'lesson', slug: 'tides-abc', teacher: 'science' },
+        expect.any(Function),
+        expect.any(AbortSignal),
+      );
+      // The switch box went away: keyboard focus moved to the lesson.
+      expect(screen.getByRole('region', { name: 'Lesson' })).toHaveFocus();
+      expect(await screen.findByText('Science lesson.')).toBeInTheDocument();
+      // Switched once: now fixed.
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Your teacher is fixed for this session\./),
+      ).toBeInTheDocument();
+    });
+
+    it('offers no switch to a subject teacher, or after a follow-up', () => {
+      const { unmount } = render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='science'
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Your teacher is fixed for this session\./),
+      ).toBeInTheDocument();
+      unmount();
+
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='general'
+          history={[
+            lessonTurn,
+            {
+              kind: 'ask',
+              question: 'Why twice a day?',
+              answer: 'Two bulges.',
+              refused: false,
+              fallback: false,
+            },
+          ]}
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    function renderGeneralTides(): void {
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='general'
+          history={[lessonTurn]}
+        />,
+      );
+    }
+
+    it('sends no follow-up while a switch is in flight', async () => {
+      // The PATCH never answers.
+      global.fetch = jest.fn(
+        () => new Promise<Response>(() => undefined),
+      ) as unknown as typeof fetch;
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(screen.getByRole('button', { name: 'Switching…' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(
+        screen.queryByRole('button', { name: 'Quiz me' }),
+      ).not.toBeInTheDocument();
+
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Why twice a day?{Enter}',
+      );
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    });
+
+    function refuseSwitch(code: string): void {
+      // jsdom has no Response: a plain object with the parts the page reads.
+      global.fetch = jest.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 409,
+          json: () => Promise.resolve({ code }),
+        }),
+      ) as unknown as typeof fetch;
+    }
+
+    it('keeps the lesson when no new lesson can be written today', async () => {
+      refuseSwitch('switch_unavailable');
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'The AI cannot write a new lesson right now, so your lesson stays.',
+      );
+      expect(
+        screen.getByText('A volcano is a mountain.', { exact: false }),
+      ).toBeInTheDocument();
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    });
+
+    it('shows a plain error, and keeps the questions, for any other refusal', async () => {
+      refuseSwitch('teacher_not_suggested');
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not switch the teacher. Reload the page and try again.',
+      );
+      expect(
+        screen.queryByText(/changed in another tab/),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByLabelText('Ask a follow-up question'),
+      ).toBeInTheDocument();
+    });
+
+    it('drops an answer the server did not keep because another tab switched', async () => {
+      respondWith([
+        { type: 'text', text: 'Two bulges.' },
+        {
+          type: 'done',
+          outcome: { ...outcome, text: 'Two bulges.' },
+          teacherChanged: true,
+        },
+      ]);
+      renderGeneralTides();
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Why twice a day?{Enter}',
+      );
+      const note = await screen.findByRole('status');
+      expect(note).toHaveTextContent(
+        'This session changed in another tab or window',
+      );
+      expect(
+        within(note).getByRole('button', { name: 'Reload the page' }),
+      ).toBeInTheDocument();
+      // The answer is not shown as a saved turn, and no more questions.
+      expect(screen.queryByText('Two bulges.')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('asks for a reload when a question finds the teacher changed in another tab', async () => {
+      respondWith([
+        {
+          type: 'error',
+          message: 'This session changed in another tab or window.',
+          code: 'teacher_changed',
+        },
+      ]);
+      renderGeneralTides();
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Why twice a day?{Enter}',
+      );
+      const note = await screen.findByRole('status');
+      expect(note).toHaveTextContent(
+        'This session changed in another tab or window',
+      );
+      expect(
+        within(note).getByRole('button', { name: 'Reload the page' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('asks for a reload, and offers no switch or question, after another tab switched', async () => {
+      refuseSwitch('teacher_locked');
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      const note = await screen.findByRole('status');
+      expect(note).toHaveTextContent(
+        'This session changed in another tab or window',
+      );
+      expect(
+        within(note).getByRole('button', { name: 'Reload the page' }),
+      ).toBeInTheDocument();
+      // The page is out of date: the server removed this lesson.
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Quiz me' }),
+      ).not.toBeInTheDocument();
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    });
+
+    it('keeps the lesson and lets the learner try again when the switch fails', async () => {
+      global.fetch = jest
+        .fn()
+        .mockRejectedValue(new Error('offline')) as unknown as typeof fetch;
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not switch the teacher. Try again.',
+      );
+      expect(
+        screen.getByText('A volcano is a mountain.', { exact: false }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      ).toBeEnabled();
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    });
+
+    it('points General AI to the switch when asked for another teacher', async () => {
+      renderGeneralTides();
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Can you switch to the science teacher?{Enter}',
+      );
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'You can switch once, before your first question.',
+      );
+      expect(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      ).toBeInTheDocument();
+    });
+
+    it('offers General AI no switch when no teacher fits the subject', () => {
+      render(
+        <LessonReader
+          slug='dns-abc'
+          subject='How does DNS work?'
+          level='teen'
+          teacher='general'
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/teacher fits this subject/)).toBeNull();
+    });
+
+    it('answers a request for another teacher itself, with no AI request', async () => {
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='science'
+          history={[lessonTurn]}
+        />,
+      );
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Can you switch to the history teacher?{Enter}',
+      );
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Your teacher stays the same for this whole session',
+      );
+      expect(
+        screen.getByRole('link', { name: 'Start a new session' }),
+      ).toHaveAttribute('href', '/learn');
+    });
+
+    it('shows the other-subject reply with a link to a new session', () => {
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          level='teen'
+          teacher='science'
+          history={[
+            lessonTurn,
+            {
+              kind: 'ask',
+              question: 'Why did Rome fall?',
+              answer: OTHER_SUBJECT_REPLY,
+              refused: false,
+              fallback: false,
+            },
+          ]}
+        />,
+      );
+      // The link is in the answer itself, not only in the lock note above.
+      const answer = screen.getByText(
+        /That question is about a different subject\./,
+      );
+      expect(
+        within(answer).getByRole('link', { name: 'Start a new session' }),
+      ).toHaveAttribute('href', '/learn');
+    });
   });
 });

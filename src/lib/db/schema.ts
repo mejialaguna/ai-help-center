@@ -14,6 +14,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+import { TEACHERS } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
 
 /**
@@ -167,6 +168,8 @@ export const helpSessions = pgTable(
     // The owner's own name for it, from Rename. Null: show the title.
     name: text('name'),
     section: text('section').notNull(),
+    // Null for documents and lessons created before subject teachers.
+    teacher: text('teacher', { enum: TEACHERS }),
     sourceKind: text('source_kind', {
       enum: ['url', 'text', 'lesson'],
     }).notNull(),

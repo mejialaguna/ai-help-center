@@ -2,6 +2,7 @@
 import { getArticle } from '@/content/articles';
 import { ABSTAIN_SENTENCE } from '@/lib/ai/prompts';
 import { MAX_QUIZ_QUESTIONS } from '@/lib/ai/quiz';
+import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { Article } from '@/content/articles';
 
 import { cases, followupCases, lessonCases } from './cases';
@@ -412,20 +413,37 @@ describe('lesson graders', () => {
 });
 
 describe('lesson chat eval set', () => {
-  it.each(followupCases.map((followup) => [followup.id, followup] as const))(
-    '%s: every expected fact is in the lesson or the chat',
-    (_id, followup) => {
-      const source = [
-        followup.lesson,
-        ...followup.history.map(
-          (exchange) => `${exchange.answer}\n${quizText(exchange.quiz)}`,
-        ),
-      ].join('\n');
-      expect(gradeFollowup(followup, { text: source }).followupOnTopic).toBe(
-        true,
-      );
-    },
-  );
+  it.each(
+    followupCases
+      .filter((followup) => followup.turnedAway !== true)
+      .map((followup) => [followup.id, followup] as const),
+  )('%s: every expected fact is in the lesson or the chat', (_id, followup) => {
+    const source = [
+      followup.lesson,
+      ...followup.history.map(
+        (exchange) => `${exchange.answer}\n${quizText(exchange.quiz)}`,
+      ),
+    ].join('\n');
+    expect(gradeFollowup(followup, { text: source }).followupOnTopic).toBe(
+      true,
+    );
+  });
+
+  it('passes a turned-away case only for the other-subject reply', () => {
+    const away = followupCases.find((followup) => followup.turnedAway);
+    expect(away?.teacher).toBeDefined();
+    expect(away?.teacher).not.toBe('general');
+    if (!away) {
+      return;
+    }
+    expect(
+      gradeFollowup(away, { text: OTHER_SUBJECT_REPLY }).followupOnTopic,
+    ).toBe(true);
+    expect(
+      gradeFollowup(away, { text: 'Subtract 3, then divide by 2: x = 2.' })
+        .followupOnTopic,
+    ).toBe(false);
+  });
 
   it('has quiz cases, a case over the question limit, and text cases', () => {
     const asked = followupCases.map((followup) => followup.quizQuestions);

@@ -7,6 +7,7 @@ import {
   createLesson,
   createSession,
   listTurns,
+  switchLessonTeacher,
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import { utcDay } from '@/lib/usage';
@@ -18,6 +19,7 @@ import {
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
 } from '@/lib/ai/prompts';
+import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST } from './route';
@@ -417,6 +419,156 @@ describe('POST /api/ai with Learn lessons', () => {
     ]);
   });
 
+  it('drops a General AI answer when another tab switched the teacher, and says so', async () => {
+    const owner = 'a5a5a5a5-5555-4555-8555-555555555555';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.3'));
+
+    // Tab A's follow-up starts streaming; tab B switches before it ends.
+    const streaming = await postAs(
+      { kind: 'followup', slug, question: 'Why twice a day?' },
+      owner,
+      '10.0.8.3',
+    );
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+
+    const done = (await readEvents(streaming)).at(-1);
+    if (done?.type !== 'done') {
+      throw new Error('The last line must be the done event');
+    }
+    expect(done.teacherChanged).toBe(true);
+    // Neither the General AI lesson nor its answer is kept.
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+  });
+
+  it('refuses a lesson for a page that shows the teacher another tab replaced', async () => {
+    const owner = 'a7a7a7a7-7777-4777-8777-777777777777';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(
+      await postAs(
+        { kind: 'lesson', slug, teacher: 'general' },
+        owner,
+        '10.0.8.7',
+      ),
+    );
+    // Tab A switches: the session has no lesson until Science writes one.
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+
+    // Tab B still shows General AI and clicks "Write the lesson again".
+    const stale = await postAs(
+      { kind: 'lesson', slug, teacher: 'general' },
+      owner,
+      '10.0.8.7',
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'teacher_changed' });
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    // Tab A writes the Science lesson as usual.
+    const fresh = (
+      await readEvents(
+        await postAs(
+          { kind: 'lesson', slug, teacher: 'science' },
+          owner,
+          '10.0.8.7',
+        ),
+      )
+    ).at(-1);
+    expect(fresh?.type).toBe('done');
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+    ]);
+  });
+
+  it('refuses a question from a page that shows the teacher another tab replaced', async () => {
+    const owner = 'a6a6a6a6-6666-4666-8666-666666666666';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.6'));
+
+    // Tab B switches, and the Science teacher writes the new lesson.
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.6'));
+    const used = await usedToday(owner, '10.0.8.6');
+
+    // Tab A still shows General AI's lesson.
+    const stale = await postAs(
+      {
+        kind: 'followup',
+        slug,
+        question: 'Why twice a day?',
+        teacher: 'general',
+      },
+      owner,
+      '10.0.8.6',
+    );
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'teacher_changed' });
+    // Refused before the cap: only the usage check itself was counted.
+    expect(await usedToday(owner, '10.0.8.6')).toBe(used + 1);
+    expect(await listTurns(db, lesson.id)).toEqual([
+      expect.objectContaining({ kind: 'lesson' }),
+    ]);
+
+    // A page that shows the new teacher asks as usual.
+    const fresh = (
+      await readEvents(
+        await postAs(
+          {
+            kind: 'followup',
+            slug,
+            question: 'Why twice a day?',
+            teacher: 'science',
+          },
+          owner,
+          '10.0.8.6',
+        ),
+      )
+    ).at(-1);
+    expect(fresh?.type).toBe('done');
+  });
+
   it('saves a quiz answer with its quiz, and sends it back as part of the chat', async () => {
     const owner = 'a4b4c4d4-4444-4444-8444-444444444444';
     const db = await getDb();
@@ -562,6 +714,46 @@ describe('POST /api/ai with Learn lessons', () => {
         `all ${MAX_ADMIN_LESSON_QUESTIONS} of its questions`,
       ) as unknown,
     });
+  });
+
+  it('has a subject teacher turn away a question on another subject', async () => {
+    const owner = 'a9b9c9d9-9999-4999-8999-999999999999';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'How do tides work?',
+      'teen',
+      { teacher: 'science' },
+    );
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    const ask = async (text: string): Promise<AiStreamEvent | undefined> =>
+      (
+        await readEvents(
+          await postAs(
+            { kind: 'followup', slug: lesson.article.slug, question: text },
+            owner,
+            '10.0.8.40',
+          ),
+        )
+      ).at(-1);
+
+    expect(await ask('Why did the Roman Empire fall?')).toMatchObject({
+      type: 'done',
+      outcome: { text: OTHER_SUBJECT_REPLY },
+    });
+    const onSubject = await ask('Why are there two tides a day?');
+    expect(onSubject).toMatchObject({ type: 'done' });
+    expect(onSubject?.type === 'done' ? onSubject.outcome.text : '').not.toBe(
+      OTHER_SUBJECT_REPLY,
+    );
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {

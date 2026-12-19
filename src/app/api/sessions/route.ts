@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { TEACHERS } from '@/lib/ai/teachers';
+import type { Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
@@ -45,6 +47,7 @@ const bodySchema = z.discriminatedUnion('type', [
     type: z.literal('lesson'),
     subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
     level: z.enum(LESSON_LEVELS),
+    teacher: z.enum(TEACHERS).optional(),
   }),
 ]);
 
@@ -148,6 +151,7 @@ async function saveLesson(
   request: Request,
   subject: string,
   level: (typeof LESSON_LEVELS)[number],
+  teacher?: Teacher,
 ): Promise<Response> {
   let session: HelpSession;
   let cookies: string[];
@@ -159,7 +163,9 @@ async function saveLesson(
     if (identity.kind !== 'user') {
       return error(401, 'Sign in to start a lesson.');
     }
-    session = await createLesson(db, ownerOf(identity), subject, level);
+    session = await createLesson(db, ownerOf(identity), subject, level, {
+      teacher,
+    });
     cookies = setCookies;
     await cleanupIfDue(db).catch(() => false);
     await log(
@@ -244,7 +250,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    return saveLesson(request, body.subject, body.level);
+    return saveLesson(request, body.subject, body.level, body.teacher);
   }
 
   let result: Created;

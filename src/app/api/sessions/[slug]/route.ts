@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { SUBJECT_TEACHERS } from '@/lib/ai/teachers';
+import { ADMIN_BUDGET_MULTIPLE, budgetReached, usageStatus } from '@/lib/caps';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
+import type { Identity } from '@/lib/identity';
 import { ownerOf, requestOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
 import { RateLimiter } from '@/lib/rate-limit';
@@ -16,19 +19,23 @@ import {
   MAX_NAME_CHARS,
   renameSession,
   SESSION_SLUG,
+  switchLessonTeacher,
   toPreview,
 } from '@/lib/sources/sessions';
 import type { Db } from '@/lib/db/client';
+import { utcDay } from '@/lib/usage';
 
 interface RouteContext {
   params: Promise<{ slug: string }>;
 }
 
 // One change per request: a new name (empty goes back to the document
-// title), or saving to favorites and taking out.
+// title), saving to favorites and taking out, or a General AI lesson's one
+// switch to a subject teacher.
 const patchSchema = z.union([
   z.object({ name: z.string().max(MAX_NAME_CHARS) }).strict(),
   z.object({ favorite: z.boolean() }).strict(),
+  z.object({ teacher: z.enum(SUBJECT_TEACHERS) }).strict(),
 ]);
 
 const GONE = { error: 'That session does not exist.' };
@@ -47,7 +54,13 @@ const readLimiter = new RateLimiter(READS_PER_MINUTE, 60_000);
 async function asOwner(
   request: Request,
   context: RouteContext,
-  act: (db: Db, owner: Owner, actor: string, slug: string) => Promise<Response>,
+  act: (
+    db: Db,
+    owner: Owner,
+    actor: string,
+    slug: string,
+    identity: Identity,
+  ) => Promise<Response>,
 ): Promise<Response> {
   if (!isSameOrigin(request)) {
     return Response.json({ error: 'Request refused.' }, { status: 403 });
@@ -69,7 +82,7 @@ async function asOwner(
   try {
     const db = await getDb();
     const { identity } = await resolveIdentity(db, request);
-    return await act(db, ownerOf(identity), actorOf(identity), slug);
+    return await act(db, ownerOf(identity), actorOf(identity), slug, identity);
   } catch (error) {
     // eslint-disable-next-line no-console -- server log for a failed change
     console.error('Session change failed', error);
@@ -129,13 +142,70 @@ export async function PATCH(
   if (!body.success) {
     return Response.json(
       {
-        error: `Send a name of up to ${MAX_NAME_CHARS} characters, or favorite true or false.`,
+        error: `Send a name of up to ${MAX_NAME_CHARS} characters, favorite true or false, or a subject teacher.`,
       },
       { status: 400 },
     );
   }
   const change = body.data;
-  return asOwner(request, context, async (db, owner, actor, slug) => {
+  return asOwner(request, context, async (db, owner, actor, slug, identity) => {
+    if ('teacher' in change) {
+      // The switch removes the lesson, and the new teacher writes it again.
+      // With no AI request left today, or the site's budget spent, that new
+      // lesson cannot be written (or would be the demo placeholder), so the
+      // paid lesson stays.
+      const day = utcDay();
+      const isAdmin =
+        identity.kind === 'user' && identity.user.role === 'admin';
+      const [usage, overBudget] = await Promise.all([
+        usageStatus(db, identity, day),
+        budgetReached(db, day, isAdmin ? ADMIN_BUDGET_MULTIPLE : 1),
+      ]);
+      const noneLeft = usage.remaining === 0 || usage.budgetRemainingUsd === 0;
+      if (noneLeft || overBudget) {
+        await logEvent(db, {
+          type: 'session.teacher',
+          status: 'failed',
+          actor,
+        });
+        return Response.json(
+          {
+            error:
+              'The AI cannot write a new lesson right now, so your lesson stays. You can switch when the AI is back.',
+            code: 'switch_unavailable',
+          },
+          { status: 409 },
+        );
+      }
+      const result = await switchLessonTeacher(db, slug, owner, change.teacher);
+      await logEvent(db, {
+        type: 'session.teacher',
+        status: result === 'switched' ? 'ok' : 'failed',
+        actor,
+      });
+      if (result === 'not_found') {
+        return Response.json(GONE, { status: 404 });
+      }
+      if (result === 'not_suggested') {
+        return Response.json(
+          {
+            error: 'That teacher does not fit this subject.',
+            code: 'teacher_not_suggested',
+          },
+          { status: 409 },
+        );
+      }
+      return result === 'switched'
+        ? Response.json({ ok: true })
+        : Response.json(
+            {
+              error:
+                'This session keeps its teacher. Start a new session to use another teacher.',
+              code: 'teacher_locked',
+            },
+            { status: 409 },
+          );
+    }
     const ok =
       'favorite' in change
         ? await favoriteSession(db, slug, owner, change.favorite)

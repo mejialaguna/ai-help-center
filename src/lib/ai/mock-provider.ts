@@ -1,4 +1,5 @@
 import { ABSTAIN_SENTENCE, LEVELS } from './prompts';
+import { OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
 import { isLessonTask } from './types';
 
 import type { Quiz } from './quiz';
@@ -132,9 +133,20 @@ function teach(task: LessonTask): string {
     if (asksForQuiz(task.question)) {
       return 'This is demo mode, so no AI wrote this quiz.';
     }
-    return 'This is demo mode, so no AI answered. With the AI on, you get a short answer to your question here, at the same level as the lesson.';
+    // As the real teacher does: a subject teacher turns away a question
+    // that clearly belongs to another subject teacher.
+    const asked = suggestTeacher(task.question);
+    if (
+      task.teacher &&
+      task.teacher !== 'general' &&
+      asked !== 'general' &&
+      asked !== task.teacher
+    ) {
+      return OTHER_SUBJECT_REPLY;
+    }
+    return 'This is demo mode, so no AI answered. Try again when the AI is on.';
   }
-  return `This is demo mode, so no AI wrote this lesson. With the AI on, you get a short lesson here about ${task.subject.trim()}, written for the ${LEVELS[task.level].label} level.`;
+  return `This is demo mode, so no AI wrote this lesson. You chose the ${LEVELS[task.level].label} level. Try again when the AI is on.\n\n${task.subject.trim()}`;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {

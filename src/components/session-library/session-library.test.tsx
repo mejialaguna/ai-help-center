@@ -42,7 +42,12 @@ const ITEMS = [
     2,
   ),
   item('Newsletter draft', { kind: 'text' }, 1, 4),
-  item('Stronger headlines', { kind: 'lesson', level: 'teen' }, 2, 3),
+  item(
+    'Stronger headlines',
+    { kind: 'lesson', level: 'teen', teacher: 'english' },
+    2,
+    3,
+  ),
 ];
 
 function respond(status: number, body: unknown): Response {
@@ -172,7 +177,12 @@ describe('SessionLibrary', () => {
         5,
       ),
       item('Newsletter draft', { kind: 'text' }, 1, 4),
-      item('Stronger headlines', { kind: 'lesson', level: 'teen' }, 2, 3),
+      item(
+        'Stronger headlines',
+        { kind: 'lesson', level: 'teen', teacher: 'english' },
+        2,
+        3,
+      ),
     ];
     render(<SessionLibrary items={items} />);
     const sort = screen.getByRole('combobox', { name: 'Sort sessions' });
@@ -410,6 +420,47 @@ describe('SessionLibrary', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('suggests a subject teacher for the lesson, and sends the one picked', async () => {
+    fetchMock.mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }));
+    render(<SessionLibrary items={ITEMS} canLearn />);
+    await userEvent.click(screen.getByRole('button', { name: 'New session' }));
+    const dialog = screen.getByRole('dialog', { name: 'New session' });
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Source type' }),
+      'lesson',
+    );
+    const teacher = within(dialog).getByRole('combobox', { name: 'Teacher' });
+    expect(
+      within(teacher)
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value')),
+    ).toEqual(['general', 'math', 'english', 'science', 'history']);
+    expect(teacher).toHaveValue('general');
+
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Subject' }),
+      'How does long division work?',
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Use the Math teacher' }),
+    );
+    expect(teacher).toHaveValue('math');
+    // The used button is gone: focus moves to the select that now shows it.
+    expect(teacher).toHaveFocus();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Create session' }),
+    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/learn/tides-abc'));
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      body: JSON.stringify({
+        type: 'lesson',
+        subject: 'How does long division work?',
+        level: 'teen',
+        teacher: 'math',
+      }),
+    });
+  });
+
   it('starts a named lesson and opens it', async () => {
     fetchMock
       .mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }))
@@ -430,6 +481,10 @@ describe('SessionLibrary', () => {
       'Why are there tides?',
     );
     await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'Teacher' }),
+      'general',
+    );
+    await userEvent.selectOptions(
       within(dialog).getByRole('combobox', { name: 'Level' }),
       'kid',
     );
@@ -444,6 +499,7 @@ describe('SessionLibrary', () => {
         type: 'lesson',
         subject: 'Why are there tides?',
         level: 'kid',
+        teacher: 'general',
       }),
     });
     expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/sessions/tides-abc');

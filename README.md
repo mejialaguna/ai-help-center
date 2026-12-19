@@ -352,13 +352,50 @@ toward the same daily caps and budget. The lesson, chat and quiz evals ask
 
 ## Learn
 
-`/learn` teaches any subject at one of three levels: Kid, Teen, or Adult. It
-is for signed-in accounts: a visitor is sent to sign in, and
-`POST /api/sessions` refuses a lesson without an account. The form sends the subject and level to `POST /api/sessions`, which saves a
-lesson in `help_sessions` (`source_kind` is `lesson`, the level is in
-`section`, and there are no paragraphs) and returns a slug. No AI runs yet.
-The reader opens `/learn/<slug>`, and the page asks `POST /api/ai` for the
-lesson. It streams in, and is saved as the session's `lesson` turn.
+`/learn` requires a signed-in account. Choose Kid, Teen or Adult for the
+depth of the lesson. Learn starts with General AI. Pick a teacher card
+before you start to change it. While you type a subject, the page suggests
+a subject teacher (a keyword match, `suggestTeacher`); nothing changes until
+you click it. The New session dialog on My sessions offers the same teachers
+and the same suggestion.
+
+| Teacher    | Use it for                                 | Example                       |
+| ---------- | ------------------------------------------ | ----------------------------- |
+| General AI | Other subjects or mixed topics             | Why do prices go up?          |
+| Math       | Arithmetic, algebra, geometry and calculus | Why is 1/2 equal to 2/4?      |
+| English    | Reading, writing and grammar               | Write a poem about the moon.  |
+| Science    | Observations and evidence                  | How do rainbows form?         |
+| History    | Timelines, causes and evidence             | Why did the Berlin Wall fall? |
+
+**One teacher a session.** Two teachers in one chat can confuse the model,
+so a session keeps its teacher. A subject teacher picked at the start is
+fixed. A General AI lesson can switch to a subject teacher once: after the
+lesson and before the first follow-up (`PATCH /api/sessions/<slug>` with
+`{ "teacher": … }`). The switch removes the General AI lesson, and the new
+teacher writes it again. A message that asks for another teacher gets a
+fixed answer on the page, with no AI request. A subject teacher answers a
+question on another subject with one sentence (`OTHER_SUBJECT_REPLY`), and
+the page offers a new session. General AI takes mixed subjects.
+
+Each request uses the shared rules and one profile in
+`src/lib/ai/teacher-prompts.ts`. Each profile has four methods. The History teacher can put events in order,
+explain causes, check a source or compare two accounts of a U.S. event. The teacher can change methods if the learner gets
+stuck. A lesson is about 200 words, never over 250. A reply is at most 120
+words, even when the learner asks for more. When the learner asks again, the
+teacher explains with a new example inside that limit. The app does not check
+words against an ASD-STE100 dictionary.
+
+General AI's one switch goes only to the teacher that fits the subject
+(`suggestTeacher`), after the lesson and before the first follow-up. The
+server refuses it (409 `switch_unavailable`) when the learner has no request
+or allowance left today, or the site's AI budget is spent: the switch removes
+the lesson, so a new one must be possible.
+
+`POST /api/sessions` saves the subject, level and teacher in `help_sessions`
+and returns a slug. The level uses `section`. Migration `0010` adds the
+`teacher` column. Lessons with a missing teacher use General AI; the retired Arithmetic and Advanced Math teachers read as Math. The app uses the saved
+teacher for the lesson, chat and quizzes. The reader opens `/learn/<slug>`.
+The page asks `POST /api/ai` for the lesson and saves it as a `lesson` turn.
 
 **Chat.** Under the lesson is a chat: each message is an `ask` turn, and the
 request sends the lesson and the whole chat so far, so the AI can see what

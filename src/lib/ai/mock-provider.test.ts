@@ -96,9 +96,8 @@ describe('mock provider', () => {
     );
 
     expect(lesson.text).toContain('no AI wrote this lesson');
-    expect(lesson.text).toContain(
-      'about Volcanoes, written for the Teen level',
-    );
+    expect(lesson.text).toContain('Teen level');
+    expect(lesson.text).toContain('Volcanoes');
     expect(lesson.citations).toEqual([]);
     expect(followup.text).toContain('no AI answered');
     expect(followup).not.toHaveProperty('quiz');

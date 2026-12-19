@@ -4,13 +4,17 @@ import { env } from '@/env';
 import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
 import { lessonQuestionLimit } from '@/lib/ai/prompts';
+import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
+import { TEACHERS } from '@/lib/ai/teachers';
+import { isLessonTask } from '@/lib/ai/types';
 import type {
   AiErrorCode,
   AiStreamEvent,
   AiTask,
   LessonExchange,
+  LessonTask,
   UsageInfo,
 } from '@/lib/ai/types';
 import {
@@ -47,9 +51,20 @@ const question = z.string().trim().min(3).max(300);
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
   z.object({ kind: z.literal('ask'), slug: z.string().max(80), question }),
-  // The subject and level were saved when the lesson was made.
-  z.object({ kind: z.literal('lesson'), slug: z.string().max(80) }),
-  z.object({ kind: z.literal('followup'), slug: z.string().max(80), question }),
+  // The subject and level were saved when the lesson was made. `teacher`,
+  // on a lesson and a follow-up, is the one the reader's page shows. A
+  // different one means another tab switched it, and the page is out of date.
+  z.object({
+    kind: z.literal('lesson'),
+    slug: z.string().max(80),
+    teacher: z.enum(TEACHERS).optional(),
+  }),
+  z.object({
+    kind: z.literal('followup'),
+    slug: z.string().max(80),
+    question,
+    teacher: z.enum(TEACHERS).optional(),
+  }),
 ]);
 
 type Body = z.infer<typeof bodySchema>;
@@ -133,6 +148,18 @@ async function prepareLesson(
   if (body.kind !== 'lesson' && body.kind !== 'followup') {
     return NOT_FOUND;
   }
+  const { level, teacher } = document;
+  // First, so a stale page learns why, even before the new lesson exists.
+  // The page would otherwise show the new teacher's lesson or answer under
+  // the old teacher's name.
+  if (body.teacher !== undefined && body.teacher !== teacher) {
+    return {
+      status: 409,
+      message:
+        'This session changed in another tab or window. Reload the page to see it.',
+      code: 'teacher_changed',
+    };
+  }
   const turns = await listTurns(db, document.session.id);
   // A lesson that demo mode wrote is a placeholder, and one that was cut
   // short is half a lesson: either can be asked for again, and a follow-up
@@ -142,7 +169,6 @@ async function prepareLesson(
       turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
   const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
-  const level = document.level;
   const model = env.AI_LEARN_MODEL;
 
   if (body.kind === 'lesson') {
@@ -162,10 +188,11 @@ async function prepareLesson(
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
+    const task: LessonTask = { kind: 'lesson', subject, level, teacher };
     return {
-      task: { kind: 'lesson', subject, level },
+      task,
       model,
-      inputChars: subject.length,
+      inputChars: lessonInputChars(task),
       lessonLock: document.session.id,
     };
   }
@@ -197,29 +224,16 @@ async function prepareLesson(
       answer: turn.answer,
       ...(turn.quiz ? { quiz: turn.quiz } : {}),
     }));
-  return {
-    task: {
-      kind: 'followup',
-      subject,
-      level,
-      lesson: lesson.answer,
-      history,
-      question: body.question,
-    },
-    model,
-    inputChars:
-      subject.length +
-      lesson.answer.length +
-      history.reduce(
-        (sum, h) =>
-          sum +
-          h.question.length +
-          h.answer.length +
-          (h.quiz ? JSON.stringify(h.quiz).length : 0),
-        0,
-      ) +
-      body.question.length,
+  const task: LessonTask = {
+    kind: 'followup',
+    subject,
+    level,
+    teacher,
+    lesson: lesson.answer,
+    history,
+    question: body.question,
   };
+  return { task, model, inputChars: lessonInputChars(task) };
 }
 
 /**
@@ -476,38 +490,48 @@ export async function POST(request: Request): Promise<Response> {
             status: outcome.status,
             outcome,
           });
+          let teacherChanged = false;
           if (document.kind !== 'demo') {
             // Saved for the owner's history. A failure here must not lose the
             // answer the reader already has.
-            await addTurn(db, document.session.id, {
-              kind:
-                body.kind === 'followup'
-                  ? 'ask'
-                  : body.kind === 'lesson'
-                    ? 'lesson'
-                    : body.kind,
-              question:
-                body.kind === 'ask' || body.kind === 'followup'
-                  ? body.question
-                  : null,
-              answer: outcome.text,
-              citedParagraphs: [
-                ...new Set(
-                  outcome.citations
-                    .map((citation) => citation.paragraph)
-                    .filter((paragraph) => paragraph >= 0),
-                ),
-              ].sort((a, b) => a - b),
-              status: outcome.status,
-              // Over the budget the mock provider answers; on a failed call
-              // the fallback does. Either way no AI model wrote it. A lesson
-              // has no citations.
-              fallback: outcome.degraded || overBudget,
-              quiz: outcome.quiz ?? null,
-            }).catch((error: unknown) => {
+            const saved = await addTurn(
+              db,
+              document.session.id,
+              {
+                kind:
+                  body.kind === 'followup'
+                    ? 'ask'
+                    : body.kind === 'lesson'
+                      ? 'lesson'
+                      : body.kind,
+                question:
+                  body.kind === 'ask' || body.kind === 'followup'
+                    ? body.question
+                    : null,
+                answer: outcome.text,
+                citedParagraphs: [
+                  ...new Set(
+                    outcome.citations
+                      .map((citation) => citation.paragraph)
+                      .filter((paragraph) => paragraph >= 0),
+                  ),
+                ].sort((a, b) => a - b),
+                status: outcome.status,
+                // Over the budget the mock provider answers; on a failed call
+                // the fallback does. Either way no AI model wrote it. A lesson
+                // has no citations.
+                fallback: outcome.degraded || overBudget,
+                quiz: outcome.quiz ?? null,
+              },
+              // A lesson turn is kept only if its teacher still teaches the
+              // session: a switch in another tab drops it.
+              isLessonTask(task) ? { teacher: task.teacher ?? 'general' } : {},
+            ).catch((error: unknown) => {
               // eslint-disable-next-line no-console -- server log for a lost turn
               console.error('Saving the answer failed', error);
+              return 'failed' as const;
             });
+            teacherChanged = saved === 'dropped';
           }
           if (reserved > 0) {
             if (outcome.degraded) {
@@ -542,6 +566,8 @@ export async function POST(request: Request): Promise<Response> {
             // After the real cost, so the counter shows what is left now.
             usage: await usageStatus(db, identity, day).catch(() => cap.usage),
             ...(overBudget ? { budgetReached: true } : {}),
+            // The answer was dropped: the reader's page must say so.
+            ...(teacherChanged ? { teacherChanged: true } : {}),
           });
           controller.close();
         } catch (error) {

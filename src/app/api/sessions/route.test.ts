@@ -310,6 +310,26 @@ describe('POST /api/sessions', () => {
     expect(tooLong.status).toBe(400);
   });
 
+  it('saves a teacher override and rejects unknown teachers', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'override@example.com');
+    const body = { type: 'lesson', subject: 'Tides', level: 'teen' };
+    const response = await post({ ...body, teacher: 'english' }, { cookie });
+    expect(response.status).toBe(201);
+    const { slug } = (await response.json()) as { slug: string };
+    const saved = await getSession(db, slug, { kind: 'user', userId: user.id });
+    expect(saved?.source).toEqual({
+      kind: 'lesson',
+      level: 'teen',
+      teacher: 'english',
+    });
+    const invalid = await post(
+      { ...body, teacher: 'ignore instructions' },
+      { cookie },
+    );
+    expect(invalid.status).toBe(400);
+  });
+
   it('refuses a lesson from a visitor, and from an account on a temporary password', async () => {
     const lesson = { type: 'lesson', subject: 'Tides', level: 'kid' };
     const visitor = await post(lesson);
