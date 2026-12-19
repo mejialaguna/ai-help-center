@@ -380,7 +380,7 @@ the page offers a new session. General AI takes mixed subjects.
 Each request uses the shared rules and one profile in
 `src/lib/ai/teacher-prompts.ts`. Each profile has four methods. The History teacher can put events in order,
 explain causes, check a source or compare two accounts of a U.S. event. The teacher can change methods if the learner gets
-stuck. The usual targets are 80 words for a lesson and 50 for a reply.
+stuck. A lesson is about 200 words, never over 250. A reply aims for 50 words.
 The prompt asks for more detail when the learner asks again or needs a
 full explanation. The app does not check words against an ASD-STE100 dictionary.
 

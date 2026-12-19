@@ -39,8 +39,15 @@ export function isAbstention(text: string): boolean {
   return text.trim().toLowerCase().startsWith(ABSTAIN_SENTENCE.toLowerCase());
 }
 
-/** Prose targets for short answers. The teacher prompt defines exceptions. */
-export const LESSON_MAX_WORDS = 80;
+export const LESSON_MAX_WORDS = 250;
+/**
+ * The length the prompt asks for. Below the limit on purpose: asked for "at
+ * most 250", the model wrote 251 to 268 words in 13 of 33 lessons
+ * (live eval, 2026-12-18). Asked for at most 80, only 22% of lessons stayed
+ * under it (live eval, 2026-12-19).
+ */
+export const LESSON_TARGET_WORDS = 200;
+/** Prose target for a short reply. The teacher prompt defines exceptions. */
 export const FOLLOWUP_MAX_WORDS = 50;
 
 /**
@@ -99,7 +106,7 @@ function levelLine(level: LessonLevel): string {
 export function lessonPrompt(
   task: Pick<LessonTask, 'subject' | 'level'>,
 ): string {
-  return `${levelLine(task.level)} Teach the subject below. Aim for at most ${LESSON_MAX_WORDS} words of prose unless a length exception applies.
+  return `${levelLine(task.level)} Teach the subject below in about ${LESSON_TARGET_WORDS} words. Never go over ${LESSON_MAX_WORDS} words.
 
 Subject: ${task.subject}`;
 }
