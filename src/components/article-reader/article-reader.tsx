@@ -5,6 +5,7 @@ import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 
 import Link from 'next/link';
 
+import { ArticleAudio } from '@/components/article-audio';
 import { CapDialog } from '@/components/cap-dialog';
 import {
   BookmarkButton,
@@ -363,6 +364,10 @@ export function ArticleReader({
               Updated <time dateTime={article.updated}>{article.updated}</time>
             </p>
           )}
+          <ArticleAudio
+            {...(article.audio !== undefined ? { src: article.audio } : {})}
+            paragraphs={article.paragraphs}
+          />
           {notice}
           <div className='mt-5 hidden max-[820px]:block'>
             <button

@@ -19,6 +19,8 @@ export interface Article {
    */
   author?: string;
   published?: string;
+  /** A visitor's web page: the page's own audio of the article, an https link. */
+  audio?: string;
   /** One-tap questions the article answers. Absent for a visitor's page. */
   suggestions?: string[];
   paragraphs: string[];

@@ -178,6 +178,9 @@ export const helpSessions = pgTable(
     // found, a paste, a lesson, or a session from before this was kept.
     author: text('author'),
     publishedOn: date('published_on'),
+    // The page's own audio of the article, an https link the reader's
+    // browser plays. Null: none found, or a session from before this.
+    audioUrl: text('audio_url'),
     paragraphs: jsonb('paragraphs').$type<string[]>().notNull(),
     keptChars: integer('kept_chars').notNull(),
     totalChars: integer('total_chars').notNull(),

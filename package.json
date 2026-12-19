@@ -27,6 +27,7 @@
     "@neondatabase/serverless": "^1.2.2",
     "defuddle": "^0.19.13",
     "drizzle-orm": "^0.45.4",
+    "hls.js": "^1.7.5",
     "linkedom": "^0.18.15",
     "next": "16.5.3",
     "nodemailer": "^10.6.7",

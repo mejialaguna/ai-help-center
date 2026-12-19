@@ -1,6 +1,7 @@
 import { Defuddle } from 'defuddle/node';
 import { parseHTML } from 'linkedom';
 
+import { findArticleAudio, hasNarrationControl } from './audio';
 import { MAX_DOCUMENT_CHARS } from './limits';
 
 /** A page or a paste, cut into paragraphs the AI can cite. */
@@ -15,6 +16,8 @@ export interface ExtractedDocument {
   author?: string;
   /** The day the page was published, as YYYY-MM-DD. Absent: not found. */
   published?: string;
+  /** The page's own audio of the article (`findArticleAudio`). Absent: none. */
+  audio?: string;
 }
 
 const MAX_TITLE_CHARS = 100;
@@ -153,8 +156,20 @@ export async function extractFromHtml(
   // The page's own main heading is the best title. Defuddle splits the
   // <title> on "|" and can keep the site name instead of the page name.
   const heading = clean(document.querySelector('h1')?.textContent ?? '');
+  // Before Defuddle, which removes an empty <audio> a script would fill in.
+  const narrationControl = hasNarrationControl(document);
   const result = await Defuddle(document, url);
   const limited = limitParagraphs(htmlToParagraphs(result.content));
+  const audio = findArticleAudio({
+    html,
+    url,
+    content: parseHTML(
+      `<!DOCTYPE html><html><body>${result.content}</body></html>`,
+    ).document,
+    metaTags: result.metaTags ?? [],
+    schemaOrgData: result.schemaOrgData as unknown,
+    narrationControl,
+  });
   const title =
     [heading, clean(result.title ?? '')].find(
       (candidate) => candidate !== '' && candidate.length <= MAX_TITLE_CHARS,
@@ -166,6 +181,7 @@ export async function extractFromHtml(
     ...limited,
     ...(author !== '' && author.length <= MAX_AUTHOR_CHARS ? { author } : {}),
     ...(published ? { published } : {}),
+    ...(audio ? { audio } : {}),
   };
 }
 
