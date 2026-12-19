@@ -887,6 +887,51 @@ describe('LessonReader', () => {
       expect(mockedRequestAi).not.toHaveBeenCalled();
     });
 
+    it('shows a plain error, and keeps the questions, for any other refusal', async () => {
+      refuseSwitch('teacher_not_suggested');
+      renderGeneralTides();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Switch to the Science teacher' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not switch the teacher. Reload the page and try again.',
+      );
+      expect(
+        screen.queryByText(/changed in another tab/),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByLabelText('Ask a follow-up question'),
+      ).toBeInTheDocument();
+    });
+
+    it('drops an answer the server did not keep because another tab switched', async () => {
+      respondWith([
+        { type: 'text', text: 'Two bulges.' },
+        {
+          type: 'done',
+          outcome: { ...outcome, text: 'Two bulges.' },
+          teacherChanged: true,
+        },
+      ]);
+      renderGeneralTides();
+      await userEvent.type(
+        screen.getByLabelText('Ask a follow-up question'),
+        'Why twice a day?{Enter}',
+      );
+      const note = await screen.findByRole('status');
+      expect(note).toHaveTextContent(
+        'This session changed in another tab or window',
+      );
+      expect(
+        within(note).getByRole('button', { name: 'Reload the page' }),
+      ).toBeInTheDocument();
+      // The answer is not shown as a saved turn, and no more questions.
+      expect(screen.queryByText('Two bulges.')).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('Ask a follow-up question'),
+      ).not.toBeInTheDocument();
+    });
+
     it('asks for a reload, and offers no switch or question, after another tab switched', async () => {
       refuseSwitch('teacher_locked');
       renderGeneralTides();

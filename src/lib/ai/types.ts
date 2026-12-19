@@ -136,5 +136,10 @@ export type AiStreamEvent =
       usage?: UsageInfo;
       /** The site's daily AI budget is spent, so demo mode answered. */
       budgetReached?: boolean;
+      /**
+       * Another tab switched the lesson's teacher while this answer
+       * streamed, so it was not saved. The page is out of date.
+       */
+      teacherChanged?: boolean;
     }
   | { type: 'error'; message: string; code?: AiErrorCode; usage?: UsageInfo };

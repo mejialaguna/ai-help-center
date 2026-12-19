@@ -178,6 +178,15 @@ export function LessonReader({
         (event) => {
           if (event.type === 'text') {
             setText((previous) => previous + event.text);
+          } else if (event.type === 'done' && event.teacherChanged === true) {
+            // Another tab switched the teacher while this streamed: the
+            // server did not keep the answer, and this page is out of date.
+            if (event.usage) {
+              setUsage(event.usage);
+            }
+            setStale(true);
+            setTeacherNote(STALE_NOTE);
+            setPhase('done');
           } else if (event.type === 'done') {
             setOutcome(event.outcome);
             setTurns((previous) => [
@@ -302,12 +311,18 @@ export function LessonReader({
       } | null;
       if (payload?.code === 'switch_unavailable') {
         setTeacherNote(SWITCH_UNAVAILABLE_NOTE);
-      } else {
+      } else if (payload?.code === 'teacher_locked') {
         // Another tab already switched: the server has a new teacher and
         // removed this lesson. What this page shows is out of date, so it
         // offers no switch and no question until a reload.
         setStale(true);
         setTeacherNote(STALE_NOTE);
+      } else {
+        // Any other refusal (such as teacher_not_suggested): nothing changed
+        // elsewhere, so the lesson and the questions stay.
+        setError(
+          'Could not switch the teacher. Reload the page and try again.',
+        );
       }
     } else {
       setError('Could not switch the teacher. Try again.');
@@ -466,7 +481,7 @@ export function LessonReader({
                 </>
               )
             )}
-            {!lesson && !busy && lastWasLesson && (
+            {!lesson && !busy && lastWasLesson && !stale && (
               // The first request failed (error, cap, cut-off stream): there
               // is no lesson to show, so offer to ask again.
               <button

@@ -7,6 +7,7 @@ import {
   createLesson,
   createSession,
   listTurns,
+  switchLessonTeacher,
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import { utcDay } from '@/lib/usage';
@@ -416,6 +417,42 @@ describe('POST /api/ai with Learn lessons', () => {
         question: 'Why is a sunset red?',
       }),
     ]);
+  });
+
+  it('drops a General AI answer when another tab switched the teacher, and says so', async () => {
+    const owner = 'a5a5a5a5-5555-4555-8555-555555555555';
+    const db = await getDb();
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      'Tides',
+      'teen',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.3'));
+
+    // Tab A's follow-up starts streaming; tab B switches before it ends.
+    const streaming = await postAs(
+      { kind: 'followup', slug, question: 'Why twice a day?' },
+      owner,
+      '10.0.8.3',
+    );
+    expect(
+      await switchLessonTeacher(
+        db,
+        slug,
+        { kind: 'visitor', visitorId: owner },
+        'science',
+      ),
+    ).toBe('switched');
+
+    const done = (await readEvents(streaming)).at(-1);
+    if (done?.type !== 'done') {
+      throw new Error('The last line must be the done event');
+    }
+    expect(done.teacherChanged).toBe(true);
+    // Neither the General AI lesson nor its answer is kept.
+    expect(await listTurns(db, lesson.id)).toEqual([]);
   });
 
   it('saves a quiz answer with its quiz, and sends it back as part of the chat', async () => {

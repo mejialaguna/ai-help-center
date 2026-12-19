@@ -467,10 +467,11 @@ export async function POST(request: Request): Promise<Response> {
             status: outcome.status,
             outcome,
           });
+          let teacherChanged = false;
           if (document.kind !== 'demo') {
             // Saved for the owner's history. A failure here must not lose the
             // answer the reader already has.
-            await addTurn(
+            const saved = await addTurn(
               db,
               document.session.id,
               {
@@ -505,7 +506,9 @@ export async function POST(request: Request): Promise<Response> {
             ).catch((error: unknown) => {
               // eslint-disable-next-line no-console -- server log for a lost turn
               console.error('Saving the answer failed', error);
+              return 'failed' as const;
             });
+            teacherChanged = saved === 'dropped';
           }
           if (reserved > 0) {
             if (outcome.degraded) {
@@ -540,6 +543,8 @@ export async function POST(request: Request): Promise<Response> {
             // After the real cost, so the counter shows what is left now.
             usage: await usageStatus(db, identity, day).catch(() => cap.usage),
             ...(overBudget ? { budgetReached: true } : {}),
+            // The answer was dropped: the reader's page must say so.
+            ...(teacherChanged ? { teacherChanged: true } : {}),
           });
           controller.close();
         } catch (error) {
