@@ -264,6 +264,34 @@ describe('SessionLibrary', () => {
     expect(rows()).toEqual(['Newsletter draft']);
   });
 
+  it('ignores a second bookmark click while the first request runs', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    render(<SessionLibrary items={ITEMS} />);
+    const save = screen.getByRole('button', { name: 'Save Newsletter draft' });
+
+    await userEvent.click(save);
+    await userEvent.click(save);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(save).toHaveAttribute('aria-pressed', 'true');
+
+    answer(respond(200, { ok: true }));
+    expect(await screen.findByText('Saved to favorites')).toBeInTheDocument();
+
+    // Once it ends, a click sends the next change.
+    fetchMock.mockResolvedValueOnce(respond(200, { ok: true }));
+    await userEvent.click(save);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/sessions/newsletter-draft',
+      expect.objectContaining({ body: JSON.stringify({ favorite: false }) }),
+    );
+  });
+
   it('opens on the Saved filter, and undoes a save the server refused', async () => {
     fetchMock.mockResolvedValue(respond(503, { error: 'Down' }));
     render(

@@ -13,6 +13,7 @@ import { utcDay } from '@/lib/usage';
 import { makeUser } from '@/test/server';
 import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
 import {
+  MAX_ADMIN_LESSON_QUESTIONS,
   MAX_LESSON_FOLLOWUPS,
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
@@ -487,7 +488,7 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(await usedToday(owner, '10.0.8.10')).toBe(1);
   });
 
-  it('lets an admin ask past the lesson limit', async () => {
+  it(`lets an admin ask past ${MAX_LESSON_QUESTIONS}, up to ${MAX_ADMIN_LESSON_QUESTIONS}`, async () => {
     const db = await getDb();
     const { user: admin, cookie } = await makeUser(
       db,
@@ -516,24 +517,51 @@ describe('POST /api/ai with Learn lessons', () => {
       });
     }
 
-    const response = await POST(
-      new Request('http://localhost/api/ai', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          origin: 'http://localhost',
-          'x-forwarded-for': '10.0.8.30',
-          cookie,
-        },
-        body: JSON.stringify({
-          kind: 'followup',
-          slug: lesson.article.slug,
-          question: 'One more?',
+    const askOneMore = (): Promise<Response> =>
+      POST(
+        new Request('http://localhost/api/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            origin: 'http://localhost',
+            'x-forwarded-for': '10.0.8.30',
+            cookie,
+          },
+          body: JSON.stringify({
+            kind: 'followup',
+            slug: lesson.article.slug,
+            question: 'One more?',
+          }),
         }),
-      }),
-    );
+      );
+    const response = await askOneMore();
     expect(response.status).toBe(200);
     await response.text();
+
+    // Fill the lesson to the admin's limit: the lesson and 99 follow-ups.
+    const asked = (await listTurns(db, lesson.id)).filter(
+      (turn) => turn.kind === 'ask',
+    ).length;
+    for (
+      let index = asked;
+      index < MAX_ADMIN_LESSON_QUESTIONS - 1;
+      index += 1
+    ) {
+      await addTurn(db, lesson.id, {
+        ...turn,
+        kind: 'ask',
+        question: `Later question ${index}?`,
+        answer: 'An answer.',
+      });
+    }
+    const full = await askOneMore();
+    expect(full.status).toBe(409);
+    expect(await full.json()).toMatchObject({
+      code: 'lesson_full',
+      error: expect.stringContaining(
+        `all ${MAX_ADMIN_LESSON_QUESTIONS} of its questions`,
+      ) as unknown,
+    });
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {

@@ -189,7 +189,20 @@ export async function chargePerson(
   );
 }
 
-/** True when today's AI spend for the whole site has reached the budget. */
-export async function budgetReached(db: Db, day: string): Promise<boolean> {
-  return (await spentOn(db, day)) >= env.DAILY_BUDGET_USD;
+/**
+ * Admins keep the AI model past the site's daily budget, up to this many
+ * times it. A stolen admin cookie still meets a stopping point.
+ */
+export const ADMIN_BUDGET_MULTIPLE = 10;
+
+/**
+ * True when today's AI spend for the whole site has reached the budget, or
+ * `multiple` times it.
+ */
+export async function budgetReached(
+  db: Db,
+  day: string,
+  multiple = 1,
+): Promise<boolean> {
+  return (await spentOn(db, day)) >= env.DAILY_BUDGET_USD * multiple;
 }

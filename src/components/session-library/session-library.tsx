@@ -83,6 +83,9 @@ export function SessionLibrary({
   const [savedOnly, setSavedOnly] = useState(savedFirst);
   // Bookmarks clicked here, before the server list catches up.
   const [marks, setMarks] = useState<Record<string, boolean>>({});
+  // Rows whose bookmark request is still running. A click on that row is
+  // ignored until it ends, so two requests for one row cannot cross.
+  const saving = useRef(new Set<string>());
   const [found, setFound] = useState<{ query: string; slugs: Set<string> }>();
   const [menu, setMenu] = useState<{ slug: string; button: HTMLElement }>();
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -171,13 +174,19 @@ export function SessionLibrary({
   }
 
   async function toggleFavorite(item: LibraryItem): Promise<void> {
+    if (saving.current.has(item.slug)) {
+      return;
+    }
+    saving.current.add(item.slug);
     const favorite = !item.favorite;
     setMarks((value) => ({ ...value, [item.slug]: favorite }));
     const response = await fetch(`/api/sessions/${item.slug}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ favorite }),
-    }).catch(() => null);
+    })
+      .catch(() => null)
+      .finally(() => saving.current.delete(item.slug));
     if (response?.ok) {
       setToast(favorite ? 'Saved to favorites' : 'Removed from favorites');
       router.refresh();

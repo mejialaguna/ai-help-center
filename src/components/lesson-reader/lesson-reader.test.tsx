@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { requestAi } from '@/lib/ai/client';
 import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
 import {
+  MAX_ADMIN_LESSON_QUESTIONS,
   MAX_LESSON_FOLLOWUPS,
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
@@ -295,7 +296,7 @@ describe('LessonReader', () => {
     ).toHaveAttribute('href', '/learn');
   });
 
-  it('gives an admin no question limit', async () => {
+  it(`gives an admin ${MAX_ADMIN_LESSON_QUESTIONS} questions a lesson`, async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: () =>
@@ -331,15 +332,20 @@ describe('LessonReader', () => {
       />,
     );
 
+    // The lesson and 29 follow-ups are used: 70 of 100 are left.
     expect(
-      await screen.findByText(/^No question limit for admins\./),
+      await screen.findByText(
+        new RegExp(
+          `^${MAX_ADMIN_LESSON_QUESTIONS - 1 - MAX_LESSON_FOLLOWUPS} of ${MAX_ADMIN_LESSON_QUESTIONS} questions left`,
+        ),
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByLabelText('Ask a follow-up question'),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'No AI limits for admins: no daily requests cap, no budget.',
+        'No daily AI limits for admins: no requests cap, no allowance.',
       ),
     ).toBeInTheDocument();
   });

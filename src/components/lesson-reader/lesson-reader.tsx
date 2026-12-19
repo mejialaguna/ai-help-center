@@ -7,12 +7,7 @@ import Link from 'next/link';
 
 import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
-import {
-  LEVELS,
-  MAX_LESSON_FOLLOWUPS,
-  MAX_LESSON_QUESTIONS,
-  QUIZ_ME_MESSAGE,
-} from '@/lib/ai/prompts';
+import { LEVELS, QUIZ_ME_MESSAGE, lessonQuestionLimit } from '@/lib/ai/prompts';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
@@ -252,13 +247,11 @@ export function LessonReader({
     lesson !== undefined && (lesson.fallback || lesson.truncated === true);
   const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
   // The lesson itself is one of the questions. The server counts the same
-  // turns and refuses past the limit. An admin has no limit.
-  const unlimited = usage?.kind === 'admin';
+  // turns and refuses past the limit. An admin has a higher limit.
+  const questionLimit = lessonQuestionLimit(usage?.kind === 'admin');
   const questionsLeft = full
     ? 0
-    : unlimited
-      ? Number.POSITIVE_INFINITY
-      : Math.max(0, MAX_LESSON_FOLLOWUPS - followups.length);
+    : Math.max(0, questionLimit - 1 - followups.length);
   const lastWasLesson = pending?.kind === 'lesson';
 
   const canNudge = canAsk && questionsLeft > 0 && !busy;
@@ -440,7 +433,7 @@ export function LessonReader({
         <p className={NOTE_BOX}>
           <Icon name='info' size={19} className='mt-0.5' />
           <span>
-            This lesson has had all {MAX_LESSON_QUESTIONS} of its questions.{' '}
+            This lesson has had all {questionLimit} of its questions.{' '}
             <Link
               href='/learn'
               className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
@@ -512,9 +505,7 @@ export function LessonReader({
       <div className='space-y-1 text-sm text-dim'>
         {canAsk && questionsLeft > 0 && (
           <p>
-            {unlimited
-              ? 'No question limit for admins.'
-              : `${questionsLeft} of ${MAX_LESSON_QUESTIONS} questions left for this lesson.`}{' '}
+            {`${questionsLeft} of ${questionLimit} questions left for this lesson.`}{' '}
             Ask for a quiz any time, such as &ldquo;Quiz me with 5
             questions.&rdquo; The AI teaches from what it knows. It has no
             sources to check, so check important facts elsewhere.

@@ -2,6 +2,7 @@
 import { env } from '@/env';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import type { AiProvider, AiStreamEvent } from '@/lib/ai/types';
+import { ADMIN_BUDGET_MULTIPLE } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import { addSpend, utcDay } from '@/lib/usage';
 import { makeUser } from '@/test/server';
@@ -92,5 +93,19 @@ describe('POST /api/ai past the daily budget', () => {
     expect(forUser).toMatchObject({ type: 'done', budgetReached: true });
     // The user's answer came from demo mode, not from the "paid" provider.
     expect(mockRun).toHaveBeenCalledTimes(1);
+  });
+
+  it(`switches an admin to demo mode at ${ADMIN_BUDGET_MULTIPLE} times the budget`, async () => {
+    const db = await getDb();
+    await addSpend(db, utcDay(), env.DAILY_BUDGET_USD * ADMIN_BUDGET_MULTIPLE);
+    const admin = await makeUser(db, 'ceiling-admin@example.com', 'admin');
+
+    const forAdmin = await ask(
+      admin.cookie,
+      '10.7.0.3',
+      'Which plans include automatic reminders?',
+    );
+    expect(forAdmin).toMatchObject({ type: 'done', budgetReached: true });
+    expect(mockRun).not.toHaveBeenCalled();
   });
 });

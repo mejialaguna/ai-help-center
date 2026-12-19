@@ -58,6 +58,18 @@ export const MAX_LESSON_QUESTIONS = 30;
 /** Follow-up questions a lesson takes: the lesson itself is one of the 30. */
 export const MAX_LESSON_FOLLOWUPS = MAX_LESSON_QUESTIONS - 1;
 
+/**
+ * An admin's limit for one lesson. High, but still a stopping point: each
+ * question sends the whole chat, so without one the cost of a question keeps
+ * growing until the chat no longer fits the model.
+ */
+export const MAX_ADMIN_LESSON_QUESTIONS = 100;
+
+/** The most requests one lesson takes for this reader, the lesson included. */
+export function lessonQuestionLimit(isAdmin: boolean): number {
+  return isAdmin ? MAX_ADMIN_LESSON_QUESTIONS : MAX_LESSON_QUESTIONS;
+}
+
 /** How each Learn level reads. The evals check the sentence lengths. */
 export const LEVELS: Record<
   LessonLevel,

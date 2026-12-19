@@ -365,8 +365,9 @@ request sends the lesson and the whole chat so far, so the AI can see what
 "the second one" means. The request is cached up to its last message
 (`cache_control` on the request), so the next message reads the earlier
 turns from the cache. A lesson takes at most 30 requests, the lesson itself
-included, so 29 chat messages (`MAX_LESSON_QUESTIONS`; an admin has no limit,
-no daily cap and no budget switch to demo mode); after that the page offers a new lesson and the
+included, so 29 chat messages (`MAX_LESSON_QUESTIONS`). An admin gets 100
+(`MAX_ADMIN_LESSON_QUESTIONS`) and no daily cap, and keeps the AI model past the site's daily
+budget up to 10 times it (`ADMIN_BUDGET_MULTIPLE`). After the limit the page offers a new lesson and the
 API answers `409` `lesson_full`.
 
 **Quizzes.** When the learner asks for a quiz ("Quiz me with 5 questions",
@@ -546,9 +547,10 @@ is cancelled keeps the site's hold, because the API may still bill it, and
 calls in progress count. A call that fails gives the person's hold back: they
 got no AI answer. A model with no known
 price is charged at the highest known price.
-At `DAILY_BUDGET_USD`, every visitor gets demo mode until the next UTC day, and
-the AI panel says so. A per-visitor cap alone cannot stop many visitors at
-once; this can. Keep it above the users' allowances: at the default $2, one
+At `DAILY_BUDGET_USD`, every visitor and user gets demo mode until the next UTC
+day, and the AI panel says so. Admins keep the AI model up to 10 times that
+total (`ADMIN_BUDGET_MULTIPLE`), so a stolen admin cookie still meets a limit.
+A per-visitor cap alone cannot stop many visitors at once; this can. Keep it above the users' allowances: at the default $2, one
 user with a $2 allowance can spend the whole site's budget alone.
 
 **Input checks.** Every route checks its input with zod: email format and

@@ -6,11 +6,11 @@ export function dollars(usd: number): string {
 
 /**
  * What is left today, on both caps: "7 of 10 free AI requests and $0.62 of
- * $1.00 left today". An admin has no limits, and the line says so.
+ * $1.00 left today". An admin has no daily caps, and the line says so.
  */
 export function usageLine(usage: UsageInfo): string | null {
   if (usage.kind === 'admin') {
-    return 'No AI limits for admins: no daily requests cap, no budget.';
+    return 'No daily AI limits for admins: no requests cap, no allowance.';
   }
   if (usage.limit === null || usage.remaining === null) {
     return null;
