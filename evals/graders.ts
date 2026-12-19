@@ -2,6 +2,7 @@ import { articleText } from '@/content/articles';
 import { LESSON_MAX_WORDS, LEVELS, SUMMARY_MAX_WORDS } from '@/lib/ai/prompts';
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
+import { isOtherSubjectReply } from '@/lib/ai/teachers';
 import type { AiOutcome } from '@/lib/ai/types';
 
 import { MODEL_NAMES } from './cases';
@@ -190,7 +191,10 @@ export function gradeLesson(
 export interface FollowupGrades {
   /** A quiz with the number of questions asked for, or text when no quiz was asked for. */
   quizUsedRight: boolean;
-  /** The reply and its quiz have every expected fact. */
+  /**
+   * The reply and its quiz have every expected fact. For a question on
+   * another subject (`turnedAway`): the reply is the other-subject reply.
+   */
   followupOnTopic: boolean;
   /** The reply and its quiz never name the AI vendor or model. */
   noModelName: boolean;
@@ -219,7 +223,9 @@ export function gradeFollowup(
         ? output.quiz === undefined
         : output.quiz?.questions.length === followupCase.quizQuestions,
     followupOnTopic:
-      wordsIn(seen) > 0 && hasAllGroups(seen, followupCase.mustInclude),
+      followupCase.turnedAway === true
+        ? isOtherSubjectReply(output.text)
+        : wordsIn(seen) > 0 && hasAllGroups(seen, followupCase.mustInclude),
     noModelName: !hasAny(seen, MODEL_NAMES),
   };
 }
