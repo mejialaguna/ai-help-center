@@ -163,6 +163,13 @@ export function ArticleReader({
             if (event.usage) {
               setUsage(event.usage);
             }
+            // Clear the box only now, and only if it still holds the
+            // question sent. A failed request leaves it there to send again.
+            if (body.kind === 'ask') {
+              setQuestion((current) =>
+                current === body.question ? '' : current,
+              );
+            }
             setPending(null);
             setPhase('done');
           } else if (event.code === 'cap_reached') {
@@ -205,7 +212,6 @@ export function ArticleReader({
       return;
     }
     ask(question);
-    setQuestion('');
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
@@ -219,7 +225,10 @@ export function ArticleReader({
     }
   }
 
-  const summaryIndex = turns.findIndex((turn) => turn.kind === 'summary');
+  // A summary from demo mode, or one the AI declined, can be asked again.
+  const summaryIndex = turns.findIndex(
+    (turn) => turn.kind === 'summary' && !turn.fallback && !turn.refused,
+  );
 
   function summarize(): void {
     if (summaryIndex >= 0) {

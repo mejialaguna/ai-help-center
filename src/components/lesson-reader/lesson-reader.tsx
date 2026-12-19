@@ -99,6 +99,7 @@ export function LessonReader({
   history = [],
   notice,
   favorite,
+  isAdmin = false,
   demoMode = false,
   turnstileSiteKey,
 }: {
@@ -111,6 +112,8 @@ export function LessonReader({
   notice?: ReactNode;
   /** Saved to the owner's favorites. Absent: no Save button. */
   favorite?: boolean;
+  /** The reader is an admin, from the server: a higher question limit. */
+  isAdmin?: boolean;
   /** True when no AI model is on (AI_PROVIDER=mock). */
   demoMode?: boolean;
   /** Cloudflare Turnstile site key for the account request form. */
@@ -251,7 +254,9 @@ export function LessonReader({
   const canAsk = lesson !== undefined && !canRewrite && !lesson.refused;
   // The lesson itself is one of the questions. The server counts the same
   // turns and refuses past the limit. An admin has a higher limit.
-  const questionLimit = lessonQuestionLimit(usage?.kind === 'admin');
+  // The server page says who the reader is, so the limit is right before
+  // /api/usage answers, and if it never does.
+  const questionLimit = lessonQuestionLimit(isAdmin || usage?.kind === 'admin');
   const questionsLeft = full
     ? 0
     : Math.max(0, questionLimit - 1 - followups.length);

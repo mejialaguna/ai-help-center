@@ -91,7 +91,7 @@ export default async function LessonPage({
 }: PageProps): Promise<ReactNode> {
   const { slug } = await params;
   // Learn is for signed-in accounts only.
-  await requireUser(`/learn/${slug}`);
+  const user = await requireUser(`/learn/${slug}`);
   const found = await load(slug);
   if (!found) {
     notFound();
@@ -121,6 +121,7 @@ export default async function LessonPage({
       history={history}
       notice={<SourceLine {...found} />}
       favorite={session.favorite}
+      isAdmin={user.role === 'admin'}
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
     />

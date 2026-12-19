@@ -256,6 +256,49 @@ describe('ArticleReader', () => {
     expect(mockedRequestAi).not.toHaveBeenCalled();
   });
 
+  it('asks for a new summary when the saved one came from demo mode or was declined', async () => {
+    respondWith([{ type: 'done', outcome }]);
+    const saved = {
+      kind: 'summary' as const,
+      question: null,
+      answer: 'Demo summary.',
+      citedParagraphs: [],
+    };
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          { ...saved, refused: false, fallback: true },
+          { ...saved, refused: true },
+        ]}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Summarize article' }),
+    );
+    expect(mockedRequestAi).toHaveBeenCalledWith(
+      { kind: 'summary', slug: article.slug },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'View summary' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the question in the box when the request fails', async () => {
+    respondWith([{ type: 'error', message: 'Too many requests.' }]);
+    render(<ArticleReader article={article} />);
+    const box = screen.getByLabelText('Ask a question about this article');
+
+    await userEvent.type(box, 'Who pays?{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many requests.',
+    );
+    expect(box).toHaveValue('Who pays?');
+  });
+
   it('asks a suggested question in one tap, then drops it from the list', async () => {
     respondWith([{ type: 'done', outcome }]);
     render(<ArticleReader article={article} />);

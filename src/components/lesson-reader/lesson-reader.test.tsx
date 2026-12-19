@@ -325,6 +325,39 @@ describe('LessonReader', () => {
     ).toHaveAttribute('href', '/learn');
   });
 
+  it('takes the admin limit from the page when the usage never loads', () => {
+    // beforeEach makes /api/usage fail, as when offline.
+    const asked: LessonTurn[] = Array.from(
+      { length: MAX_LESSON_FOLLOWUPS },
+      (_, index) => ({
+        kind: 'ask',
+        question: `Question ${index}?`,
+        answer: 'An answer.',
+        refused: false,
+        fallback: false,
+      }),
+    );
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn, ...asked]}
+        isAdmin
+      />,
+    );
+    expect(
+      screen.getByText(
+        new RegExp(
+          `^${MAX_ADMIN_LESSON_QUESTIONS - 1 - MAX_LESSON_FOLLOWUPS} of ${MAX_ADMIN_LESSON_QUESTIONS} questions left`,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Ask a follow-up question'),
+    ).toBeInTheDocument();
+  });
+
   it(`gives an admin ${MAX_ADMIN_LESSON_QUESTIONS} questions a lesson`, async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
