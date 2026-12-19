@@ -25,25 +25,68 @@ const MAX_AUTHOR_CHARS = 100;
 // point at it in place of the paragraph after it.
 const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, dt, dd';
 
+const MONTHS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec',
+];
+const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?';
+
+/** "2026-12-18" for a real calendar day. Undefined: no such day. */
+function calendarDay(
+  year: number,
+  month: number,
+  date: number,
+): string | undefined {
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== date
+  ) {
+    return undefined;
+  }
+  return parsed.toISOString().slice(0, 10);
+}
+
 /**
- * A publish date from page metadata, as the day the page gives (its own time
- * zone, so a late-evening story keeps its date). Undefined: no usable date.
+ * A publish date from page metadata, as the day the page gives. The day,
+ * month and year are read from the text itself, never through a time zone,
+ * so a late-evening story keeps its date on any server. Reads ISO 8601
+ * ("2026-12-18T23:30:00-05:00"), "18 Dec 2026" (as in "Fri, 18 Dec 2026
+ * 23:30:00 -0500") and "December 18, 2026". Undefined: none of those.
  */
 export function publishedDay(value: string | undefined): string | undefined {
   const text = value?.trim() ?? '';
-  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
-  if (day) {
-    const [, year, month, date] = day;
-    const parsed = new Date(`${year}-${month}-${date}T00:00:00Z`);
-    return Number.isNaN(parsed.getTime()) ||
-      parsed.toISOString().slice(0, 10) !== `${year}-${month}-${date}`
-      ? undefined
-      : `${year}-${month}-${date}`;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (iso) {
+    return calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   }
-  const time = Date.parse(text);
-  return Number.isNaN(time)
-    ? undefined
-    : new Date(time).toISOString().slice(0, 10);
+  const dayFirst = new RegExp(`\\b(\\d{1,2}) ${MONTH},? (\\d{4})\\b`, 'i').exec(
+    text,
+  );
+  if (dayFirst) {
+    const month = MONTHS.indexOf((dayFirst[2] ?? '').toLowerCase()) + 1;
+    return calendarDay(Number(dayFirst[3]), month, Number(dayFirst[1]));
+  }
+  const monthFirst = new RegExp(
+    `\\b${MONTH} (\\d{1,2}),? (\\d{4})\\b`,
+    'i',
+  ).exec(text);
+  if (monthFirst) {
+    const month = MONTHS.indexOf((monthFirst[1] ?? '').toLowerCase()) + 1;
+    return calendarDay(Number(monthFirst[3]), month, Number(monthFirst[2]));
+  }
+  return undefined;
 }
 
 function clean(text: string): string {

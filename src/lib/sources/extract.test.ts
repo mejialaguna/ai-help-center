@@ -83,9 +83,21 @@ describe('publishedDay', () => {
     expect(publishedDay('2026-12-18')).toBe('2026-12-18');
   });
 
-  it('reads other date formats, and refuses what is not a date', () => {
+  it('reads written dates as the page gives them, even late in the evening', () => {
     expect(publishedDay('Fri, 18 Dec 2026 12:00:00 GMT')).toBe('2026-12-18');
+    // 23:30 at -0500 is the next day in UTC; the page's day is kept.
+    expect(publishedDay('Fri, 18 Dec 2026 23:30:00 -0500')).toBe('2026-12-18');
+    expect(publishedDay('December 18, 2026')).toBe('2026-12-18');
+    expect(publishedDay('Dec. 18, 2026, 5:43 p.m. ET')).toBe('2026-12-18');
+    expect(publishedDay('Published 9 September 2026')).toBe('2026-09-09');
+  });
+
+  it('refuses what is not a real date', () => {
     expect(publishedDay('2026-02-30')).toBeUndefined();
+    expect(publishedDay('February 30, 2026')).toBeUndefined();
+    // Date.parse would read these as made-up dates.
+    expect(publishedDay('1')).toBeUndefined();
+    expect(publishedDay('Room 12')).toBeUndefined();
     expect(publishedDay('last week')).toBeUndefined();
     expect(publishedDay('')).toBeUndefined();
     expect(publishedDay(undefined)).toBeUndefined();
