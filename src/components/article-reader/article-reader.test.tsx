@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { articles } from '@/content/articles';
@@ -144,6 +144,173 @@ describe('ArticleReader', () => {
       expect.any(Function),
       expect.any(AbortSignal),
     );
+  });
+
+  it('marks the paragraph the browser voice is reading', async () => {
+    const speak = jest.fn();
+    Object.defineProperty(window, 'speechSynthesis', {
+      value: {
+        speak,
+        cancel: jest.fn(),
+        getVoices: () => [],
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+      },
+      configurable: true,
+    });
+    class Utterance {
+      onend: (() => void) | null = null;
+      constructor(public text: string) {}
+    }
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      value: Utterance,
+      configurable: true,
+    });
+    try {
+      render(<ArticleReader article={article} />);
+      const first = screen.getByRole('listitem', { name: 'Paragraph 1' });
+      expect(first).not.toHaveAttribute('aria-current');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Listen to this article' }),
+      );
+      expect(first).toHaveAttribute('aria-current', 'true');
+
+      // Read on until the voice reaches the second paragraph.
+      const second = screen.getByRole('listitem', { name: 'Paragraph 2' });
+      for (let i = 0; i < 20 && !second.hasAttribute('aria-current'); i += 1) {
+        const last = speak.mock.calls.at(-1)?.[0] as Utterance | undefined;
+        act(() => last?.onend?.());
+      }
+      expect(second).toHaveAttribute('aria-current', 'true');
+      expect(first).not.toHaveAttribute('aria-current');
+    } finally {
+      Reflect.deleteProperty(window, 'speechSynthesis');
+      Reflect.deleteProperty(window, 'SpeechSynthesisUtterance');
+    }
+  });
+
+  describe('with the browser voice', () => {
+    const speak = jest.fn();
+    class Utterance {
+      onend: (() => void) | null = null;
+      constructor(public text: string) {}
+    }
+
+    beforeEach(() => {
+      speak.mockClear();
+      window.localStorage.clear();
+      Object.defineProperty(window, 'speechSynthesis', {
+        value: {
+          speak,
+          cancel: jest.fn(),
+          getVoices: () => [],
+          addEventListener: jest.fn(),
+          removeEventListener: jest.fn(),
+        },
+        configurable: true,
+      });
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+        value: Utterance,
+        configurable: true,
+      });
+      Object.defineProperty(window, 'matchMedia', {
+        value: () => ({ matches: false }),
+        configurable: true,
+      });
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'speechSynthesis');
+      Reflect.deleteProperty(window, 'SpeechSynthesisUtterance');
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    /** Reads on until the voice is in paragraph `n` (counted from 1). */
+    function readTo(n: number): HTMLElement {
+      const target = screen.getByRole('listitem', { name: `Paragraph ${n}` });
+      for (let i = 0; i < 60 && !target.hasAttribute('aria-current'); i += 1) {
+        const last = speak.mock.calls.at(-1)?.[0] as Utterance | undefined;
+        act(() => last?.onend?.());
+      }
+      expect(target).toHaveAttribute('aria-current', 'true');
+      return target;
+    }
+
+    /** Puts `element` at `top` to `top + 100` on the screen. */
+    function at(element: HTMLElement, top: number): void {
+      element.getBoundingClientRect = () =>
+        ({ top, bottom: top + 100 }) as DOMRect;
+    }
+
+    it('scrolls to the next paragraph the voice reads when the reader was following', async () => {
+      render(<ArticleReader article={article} />);
+      const first = screen.getByRole('listitem', { name: 'Paragraph 1' });
+      const second = screen.getByRole('listitem', { name: 'Paragraph 2' });
+      at(first, 100);
+      at(second, innerHeight + 100);
+      second.scrollIntoView = jest.fn();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Listen to this article' }),
+      );
+
+      readTo(2);
+      expect(second.scrollIntoView).toHaveBeenCalledWith({
+        block: 'center',
+        behavior: 'smooth',
+      });
+    });
+
+    it('leaves a reader who scrolled away where they are', async () => {
+      render(<ArticleReader article={article} />);
+      const first = screen.getByRole('listitem', { name: 'Paragraph 1' });
+      const second = screen.getByRole('listitem', { name: 'Paragraph 2' });
+      at(first, -500);
+      at(second, innerHeight + 100);
+      second.scrollIntoView = jest.fn();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Listen to this article' }),
+      );
+
+      readTo(2);
+      expect(second.scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it('keeps the cited mark on a paragraph the voice is reading', async () => {
+      respondWith([{ type: 'done', outcome }]);
+      render(<ArticleReader article={article} />);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Listen to this article' }),
+      );
+      const fourth = readTo(4);
+      expect(fourth).toHaveAttribute('data-reading', 'true');
+
+      await userEvent.type(
+        screen.getByLabelText('Ask a question about this article'),
+        'When do reminders stop?',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Show paragraph 4' }),
+      );
+      // Cited wins over the paler reading mark; the voice's place stays told.
+      expect(fourth).toHaveAttribute('data-active', 'true');
+      expect(fourth).toHaveAttribute('data-reading', 'false');
+      expect(fourth).toHaveAttribute('aria-current', 'true');
+    });
+  });
+
+  it("plays a page's own recording", () => {
+    render(
+      <ArticleReader
+        article={{ ...article, audio: 'https://cdn.example.com/a.mp3' }}
+      />,
+    );
+    expect(screen.getByText('Audio from cdn.example.com')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Listen to this article' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Article audio')).toBeInTheDocument();
   });
 
   it('tells the reader when the answer is a fallback', async () => {
