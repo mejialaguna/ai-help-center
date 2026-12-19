@@ -162,24 +162,23 @@ describe('runAi', () => {
     expect(outcome.answered).toBe(false);
   });
 
-  it('keeps teachers and letter case apart in the lesson cache, but not runs of spaces', async () => {
+  it('keeps teachers apart in the lesson cache, but not letter case or spacing', async () => {
     const provider = fakeProvider(async () => result());
     const lesson = {
       kind: 'lesson',
       level: 'adult',
       teacher: 'general',
-      subject: 'Explain My  File',
+      subject: 'Neutron  Stars',
     } as const;
     await runAi(lesson, { provider });
-    await runAi({ ...lesson, teacher: 'english' }, { provider });
-    await runAi({ ...lesson, subject: 'Explain my  file' }, { provider });
-    expect(provider.run).toHaveBeenCalledTimes(3);
-    // Same words and case, other spacing: served from the cache.
+    await runAi({ ...lesson, teacher: 'science' }, { provider });
+    expect(provider.run).toHaveBeenCalledTimes(2);
+    // Same words, other case and spacing: served from the cache.
     const again = await runAi(
-      { ...lesson, subject: ' Explain My File ' },
+      { ...lesson, subject: '  neutron   STARS ' },
       { provider },
     );
-    expect(provider.run).toHaveBeenCalledTimes(3);
+    expect(provider.run).toHaveBeenCalledTimes(2);
     expect(again.cached).toBe(true);
   });
 

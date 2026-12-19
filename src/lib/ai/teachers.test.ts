@@ -103,7 +103,8 @@ describe.each(TEACHERS)('%s teacher', (teacher) => {
       `Teacher: ${TEACHER_NAMES[teacher]}`,
     ]);
     expect(system).toContain('ASD-STE100');
-    expect(system).toContain('byte-exact');
+    expect(system).toContain('no numbered or bulleted lists');
+    expect(system).toContain('Stay within the word limit');
     expect(system).toContain('safe activities');
   });
 });

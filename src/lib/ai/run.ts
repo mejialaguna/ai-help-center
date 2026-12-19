@@ -30,13 +30,13 @@ function cacheKey(
     case 'followup':
       return null;
     case 'lesson':
-      // Case can change a command or a quoted string, so it is kept. Runs of
-      // spaces change nothing: "black  holes" shares "black holes"'s lesson.
+      // A subject is prose: "Black holes" and "black  holes" share one paid
+      // lesson. Each teacher writes its own.
       return [
         ...start,
         task.level,
         task.teacher ?? 'general',
-        task.subject.trim().replace(/\s+/g, ' '),
+        normalized(task.subject),
       ].join('|');
     case 'summary':
       return [...start, task.article.slug, ''].join('|');

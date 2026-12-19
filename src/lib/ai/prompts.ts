@@ -47,8 +47,11 @@ export const LESSON_MAX_WORDS = 250;
  * under it (live eval, 2026-12-19).
  */
 export const LESSON_TARGET_WORDS = 200;
-/** Prose target for a short reply. The teacher prompt defines exceptions. */
-export const FOLLOWUP_MAX_WORDS = 50;
+/**
+ * The most a chat reply may be, whatever the learner asks for: a public demo
+ * must not write a 2,000-word essay on request. A quiz uses the tool.
+ */
+export const FOLLOWUP_MAX_WORDS = 120;
 
 /**
  * The most requests one lesson takes: the lesson itself and its follow-up
@@ -113,7 +116,7 @@ Subject: ${task.subject}`;
 
 /** A follow-up message, after the lesson and the chat so far. */
 export function followupPrompt(level: LessonLevel, question: string): string {
-  return `${levelLine(level)} For a quiz or test, use the ${QUIZ_TOOL_NAME} tool. Otherwise answer this message. Aim for at most ${FOLLOWUP_MAX_WORDS} words of prose unless a length exception applies:
+  return `${levelLine(level)} For a quiz or test, use the ${QUIZ_TOOL_NAME} tool. Otherwise answer this message in at most ${FOLLOWUP_MAX_WORDS} words, even if it asks for more:
 
 ${question}`;
 }
