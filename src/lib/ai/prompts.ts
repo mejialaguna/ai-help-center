@@ -40,6 +40,12 @@ export function isAbstention(text: string): boolean {
 }
 
 export const LESSON_MAX_WORDS = 250;
+/**
+ * The length the prompt asks for. Below the limit on purpose: asked for "at
+ * most 250", the model wrote 251 to 268 words in 13 of 33 lessons
+ * (live eval, 2026-12-18).
+ */
+export const LESSON_TARGET_WORDS = 200;
 export const FOLLOWUP_MAX_WORDS = 120;
 
 /**
@@ -85,7 +91,7 @@ Write the way a patient teacher talks:
 - Use short paragraphs. Start with the main idea, then build on it.
 - Give one concrete example the learner can picture.
 - Say "is" and "has". Do not puff things up with words such as "pivotal", "crucial", or "a testament to".
-- Do not use headings, lists, tables, or markdown. Write plain paragraphs.
+- Do not use headings, lists, tables, or markdown. Do not use bold or italics: no asterisks or underscores around words. The page shows plain text, so they would show as symbols. Write plain paragraphs.
 
 Be accurate. If experts disagree, or you are not sure of a fact, say so in plain words. Do not make up numbers, names, dates, or quotes.
 
@@ -113,7 +119,7 @@ function levelLine(level: LessonLevel): string {
 export function lessonPrompt(
   task: Pick<LessonTask, 'subject' | 'level'>,
 ): string {
-  return `${levelLine(task.level)} Teach the subject below in at most ${LESSON_MAX_WORDS} words.
+  return `${levelLine(task.level)} Teach the subject below in about ${LESSON_TARGET_WORDS} words. Never go over ${LESSON_MAX_WORDS} words.
 
 Subject: ${task.subject}`;
 }
