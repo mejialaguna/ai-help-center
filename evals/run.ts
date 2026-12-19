@@ -5,6 +5,7 @@
  *
  *   npm run eval                      mock provider, free
  *   AI_PROVIDER=anthropic npm run eval -- --reps 3      real model, costs money
+ *   AI_PROVIDER=anthropic npm run eval -- --only <id,id>   just these cases, for cents
  *   npm run eval -- --check           fail if a score drops below the baseline
  *   npm run eval -- --update-baseline
  *
@@ -24,6 +25,7 @@ import type { AiOutcome, AiTask, ArticleTask } from '@/lib/ai/types';
 
 import { cases, followupCases, lessonCases } from './cases';
 import { grade, gradeFollowup, gradeLesson } from './graders';
+import { selectJobs } from './select';
 
 import type { EvalCase, FollowupCase, LessonCase } from './cases';
 import type { FollowupGrades, Grades, LessonGrades } from './graders';
@@ -74,6 +76,11 @@ function option(name: string, fallback: number): number {
   const index = process.argv.indexOf(`--${name}`);
   const value = index === -1 ? NaN : Number(process.argv[index + 1]);
   return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function textOption(name: string): string | null {
+  const index = process.argv.indexOf(`--${name}`);
+  return index === -1 ? null : (process.argv[index + 1] ?? '');
 }
 
 function print(line: string): void {
@@ -204,11 +211,20 @@ async function main(): Promise<void> {
 
   const rows: Row[] = [];
   const errors: ErrorRow[] = [];
-  const jobs = [
-    ...cases.map(articleJob),
-    ...lessonCases.map(lessonJob),
-    ...followupCases.map(followupJob),
-  ];
+  const only = textOption('only');
+  if (only !== null && (flag('check') || flag('update-baseline'))) {
+    throw new Error(
+      '--only runs a part of the set: it cannot check or set a baseline.',
+    );
+  }
+  const jobs = selectJobs(
+    [
+      ...cases.map(articleJob),
+      ...lessonCases.map(lessonJob),
+      ...followupCases.map(followupJob),
+    ],
+    only,
+  );
 
   for (const job of jobs) {
     const { task } = job;
@@ -273,7 +289,7 @@ async function main(): Promise<void> {
   const markdown = [
     `# Eval results: ${summary.model} (lessons: ${summary.lessonModel})`,
     '',
-    `${summary.cases} cases x ${reps} rep(s). ${summary.scoredRows} scored, ${summary.errors} errors, ${summary.truncated} cut short, ${summary.refused} declined, ${summary.servedByOtherModel} served by another model.`,
+    `${only === null ? '' : `Only: ${jobs.map((job) => job.id).join(', ')}. `}${summary.cases} cases x ${reps} rep(s). ${summary.scoredRows} scored, ${summary.errors} errors, ${summary.truncated} cut short, ${summary.refused} declined, ${summary.servedByOtherModel} served by another model.`,
     '',
     '| Metric | Score |',
     '| --- | --- |',
@@ -295,7 +311,14 @@ async function main(): Promise<void> {
     '',
   ].join('\n');
 
-  const outDir = path.join(here, 'results', provider.name);
+  // A part of the set goes to its own folder, so the last full run's
+  // results stay.
+  const outDir = path.join(
+    here,
+    'results',
+    provider.name,
+    ...(only === null ? [] : ['only']),
+  );
   mkdirSync(outDir, { recursive: true });
   const jsonl = (items: unknown[]): string =>
     items.map((item) => `${JSON.stringify(item)}\n`).join('');
