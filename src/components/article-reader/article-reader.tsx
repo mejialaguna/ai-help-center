@@ -33,6 +33,19 @@ export interface ReaderTurn {
   fallback?: boolean;
 }
 
+/**
+ * "Dec 18, 2026" for "2026-12-18". Read in UTC, so the day stays the one the
+ * page gave, and the server and the browser render the same text.
+ */
+function dayLabel(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 function formatCost(outcome: AiOutcome): string {
   if (outcome.cached) {
     return 'no cost (cached)';
@@ -327,6 +340,22 @@ export function ArticleReader({
           {article.intro !== '' && (
             <p className='mb-2 text-lg leading-[1.55] text-[#54525e] max-[700px]:text-base'>
               {article.intro}
+            </p>
+          )}
+          {(article.author !== undefined ||
+            article.published !== undefined) && (
+            <p className='text-sm text-dim'>
+              {article.author !== undefined && <>By {article.author}</>}
+              {article.author !== undefined &&
+                article.published !== undefined && <> · </>}
+              {article.published !== undefined && (
+                <>
+                  Published{' '}
+                  <time dateTime={article.published}>
+                    {dayLabel(article.published)}
+                  </time>
+                </>
+              )}
             </p>
           )}
           {article.updated && (

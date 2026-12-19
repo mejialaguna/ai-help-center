@@ -62,6 +62,25 @@ describe('help sessions', () => {
     ).toBeUndefined();
   });
 
+  it("keeps a web page's writer and publish day, and only when found", async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const page = await createSession(
+      db,
+      owner,
+      { ...DOCUMENT, author: 'Jane Doe', published: '2026-12-18' },
+      { kind: 'url', url: 'https://news.example.com/committee' },
+    );
+    expect(
+      (await getSession(db, page.article.slug, owner))?.article,
+    ).toMatchObject({ author: 'Jane Doe', published: '2026-12-18' });
+
+    const paste = await createSession(db, owner, DOCUMENT, { kind: 'text' });
+    const pasted = (await getSession(db, paste.article.slug, owner))?.article;
+    expect(pasted).not.toHaveProperty('author');
+    expect(pasted).not.toHaveProperty('published');
+  });
+
   it('keeps a user session 30 days and a visitor session 24 hours', async () => {
     const db = await getDb();
     const now = new Date('2026-12-18T12:00:00Z');

@@ -11,12 +11,40 @@ export interface ExtractedDocument {
   truncated: boolean;
   /** Length of the whole text before the limit, joined as the model sees it. */
   totalChars: number;
+  /** Who wrote the page, from its metadata. Absent: not found. */
+  author?: string;
+  /** The day the page was published, as YYYY-MM-DD. Absent: not found. */
+  published?: string;
 }
 
 const MAX_TITLE_CHARS = 100;
+const MAX_AUTHOR_CHARS = 100;
 
-const BLOCKS =
-  'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, dt, dd, figcaption';
+// No figcaption: a photo's caption and credit ("Name / Staff Photographer")
+// are not article text, and a credit line with no full stop made a citation
+// point at it in place of the paragraph after it.
+const BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th, dt, dd';
+
+/**
+ * A publish date from page metadata, as the day the page gives (its own time
+ * zone, so a late-evening story keeps its date). Undefined: no usable date.
+ */
+export function publishedDay(value: string | undefined): string | undefined {
+  const text = value?.trim() ?? '';
+  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (day) {
+    const [, year, month, date] = day;
+    const parsed = new Date(`${year}-${month}-${date}T00:00:00Z`);
+    return Number.isNaN(parsed.getTime()) ||
+      parsed.toISOString().slice(0, 10) !== `${year}-${month}-${date}`
+      ? undefined
+      : `${year}-${month}-${date}`;
+  }
+  const time = Date.parse(text);
+  return Number.isNaN(time)
+    ? undefined
+    : new Date(time).toISOString().slice(0, 10);
+}
 
 function clean(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -53,6 +81,9 @@ export function htmlToParagraphs(html: string): string[] {
   const { document } = parseHTML(
     `<!DOCTYPE html><html><body>${html}</body></html>`,
   );
+  for (const caption of document.querySelectorAll('figcaption')) {
+    caption.remove();
+  }
   const paragraphs: string[] = [];
   for (const element of document.querySelectorAll(BLOCKS)) {
     if (element.querySelector(BLOCKS)) {
@@ -85,7 +116,14 @@ export async function extractFromHtml(
     [heading, clean(result.title ?? '')].find(
       (candidate) => candidate !== '' && candidate.length <= MAX_TITLE_CHARS,
     ) ?? new URL(url).hostname;
-  return { title, ...limited };
+  const author = clean(result.author ?? '');
+  const published = publishedDay(result.published);
+  return {
+    title,
+    ...limited,
+    ...(author !== '' && author.length <= MAX_AUTHOR_CHARS ? { author } : {}),
+    ...(published ? { published } : {}),
+  };
 }
 
 /**

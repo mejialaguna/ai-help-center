@@ -4,6 +4,7 @@ import {
   extractFromText,
   htmlToParagraphs,
   limitParagraphs,
+  publishedDay,
 } from './extract';
 
 describe('extractFromText', () => {
@@ -57,6 +58,38 @@ describe('htmlToParagraphs', () => {
       ),
     ).toEqual(['Plans', 'Free: 10 reminders', 'Pro']);
   });
+
+  it('leaves out photo captions and credits', () => {
+    expect(
+      htmlToParagraphs(
+        '<p>The mayor named a committee.</p><figure><img src="a.jpg"><figcaption><p>The mayor speaks.</p><p>Jane Doe / Staff Photographer</p></figcaption></figure><p>It has 14 members.</p>',
+      ),
+    ).toEqual(['The mayor named a committee.', 'It has 14 members.']);
+  });
+
+  it('keeps a code sample inside a figure', () => {
+    expect(
+      htmlToParagraphs(
+        '<figure><pre>npm run build</pre><figcaption>Build it</figcaption></figure>',
+      ),
+    ).toEqual(['npm run build']);
+  });
+});
+
+describe('publishedDay', () => {
+  it('keeps the day the page gives, in its own time zone', () => {
+    // 23:30 in New York is the next day in UTC; the page's day is kept.
+    expect(publishedDay('2026-12-18T23:30:00-05:00')).toBe('2026-12-18');
+    expect(publishedDay('2026-12-18')).toBe('2026-12-18');
+  });
+
+  it('reads other date formats, and refuses what is not a date', () => {
+    expect(publishedDay('Fri, 18 Dec 2026 12:00:00 GMT')).toBe('2026-12-18');
+    expect(publishedDay('2026-02-30')).toBeUndefined();
+    expect(publishedDay('last week')).toBeUndefined();
+    expect(publishedDay('')).toBeUndefined();
+    expect(publishedDay(undefined)).toBeUndefined();
+  });
 });
 
 describe('extractFromHtml', () => {
@@ -87,5 +120,26 @@ describe('extractFromHtml', () => {
       /Sign in to your account/,
     );
     expect(document.paragraphs.join(' ')).not.toMatch(/All rights reserved/);
+    // No byline in the page: none is made up.
+    expect(document.author).toBeUndefined();
+    expect(document.published).toBeUndefined();
+  });
+
+  it("reads the page's writer and publish day from its metadata", async () => {
+    const html = `<!DOCTYPE html><html><head><title>Committee named</title>
+        <meta name="author" content="Jane Doe">
+        <meta property="article:published_time" content="2026-12-18T17:43:26-05:00">
+      </head>
+      <body><main><article>
+        <h1>Committee named</h1>
+        <p>The mayor on Friday named the 14 members of a review committee.</p>
+        <p>The committee will report its findings to the mayor next year.</p>
+      </article></main></body></html>`;
+    const document = await extractFromHtml(
+      html,
+      'https://news.example.com/committee',
+    );
+    expect(document.author).toBe('Jane Doe');
+    expect(document.published).toBe('2026-12-18');
   });
 });
