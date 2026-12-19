@@ -26,9 +26,29 @@
   --color-cyan-rule: #9ed6f0;
   --color-process-yellow: #ffed00;
   --color-error: #b3261e;
+
+  /*
+   * The softer look of the site header and My sessions (2026-12): Georgia
+   * headings, a system sans for controls, rounded corners and pale lines.
+   */
+  --font-display: Georgia, 'Times New Roman', serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+  --color-night: #18171c;
+  --color-dim: #62616c;
+  --color-line: #e2e1e6;
+  --color-rose: #dc006e;
+  --color-rose-ink: #bd005e;
+  --color-rose-tint: #ffebf4;
+  --color-danger: #b72832;
 }
 
 @layer base {
+  /* The sticky header covers the top of the page: a jump to a paragraph or
+     a heading stops below it. */
+  html {
+    scroll-padding-top: 96px;
+  }
+
   :focus-visible {
     outline: 3px solid var(--color-magenta);
     outline-offset: 3px;

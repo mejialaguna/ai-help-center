@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="294" height="146" viewBox="0 0 330 164" fill="none">
+<defs><path id="dashSpark" d="M0-15Q1-1 12 0Q1 1 0 15Q-1 1-12 0Q-1-1 0-15Z"/><pattern id="monitorShade" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke="#111" stroke-width="1.5"/></pattern></defs>
+<g fill="#dc006e"><use href="#dashSpark" transform="translate(262 38) scale(1.08)"/><use href="#dashSpark" transform="translate(58 72) scale(.74)"/><use href="#dashSpark" transform="translate(107 18) scale(.4)"/></g>
+<g fill="#141318"><use href="#dashSpark" transform="translate(278 58) scale(.47)"/><use href="#dashSpark" transform="translate(63 35) scale(.53)"/><circle cx="36" cy="83" r="1.7"/><circle cx="293" cy="76" r="1.6"/><circle cx="239" cy="20" r="1.5"/></g>
+<g stroke="#19181c" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1">
+<path d="M9 104C31 132 74 112 62 102C47 90 26 117 68 127Q90 132 121 115M224 118C281 136 303 89 281 92C260 94 273 128 321 104" stroke-dasharray="2 5" stroke-width="1.4"/>
+<path d="M77 133Q174 114 267 126L214 140L109 143Z" fill="url(#monitorShade)" stroke="none"/>
+<g transform="rotate(-7 167 82)">
+<rect x="93" y="32" width="148" height="92" rx="8" fill="#16151a"/>
+<rect x="89" y="29" width="148" height="91" rx="7" fill="white"/>
+<path d="M89 44H237M97 37h1m6 0h1m6 0h1"/>
+<path d="M104 104h121M108 104V87h16v17M137 104V77h16v27M166 104V83h16v21M195 104V63h16v41" fill="url(#monitorShade)" stroke-width="1.7"/>
+<path d="m111 75 32-14 31 11 34-19" stroke="white" stroke-width="7"/>
+<path d="m111 75 32-14 31 11 34-19" stroke="#dc006e" stroke-width="3.5"/>
+<g fill="#ffb7d9" stroke="#d60069" stroke-width="2.5"><circle cx="111" cy="75" r="3"/><circle cx="143" cy="61" r="3"/><circle cx="174" cy="72" r="3"/><circle cx="208" cy="53" r="3"/></g>
+<path d="M75 117h177l-3 7q-2 5-13 5H89q-9 0-11-5Z" fill="#151419"/>
+<path d="M75 116h177q-2 8-11 8H86q-9 0-11-8Z" fill="#fff"/>
+<path d="M145 117q1 4 6 4h24q5 0 6-4Z" fill="#16151a"/>
+</g>
+<path d="m80 55-10-4m12-2-7-8m172 25 10-6m-8 12 14-1"/>
+</g></svg>

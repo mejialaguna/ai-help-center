@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="294" height="146" viewBox="0 0 330 164" fill="none">
+<defs><path id="startStar" d="M0-15Q1-1 12 0Q1 1 0 15Q-1 1-12 0Q-1-1 0-15Z"/>
+<pattern id="startShade" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke="#16151a" stroke-width="1.4"/></pattern></defs>
+<g fill="#dd0072"><use href="#startStar" transform="translate(268 38) scale(.95)"/><use href="#startStar" transform="translate(54 70) scale(.8)"/><use href="#startStar" transform="translate(117 22) scale(.47)"/></g>
+<g fill="#17161b"><use href="#startStar" transform="translate(284 56) scale(.46)"/><use href="#startStar" transform="translate(66 36) scale(.43)"/><circle cx="32" cy="82" r="1.6"/><circle cx="302" cy="88" r="1.6"/><circle cx="246" cy="23" r="1.5"/></g>
+<g stroke="#19181d" stroke-linecap="round" stroke-linejoin="round">
+<path d="M7 101c26 32 74 15 54 4-18-10-29 23 16 25 29 1 44-7 63-13M234 127c52 8 71-40 48-36-19 4-8 37 40 11" stroke-width="1.4" stroke-dasharray="2 5"/>
+<path d="M76 133q112-16 188-1l-51 11-106-3Z" fill="url(#startShade)" stroke="none"/>
+<g transform="rotate(-9 154 88)" stroke-width="2.2">
+<rect x="86" y="38" width="145" height="94" rx="8" fill="#18171c"/>
+<rect x="82" y="34" width="145" height="94" rx="8" fill="white"/>
+<path d="M82 52h145m-135-9h1m6 0h1m6 0h1" stroke-width="2.4"/>
+<rect x="98" y="67" width="36" height="42" rx="3" fill="#ffe3f2"/>
+<path d="M104 100l8-11 5 5 5-7 7 13Z" fill="#ec2381" stroke-width="1.7"/>
+<circle cx="111" cy="78" r="4" fill="#fff" stroke-width="1.6"/>
+<path d="M147 70h42" stroke-width="5"/><path d="M147 84h62m-62 11h52m-52 11h37" stroke-width="2"/>
+</g>
+<g transform="rotate(9 220 54)">
+<path d="M196 18H243C271 18 271 72 242 72H224L202 86L205 72H196C164 68 165 21 196 18Z" fill="#17161b" stroke-width="2.4"/>
+<path d="M193 14H240C268 14 268 68 239 68H221L199 82L202 68H193C161 64 162 17 193 14Z" fill="#ea0074" stroke-width="2.5"/>
+<g fill="white" stroke="none"><use href="#startStar" transform="translate(214 41) scale(1.25)"/><use href="#startStar" transform="translate(232 31) scale(.45)"/></g>
+</g>
+<path d="M76 62 66 56M75 70l-9 1m174 22 12-7m-11 14 14-2m-85-74-5-9m11 4-1-9" stroke-width="2"/>
+</g></svg>

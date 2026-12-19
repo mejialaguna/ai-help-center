@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 116" width="196" height="116" fill="none">
+<defs><path id="keyStar" d="M0-11Q1-1 9 0Q1 1 0 11Q-1 1-9 0Q-1-1 0-11Z"/>
+<pattern id="keyHatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke="#17171a" stroke-width="1.2"/></pattern></defs>
+<g fill="#df006e"><use href="#keyStar" transform="translate(151 21) scale(1.23)"/><use href="#keyStar" transform="translate(27 59) scale(.78)"/><circle cx="137" cy="8" r="1.6"/></g>
+<g fill="#161519"><use href="#keyStar" transform="translate(167 36) scale(.54)"/><use href="#keyStar" transform="translate(49 21) scale(.57)"/><circle cx="13" cy="48" r="1.6"/><circle cx="117" cy="20" r="1.6"/></g>
+<g stroke="#18171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M4 78C25 96 46 74 35 70C21 65 12 106 73 95M134 85C171 103 187 51 169 60Q156 69 191 87" stroke-dasharray="1.8 5" stroke-width="1.45"/>
+<path d="M39 98Q87 89 162 93Q140 107 70 106Z" stroke="none" fill="url(#keyHatch)"/>
+<g transform="rotate(-11 83 62)">
+<path d="M59 51V35a24 24 0 0 1 48 0v16H97V35a14 14 0 0 0-28 0v16Z" fill="white"/>
+<path d="M64 33Q66 20 77 17M102 33v7" stroke-width="1.2"/>
+<rect x="51" y="48" width="70" height="50" rx="8" fill="#18171b"/>
+<rect x="47" y="44" width="70" height="50" rx="8" fill="white"/>
+<path d="m54 57 0-4 5-1M54 83v4h9" stroke-width="1.4"/>
+<path d="M78 72a8 8 0 1 1 8 0l2 10H76Z" fill="#18171b"/>
+</g>
+<g transform="rotate(-38 131 73)"><path d="M131 65a17 17 0 1 1 0 16h-13v8h-8v-8h-6v5h-8V72l7-7Z" fill="#18171b"/><path d="M131 62a17 17 0 1 1 0 16h-13v8h-8v-8h-6v5h-8V69l7-7Z" fill="#ef107c"/><circle cx="151" cy="70" r="5" fill="white"/><path d="M105 68h23" stroke-width="1.6"/></g>
+<path d="M43 46l-10-4m14-2-6-8m80 4 10-5m-7 12 13-1" stroke-width="2"/>
+</g></svg>

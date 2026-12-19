@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 164" fill="none">
+<defs>
+<path id="star" d="M0-15 Q1-1 12 0 Q1 1 0 15 Q-1 1-12 0 Q-1-1 0-15Z"/>
+<pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M0 4 4 0" stroke="#151416" stroke-width="1.2"/></pattern>
+</defs>
+<g fill="#de006e">
+<use href="#star" transform="translate(264 45) scale(1.04)"/>
+<use href="#star" transform="translate(61 82) scale(.7)"/>
+<use href="#star" transform="translate(143 24) scale(.48)"/>
+</g>
+<g fill="#161518">
+<use href="#star" transform="translate(281 62) scale(.53)"/>
+<use href="#star" transform="translate(47 63) scale(.38)"/>
+<use href="#star" transform="translate(241 20) scale(.42)"/>
+<circle cx="75" cy="29" r="1.6"/><circle cx="298" cy="80" r="1.6"/><circle cx="117" cy="20" r="1.3"/>
+</g>
+<g stroke="#19181c" stroke-linecap="round" stroke-linejoin="round">
+<path d="M8 99C20 123 58 127 67 115C79 98 40 99 45 118C50 143 116 134 139 118M246 126C297 117 309 93 291 90C272 87 272 124 323 101" stroke-dasharray="2 5" stroke-width="1.4"/>
+<g transform="rotate(-8 166 84)">
+<path d="M54 115Q152 105 281 106Q286 114 202 123L123 125Z" stroke="none" fill="url(#hatch)"/>
+<path d="M57 50Q121 39 148 65Q184 42 244 50L275 115Q202 107 179 127Q165 131 158 125Q128 108 86 115Z" fill="#161518" stroke-width="2.2"/>
+<path d="M61 48Q120 39 149 64Q179 44 240 47L269 111Q211 103 175 124Q166 126 161 122Q130 104 89 111Z" fill="#fff" stroke-width="1.6"/>
+<path d="M65 44Q126 35 149 64Q182 40 235 42L263 106Q207 100 171 121Q134 101 90 107Z" fill="#fff" stroke-width="1.5"/>
+<path d="M70 40Q124 31 149 63Q180 37 233 37L256 101Q204 98 171 119Q135 96 94 102Z" fill="#fff" stroke-width="1.55"/>
+<path d="M75 32Q123 25 149 61Q173 28 226 31L248 96Q194 92 171 117Q134 87 98 96Z" fill="white" stroke-width="2"/>
+<path d="M149 61 171 117Q155 99 149 61Z" fill="#17161b" stroke-width="1.4"/>
+<path d="M141 55Q151 84 166 111M139 56Q149 84 161 106M152 60Q160 87 172 113M155 58Q164 84 173 106" stroke-width=".85"/>
+<path d="M91 44Q116 40 134 54M93 49Q117 45 136 59M95 54Q117 51 129 58M99 65Q122 61 144 76M101 70Q125 66 146 81M103 75Q125 71 148 86M105 80Q122 77 136 84M164 61Q183 43 217 43M166 66Q186 48 219 48M168 71Q180 60 197 56M172 81Q193 64 224 65M174 86Q193 69 226 70M176 91Q194 75 228 75M178 96Q192 84 210 82" stroke-width="1.35"/>
+<path d="M120 94Q128 93 136 96L115 138L110 126L97 129Z" fill="#f1097d" stroke-width="1.7"/>
+<path d="M120 95Q127 93 135 96L130 101L117 101Z" fill="#19181c" stroke="none"/>
+<path d="M140 112Q153 115 164 122M182 118Q201 106 233 107M184 113Q211 101 237 104M96 98L104 98M237 99L252 100" stroke-width="1"/>
+</g>
+<path d="M159 41 167 24M153 39 152 32M166 44 175 38M78 90 69 86M81 86 75 79M271 76 281 73" stroke-width="1.9"/>
+</g></svg>
