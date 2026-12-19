@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { requestAi } from '@/lib/ai/client';
@@ -232,6 +232,35 @@ describe('LessonReader', () => {
     // One request: the paid answer still streaming is not cancelled.
     expect(mockedRequestAi).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Lava is')).toBeInTheDocument();
+  });
+
+  it('keeps text typed while the answer streamed', async () => {
+    let finish: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Lava is' });
+      await new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({ type: 'done', outcome: { ...outcome, text: 'Hot.' } });
+          resolve();
+        };
+      });
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        level='teen'
+        history={[lessonTurn]}
+      />,
+    );
+    const box = screen.getByLabelText('Ask a follow-up question');
+    await userEvent.type(box, 'What is lava?{Enter}');
+    expect(await screen.findByText('Lava is')).toBeInTheDocument();
+    await userEvent.type(box, ' And ash?');
+
+    await act(async () => finish());
+    expect(await screen.findByText('Hot.')).toBeInTheDocument();
+    expect(box).toHaveValue('What is lava? And ash?');
   });
 
   it('moves focus to the question box when a one-tap follow-up is used', async () => {

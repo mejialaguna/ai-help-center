@@ -168,10 +168,13 @@ export function LessonReader({
             if (event.usage) {
               setUsage(event.usage);
             }
-            // A one-tap follow-up ("Quiz me") leaves a half-typed question
-            // alone.
-            if (body.kind === 'followup' && body.question === question) {
-              setQuestion('');
+            // Clear the box only if it still holds the question sent. A
+            // one-tap follow-up ("Quiz me"), or text typed while the answer
+            // streamed, stays.
+            if (body.kind === 'followup') {
+              setQuestion((current) =>
+                current === body.question ? '' : current,
+              );
             }
             setPhase('done');
           } else if (event.code === 'cap_reached') {
