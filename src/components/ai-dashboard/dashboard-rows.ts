@@ -121,6 +121,7 @@ const EVENTS: { type: string; label: string; icon: IconName }[] = [
   { type: 'session.create', label: 'Pages and pastes read', icon: 'text' },
   { type: 'session.rename', label: 'Sessions renamed', icon: 'edit' },
   { type: 'session.favorite', label: 'Favorites changed', icon: 'bookmark' },
+  { type: 'session.teacher', label: 'Teachers switched', icon: 'lock' },
   { type: 'session.delete', label: 'Sessions deleted', icon: 'delete' },
   { type: 'account.request', label: 'Account requests', icon: 'addUser' },
   { type: 'admin.decision', label: 'Admin decisions', icon: 'check' },

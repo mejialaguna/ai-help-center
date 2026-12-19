@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SUBJECT_TEACHERS } from '@/lib/ai/teachers';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
@@ -16,6 +17,7 @@ import {
   MAX_NAME_CHARS,
   renameSession,
   SESSION_SLUG,
+  switchLessonTeacher,
   toPreview,
 } from '@/lib/sources/sessions';
 import type { Db } from '@/lib/db/client';
@@ -25,10 +27,12 @@ interface RouteContext {
 }
 
 // One change per request: a new name (empty goes back to the document
-// title), or saving to favorites and taking out.
+// title), saving to favorites and taking out, or a General AI lesson's one
+// switch to a subject teacher.
 const patchSchema = z.union([
   z.object({ name: z.string().max(MAX_NAME_CHARS) }).strict(),
   z.object({ favorite: z.boolean() }).strict(),
+  z.object({ teacher: z.enum(SUBJECT_TEACHERS) }).strict(),
 ]);
 
 const GONE = { error: 'That session does not exist.' };
@@ -129,13 +133,34 @@ export async function PATCH(
   if (!body.success) {
     return Response.json(
       {
-        error: `Send a name of up to ${MAX_NAME_CHARS} characters, or favorite true or false.`,
+        error: `Send a name of up to ${MAX_NAME_CHARS} characters, favorite true or false, or a subject teacher.`,
       },
       { status: 400 },
     );
   }
   const change = body.data;
   return asOwner(request, context, async (db, owner, actor, slug) => {
+    if ('teacher' in change) {
+      const result = await switchLessonTeacher(db, slug, owner, change.teacher);
+      await logEvent(db, {
+        type: 'session.teacher',
+        status: result === 'switched' ? 'ok' : 'failed',
+        actor,
+      });
+      if (result === 'not_found') {
+        return Response.json(GONE, { status: 404 });
+      }
+      return result === 'switched'
+        ? Response.json({ ok: true })
+        : Response.json(
+            {
+              error:
+                'This session keeps its teacher. Start a new session to use another teacher.',
+              code: 'teacher_locked',
+            },
+            { status: 409 },
+          );
+    }
     const ok =
       'favorite' in change
         ? await favoriteSession(db, slug, owner, change.favorite)

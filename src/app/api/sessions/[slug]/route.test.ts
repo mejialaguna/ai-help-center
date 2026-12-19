@@ -5,9 +5,11 @@ import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
 import {
   addTurn,
+  createLesson,
   createSession,
   getSession,
   listSessions,
+  listTurns,
 } from '@/lib/sources/sessions';
 import { makeUser } from '@/test/server';
 
@@ -152,6 +154,64 @@ describe('/api/sessions/[slug]', () => {
     ]) {
       expect((await call('PATCH', slug, cookie, { body })).status).toBe(400);
     }
+  });
+
+  it('switches a General AI lesson to a subject teacher once', async () => {
+    const db = await getDb();
+    const visitorId = randomUUID();
+    const owner: Owner = { kind: 'visitor', visitorId };
+    const cookie = `ahc_visitor=${visitorId}`;
+    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const slug = lesson.article.slug;
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+
+    // General AI is not a subject teacher to switch to.
+    expect(
+      (await call('PATCH', slug, cookie, { body: { teacher: 'general' } }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await call('PATCH', slug, cookie, { body: { teacher: 'science' } }))
+        .status,
+    ).toBe(200);
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
+    const again = await call('PATCH', slug, cookie, {
+      body: { teacher: 'math' },
+    });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: 'teacher_locked' });
+    expect((await getSession(db, slug, owner))?.source).toMatchObject({
+      teacher: 'science',
+    });
+  });
+
+  it('answers 404 to a teacher switch on a page session or someone else’s lesson', async () => {
+    const { slug, cookie } = await visitorSession();
+    expect(
+      (await call('PATCH', slug, cookie, { body: { teacher: 'science' } }))
+        .status,
+    ).toBe(404);
+    const lesson = await createLesson(
+      await getDb(),
+      { kind: 'visitor', visitorId: randomUUID() },
+      'Tides',
+      'teen',
+    );
+    expect(
+      (
+        await call('PATCH', lesson.article.slug, cookie, {
+          body: { teacher: 'science' },
+        })
+      ).status,
+    ).toBe(404);
   });
 
   it('deletes your own session', async () => {

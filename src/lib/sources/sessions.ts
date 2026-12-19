@@ -15,6 +15,8 @@ import {
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
+import { toTeacher } from '@/lib/ai/teachers';
+import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
 import { LESSON_LEVELS } from '@/lib/ai/types';
 import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
@@ -26,7 +28,7 @@ import type { ExtractedDocument } from './extract';
 export type SessionSource =
   | { kind: 'url'; url: string }
   | { kind: 'text' }
-  | { kind: 'lesson'; level: LessonLevel };
+  | { kind: 'lesson'; level: LessonLevel; teacher: Teacher };
 
 /**
  * A page or a paste someone brought, ready for the AI features, or a Learn
@@ -147,11 +149,12 @@ function isLevel(value: string): value is LessonLevel {
 }
 
 function toSource(
-  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section'>,
+  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section' | 'teacher'>,
 ): SessionSource {
   if (row.sourceKind === 'lesson') {
     return {
       kind: 'lesson',
+      teacher: toTeacher(row.teacher),
       level: isLevel(row.section) ? row.section : 'adult',
     };
   }
@@ -226,10 +229,10 @@ export async function createLesson(
   owner: Owner,
   subject: string,
   level: LessonLevel,
-  options: { now?: Date } = {},
+  options: { now?: Date; teacher?: Teacher } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
-  const title = subject.trim().replace(/\s+/g, ' ').slice(0, MAX_SUBJECT_CHARS);
+  const title = subject.trim().slice(0, MAX_SUBJECT_CHARS);
   const [row] = await db
     .insert(helpSessions)
     .values({
@@ -238,6 +241,8 @@ export async function createLesson(
       visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
       title,
       section: level,
+      // No pick means General AI. It may switch once, after the lesson.
+      teacher: options.teacher ?? 'general',
       sourceKind: 'lesson',
       sourceUrl: null,
       paragraphs: [],
@@ -310,6 +315,7 @@ export async function listSessions(
       sourceKind: helpSessions.sourceKind,
       sourceUrl: helpSessions.sourceUrl,
       section: helpSessions.section,
+      teacher: helpSessions.teacher,
       createdAt: helpSessions.createdAt,
       expiresAt: helpSessions.expiresAt,
       favoritedAt: helpSessions.favoritedAt,
@@ -411,6 +417,54 @@ export async function favoriteSession(
     )
     .returning({ id: helpSessions.id });
   return rows.length > 0;
+}
+
+/**
+ * The one teacher switch a General AI lesson gets, before its first
+ * follow-up. The lesson General AI wrote is removed, so the new teacher
+ * writes it again and the chat has one teacher. A subject teacher, or a
+ * lesson with a follow-up, is locked.
+ */
+export async function switchLessonTeacher(
+  db: Db,
+  slug: string,
+  owner: Owner,
+  teacher: SubjectTeacher,
+): Promise<'switched' | 'locked' | 'not_found'> {
+  // One statement checks and sets, so two tabs cannot both switch.
+  const rows = await db
+    .update(helpSessions)
+    .set({ teacher })
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        eq(helpSessions.sourceKind, 'lesson'),
+        or(isNull(helpSessions.teacher), eq(helpSessions.teacher, 'general')),
+        sql`not exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'ask')`,
+      ),
+    )
+    .returning({ id: helpSessions.id });
+  const switched = rows[0];
+  if (switched) {
+    await db
+      .delete(helpSessionTurns)
+      .where(eq(helpSessionTurns.sessionId, switched.id));
+    return 'switched';
+  }
+  const found = await db
+    .select({ id: helpSessions.id })
+    .from(helpSessions)
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+        eq(helpSessions.sourceKind, 'lesson'),
+      ),
+    );
+  return found.length > 0 ? 'locked' : 'not_found';
 }
 
 /** Deletes a session and its questions and answers. */
