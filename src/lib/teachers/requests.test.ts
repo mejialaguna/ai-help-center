@@ -292,6 +292,23 @@ describe('a teacher request', () => {
     ).toMatchObject({ ok: false, reason: 'busy' });
   });
 
+  it('takes only one of two requests sent at the same moment', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    // Both pass the first busy check before either saves its row.
+    const results = await Promise.all([
+      submitTeacherRequest(db, userId, { type: 'Gardening', details: '' }),
+      submitTeacherRequest(db, userId, { type: 'Knitting', details: '' }),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([
+      expect.objectContaining({ ok: false, reason: 'busy' }),
+    ]);
+    // The refused one keeps no row and takes back its count.
+    expect(await listMyTeacherRequests(db, userId)).toHaveLength(1);
+    expect(await peek(db, `teacher-requests:${userId}`, utcDay())).toBe(1);
+  });
+
   it('writes a build failure on the request, and builds only a request in building', async () => {
     const db = await getDb();
     const userId = await learner();

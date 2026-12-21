@@ -366,18 +366,13 @@ export type SubmitResult =
     };
 
 /**
- * A learner's request, reviewed now. A new teacher is built after the
- * response (`afterResponse`), so the learner does not wait for it. A very
- * advanced or delicate subject, or one whose review wrote extra rules,
- * waits for an admin, who gets an email.
+ * The id of the learner's oldest request still in work ('reviewing' or
+ * 'building'), or undefined when there is none.
  */
-export async function submitTeacherRequest(
+async function firstOpenRequest(
   db: Db,
   userId: string,
-  input: TeacherRequestInput,
-): Promise<SubmitResult> {
-  const day = utcDay();
-  // One request at a time: the review and a build are paid calls.
+): Promise<string | undefined> {
   const [open] = await db
     .select({ id: teacherRequests.id })
     .from(teacherRequests)
@@ -390,14 +385,33 @@ export async function submitTeacherRequest(
         gt(teacherRequests.updatedAt, new Date(Date.now() - STUCK_AFTER_MS)),
       ),
     )
+    .orderBy(teacherRequests.createdAt, teacherRequests.id)
     .limit(1);
-  if (open) {
-    return {
-      ok: false,
-      reason: 'busy',
-      message:
-        'We are still working on your last request. Try again in a few minutes.',
-    };
+  return open?.id;
+}
+
+/**
+ * A learner's request, reviewed now. A new teacher is built after the
+ * response (`afterResponse`), so the learner does not wait for it. A very
+ * advanced or delicate subject, or one whose review wrote extra rules,
+ * waits for an admin, who gets an email.
+ */
+export async function submitTeacherRequest(
+  db: Db,
+  userId: string,
+  input: TeacherRequestInput,
+): Promise<SubmitResult> {
+  const day = utcDay();
+  const busy: SubmitResult = {
+    ok: false,
+    reason: 'busy',
+    message:
+      'We are still working on your last request. Try again in a few minutes.',
+  };
+  // One request at a time: the review and a build are paid calls. This
+  // check is the fast answer; the one after the insert settles a race.
+  if ((await firstOpenRequest(db, userId)) !== undefined) {
+    return busy;
   }
   // Counted first, in one statement, so two requests at once cannot pass.
   const today = await increment(db, `teacher-requests:${userId}`, day);
@@ -433,6 +447,15 @@ export async function submitTeacherRequest(
     throw new Error('Teacher request not saved');
   }
   const requestId = created.id;
+  // Neon over HTTP has no transaction, so two requests sent at once can both
+  // pass the check above. Each statement commits on its own: after its
+  // insert, each request sees every request inserted before its own check.
+  // Only the oldest open one goes on; the others take back their count.
+  if ((await firstOpenRequest(db, userId)) !== requestId) {
+    await db.delete(teacherRequests).where(eq(teacherRequests.id, requestId));
+    await decrement(db, `teacher-requests:${userId}`, day);
+    return busy;
+  }
 
   const teachers = await listActiveTeachers(db);
   let result: ReviewRecord;

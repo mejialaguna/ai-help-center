@@ -23,6 +23,12 @@ describe('budget costs', () => {
         'claude-fable-5-2',
       ),
     ).toBe(40);
+    expect(
+      budgetCostUsd(
+        { ...usage, inputTokens: 0, cacheReadTokens: 1_000_000 },
+        'claude-fable-5-2',
+      ),
+    ).toBeCloseTo(0.2);
   });
 
   it('reserves the input and the full output cap', () => {
