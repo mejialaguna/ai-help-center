@@ -29,6 +29,16 @@ describe('budget costs', () => {
         'claude-fable-5-2',
       ),
     ).toBeCloseTo(0.2);
+    // Jev bills input only, at one price for every version and alias.
+    expect(budgetCostUsd(usage, 'jev-1.16.0')).toBeCloseTo(0.042);
+    expect(budgetCostUsd(usage, 'jev-latest')).toBeCloseTo(0.042);
+    expect(costUsd(usage, 'jev-1.14.0')).toBeCloseTo(0.042);
+    expect(
+      budgetCostUsd(
+        { ...usage, inputTokens: 0, outputTokens: 1_000_000 },
+        'jev-1.16.0',
+      ),
+    ).toBe(0);
   });
 
   it('reserves the input and the full output cap', () => {

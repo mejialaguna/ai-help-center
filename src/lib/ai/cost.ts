@@ -37,6 +37,10 @@ const PRICES: Record<string, Price> = {
     cacheRead: 0.01,
     cacheWrite: 0.125,
   },
+  // The teacher-request router (AI_TEACHER_ROUTE_MODEL), from TypeSafe. The
+  // standard rate, the same for every Jev version: output is free, and it
+  // has no cache (Jev models page, checked 2026-12-21).
+  'jev-1.16.0': { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
   mock: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 
@@ -69,8 +73,20 @@ function priced(usage: AiUsage, price: Price): number {
  * Cost for the daily budget. A model with no known price is charged at the
  * highest known price: an unknown model must never look free to the budget.
  */
+/**
+ * The price of a model id. Every Jev version has one price, so an alias or
+ * another version that Jev answers with ("jev-latest", "jev-1.14.0") is
+ * priced as Jev, not as an unknown model.
+ */
+function priceOf(model: string): Price | undefined {
+  const id = baseModelId(model);
+  return (
+    PRICES[id] ?? (id.startsWith('jev-') ? PRICES['jev-1.16.0'] : undefined)
+  );
+}
+
 export function budgetCostUsd(usage: AiUsage, model: string): number {
-  return priced(usage, PRICES[baseModelId(model)] ?? HIGHEST);
+  return priced(usage, priceOf(model) ?? HIGHEST);
 }
 
 /**
@@ -97,6 +113,6 @@ export function reserveCostUsd(
 
 /** Returns null for a model with no known price, so a guess is never shown. */
 export function costUsd(usage: AiUsage, model: string): number | null {
-  const price = PRICES[baseModelId(model)];
+  const price = priceOf(model);
   return price ? priced(usage, price) : null;
 }

@@ -72,6 +72,7 @@ const FEATURES: Record<MetricEvent['kind'], string> = {
   ask: 'Question',
   lesson: 'Lesson',
   followup: 'Lesson follow-up',
+  teacher_route: 'Teacher request first look',
   teacher_review: 'Teacher request review',
   teacher_build: 'New teacher',
 };

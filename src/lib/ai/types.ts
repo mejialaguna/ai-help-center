@@ -3,7 +3,7 @@ import type { Article } from '@/content/articles';
 import type { Quiz } from './quiz';
 import type { TeacherCard, TeacherProfile } from './teachers';
 
-export type ProviderName = 'mock' | 'anthropic';
+export type ProviderName = 'mock' | 'anthropic' | 'jev';
 
 /** Tasks about one document. The answer comes only from the document. */
 export type ArticleTask =
@@ -73,7 +73,39 @@ export type TeacherTask =
       patterns: TeacherProfile[];
     };
 
-export type AiTask = ArticleTask | LessonTask | TeacherTask;
+/**
+ * The first look at a teacher request, before the review. The router (Jev)
+ * answers typed questions, not prose: which teacher fits, and how likely the
+ * request is harmful, delicate or very advanced. `text` holds a RouteAnswer
+ * as JSON, which src/lib/teachers checks.
+ */
+export interface TeacherRouteTask {
+  kind: 'teacher_route';
+  request: TeacherRequestInput;
+  /** The subject teachers a learner can pick now. */
+  teachers: Pick<TeacherCard, 'slug' | 'name' | 'focus' | 'keywords'>[];
+}
+
+/** The router's Choice option for "no teacher fits". A slug never has `_`. */
+export const NO_TEACHER = 'no_teacher';
+
+/** The router's answer. Each number is a probability from 0 to 1. */
+export interface RouteAnswer {
+  /** The slug of the teacher that fits best, or NO_TEACHER. */
+  teacher: string;
+  /** How likely `teacher` is the right pick. */
+  teacherProbability: number;
+  /** One of the teachers teaches the subject. */
+  fits: number;
+  /** The request asks for something that can hurt people. */
+  harmful: number;
+  /** Simple words on this subject can mislead or hurt. */
+  delicate: number;
+  /** A specialist subject past school level. */
+  advanced: number;
+}
+
+export type AiTask = ArticleTask | LessonTask | TeacherTask | TeacherRouteTask;
 
 export function isLessonTask(task: AiTask): task is LessonTask {
   return task.kind === 'lesson' || task.kind === 'followup';

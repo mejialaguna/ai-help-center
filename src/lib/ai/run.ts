@@ -30,6 +30,7 @@ function cacheKey(
     case 'followup':
       return null;
     // A teacher request is one learner's words, and each build must be new.
+    case 'teacher_route':
     case 'teacher_review':
     case 'teacher_build':
       return null;

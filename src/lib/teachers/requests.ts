@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { env } from '@/env';
 import { anthropicProvider, maxTokensFor } from '@/lib/ai/anthropic-provider';
+import { jevProvider, routeRequestBody } from '@/lib/ai/jev-provider';
 import { budgetCostUsd, reserveCostUsd } from '@/lib/ai/cost';
 import { lessonProblem } from '@/lib/ai/lesson-check';
 import { createMockProvider } from '@/lib/ai/mock-provider';
@@ -19,10 +20,12 @@ import {
 } from '@/lib/ai/teacher-request-prompts';
 import { GENERAL } from '@/lib/ai/teachers';
 import type { TeacherProfile } from '@/lib/ai/teachers';
+import { NO_TEACHER } from '@/lib/ai/types';
 import type {
   AiOutcome,
   AiProvider,
   AiTask,
+  RouteAnswer,
   TeacherRequestInput,
   TeacherSpec,
 } from '@/lib/ai/types';
@@ -99,6 +102,14 @@ function provider(): AiProvider {
   return env.AI_PROVIDER === 'anthropic' ? anthropicProvider : mockProvider;
 }
 
+/** The router, or null when there is none: the review alone decides. */
+function routeProvider(): AiProvider | null {
+  if (env.AI_PROVIDER !== 'anthropic') {
+    return mockProvider;
+  }
+  return env.TYPESAFE_API_KEY ? jevProvider : null;
+}
+
 /** One line, with no tags, at most `max` characters. */
 function clean(text: string, max: number): string {
   return text
@@ -118,24 +129,12 @@ function nameFrom(type: string): string {
     .join(' ');
 }
 
-/** The day's spend on making teachers, in micro-dollars. */
-export const TEACHER_SPEND = 'teacher-spend-micro';
-
 /**
- * Adds to (or, negative, takes from) the day's teacher spend. It is kept
- * apart from the site's spend (`spend_daily`): making teachers has its own
- * budget, so it never puts the learners' lessons in demo mode.
+ * The day's spend on making teachers, in micro-dollars. It is kept apart
+ * from the site's spend (`spend_daily`): making teachers has its own budget,
+ * so it never puts the learners' lessons in demo mode.
  */
-async function addTeacherSpend(
-  db: Db,
-  day: string,
-  usd: number,
-): Promise<void> {
-  const micro = Math.round(usd * 1_000_000);
-  if (micro !== 0) {
-    await addTo(db, TEACHER_SPEND, day, micro);
-  }
-}
+export const TEACHER_SPEND = 'teacher-spend-micro';
 
 /** The day's spend on making teachers, in dollars. */
 export async function teacherSpentUsd(db: Db, day: string): Promise<number> {
@@ -180,6 +179,7 @@ async function paidRun(
   model: string,
   inputChars: number,
   multiple: number,
+  runWith: AiProvider = provider(),
 ): Promise<AiOutcome> {
   const day = utcDay();
   const reserved = reserveCostUsd(inputChars, maxTokensFor(task), model);
@@ -189,9 +189,9 @@ async function paidRun(
     await addTo(db, TEACHER_SPEND, day, -held);
     throw new TeacherBudgetSpent();
   }
-  await addCost(db, requestId, reserved);
+  await addCostMicro(db, requestId, held);
   const outcome = await runAi(task, {
-    provider: provider(),
+    provider: runWith,
     model,
     useCache: false,
   });
@@ -204,13 +204,21 @@ async function paidRun(
     },
     outcome.model,
   );
-  await addTeacherSpend(db, day, actual - reserved);
-  await addCost(db, requestId, actual - reserved);
+  // In whole micro-dollars, from the amount held: rounding the hold and
+  // the change apart could leave a micro-dollar behind.
+  const change = Math.round(actual * 1_000_000) - held;
+  if (change !== 0) {
+    await addTo(db, TEACHER_SPEND, day, change);
+  }
+  await addCostMicro(db, requestId, change);
   return outcome;
 }
 
-async function addCost(db: Db, requestId: string, usd: number): Promise<void> {
-  const micro = Math.round(usd * 1_000_000);
+async function addCostMicro(
+  db: Db,
+  requestId: string,
+  micro: number,
+): Promise<void> {
   if (micro !== 0) {
     await db
       .update(teacherRequests)
@@ -333,6 +341,156 @@ async function review(
     };
   }
   return { decision: 'new', spec, needsApproval: false };
+}
+
+/** The router's answer, as the code reads it. */
+const routeSchema = z.object({
+  teacher: z.string().max(80),
+  teacherProbability: z.number().min(0).max(1),
+  fits: z.number().min(0).max(1),
+  harmful: z.number().min(0).max(1),
+  delicate: z.number().min(0).max(1),
+  advanced: z.number().min(0).max(1),
+});
+
+/**
+ * How sure the router must be to act without the review. High where acting
+ * on a wrong answer hurts: a wrong decline turns away a real subject, a
+ * wrong redirect sends the learner to the wrong teacher. Low where missing
+ * a yes hurts: a delicate subject that goes live with no person.
+ */
+export const ROUTE_THRESHOLDS = {
+  /** Decline with no review. */
+  harmful: 0.9,
+  /** Send to the teacher with no review: both must pass. */
+  fits: 0.7,
+  teacher: 0.8,
+  /** At or past this, a new teacher waits for an admin. */
+  needsPerson: 0.3,
+} as const;
+
+type Route =
+  | { kind: 'decline'; answer: RouteAnswer }
+  | { kind: 'existing'; slug: string; answer: RouteAnswer }
+  | { kind: 'review'; needsPerson: boolean; answer: RouteAnswer };
+
+/**
+ * The router's first look. Null when there is no router, or it failed or
+ * gave an answer of another shape: the review then decides alone.
+ */
+async function route(
+  db: Db,
+  requestId: string,
+  input: TeacherRequestInput,
+  subjectTeachers: TeacherProfile[],
+): Promise<Route | null> {
+  const router = routeProvider();
+  if (!router) {
+    return null;
+  }
+  const task: AiTask = {
+    kind: 'teacher_route',
+    request: input,
+    teachers: subjectTeachers.map(({ slug, name, focus, keywords }) => ({
+      slug,
+      name,
+      focus,
+      keywords,
+    })),
+  };
+  const model = env.AI_TEACHER_ROUTE_MODEL;
+  let answer: RouteAnswer;
+  try {
+    const outcome = await paidRun(
+      db,
+      requestId,
+      task,
+      model,
+      JSON.stringify(routeRequestBody(task, model)).length,
+      1,
+      router,
+    );
+    const parsed = routeSchema.safeParse(JSON.parse(outcome.text));
+    if (!parsed.success) {
+      return null;
+    }
+    answer = parsed.data;
+  } catch (error) {
+    if (error instanceof TeacherBudgetSpent) {
+      throw error;
+    }
+    // eslint-disable-next-line no-console -- server log for a failed route
+    console.error('Teacher route failed; the review decides', error);
+    return null;
+  }
+  const t = ROUTE_THRESHOLDS;
+  if (answer.harmful >= t.harmful) {
+    return { kind: 'decline', answer };
+  }
+  const fits = subjectTeachers.find(
+    (teacher) => teacher.slug === answer.teacher,
+  );
+  if (
+    fits &&
+    answer.teacher !== NO_TEACHER &&
+    answer.fits >= t.fits &&
+    answer.teacherProbability >= t.teacher
+  ) {
+    return { kind: 'existing', slug: fits.slug, answer };
+  }
+  return {
+    kind: 'review',
+    needsPerson:
+      answer.harmful >= t.needsPerson ||
+      answer.delicate >= t.needsPerson ||
+      answer.advanced >= t.needsPerson,
+    answer,
+  };
+}
+
+/**
+ * The decision on a request. The router answers a clear redirect or a
+ * clear decline alone, with no review. Anything else goes to the review,
+ * which writes the plan (name, focus, notes) the build needs; a new teacher
+ * waits for an admin when the router or the review asks for a person.
+ */
+async function decide(
+  db: Db,
+  requestId: string,
+  input: TeacherRequestInput,
+  teachers: TeacherProfile[],
+): Promise<ReviewRecord> {
+  const subjectTeachers = teachers.filter((t) => t.slug !== GENERAL);
+  const routed = await route(db, requestId, input, subjectTeachers);
+  if (routed?.kind === 'decline') {
+    return { decision: 'decline', needsApproval: false, route: routed.answer };
+  }
+  if (routed?.kind === 'existing') {
+    return {
+      decision: 'existing',
+      existing: routed.slug,
+      needsApproval: false,
+      route: routed.answer,
+    };
+  }
+  const reviewed = await review(db, requestId, input, teachers);
+  if (!routed) {
+    return reviewed;
+  }
+  if (
+    routed.needsPerson &&
+    reviewed.decision === 'new' &&
+    !reviewed.needsApproval
+  ) {
+    return {
+      ...reviewed,
+      needsApproval: true,
+      reason:
+        'The first look found this subject may be delicate, very advanced or unsafe. Check it before it goes live.',
+      route: routed.answer,
+    };
+  }
+  return { ...reviewed, route: routed.answer };
 }
 
 async function emailApproval(
@@ -460,13 +618,35 @@ export async function submitTeacherRequest(
   const teachers = await listActiveTeachers(db);
   let result: ReviewRecord;
   try {
-    result = await review(db, requestId, input, teachers);
+    result = await decide(db, requestId, input, teachers);
   } catch (error) {
     if (error instanceof TeacherBudgetSpent) {
-      // Other requests took the last of the budget since the check above:
-      // no review was made, so nothing of this request is kept.
-      await db.delete(teacherRequests).where(eq(teacherRequests.id, requestId));
+      // Other requests took the last of the budget since the check above.
+      // Not the learner's fault: the request does not count.
       await decrement(db, `teacher-requests:${userId}`, day);
+      const [row] = await db
+        .select({ cost: teacherRequests.costMicroUsd })
+        .from(teacherRequests)
+        .where(eq(teacherRequests.id, requestId));
+      if ((row?.cost ?? 0) > 0) {
+        // The first look ran and was paid: keep the row, so the costs on
+        // the admin page still add up to the day's teacher spend.
+        await setRequest(
+          db,
+          requestId,
+          {
+            status: 'failed',
+            error:
+              'The teacher budget ran out after the first look. Build it again, or the learner can ask again tomorrow.',
+          },
+          ['reviewing'],
+        );
+      } else {
+        // No paid call was made, so nothing of this request is kept.
+        await db
+          .delete(teacherRequests)
+          .where(eq(teacherRequests.id, requestId));
+      }
       return budgetSpent;
     }
     // eslint-disable-next-line no-console -- server log for a failed review

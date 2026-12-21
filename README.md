@@ -143,6 +143,8 @@ URL does not work. Leave it unset for the local database.
 | `AI_LEARN_MODEL`                    | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
 | `AI_TEACHER_REVIEW_MODEL`           | `claude-haiku-5-5`  | Reviews a "Request a teacher" request        |
 | `AI_TEACHER_BUILD_MODEL`            | `claude-fable-5-2`  | Writes a new teacher                         |
+| `AI_TEACHER_ROUTE_MODEL`            | `jev-1.16.0`        | First look at a teacher request (TypeSafe)   |
+| `TYPESAFE_API_KEY`                  | none                | Jev key. Unset: the review alone decides     |
 | `TEACHER_BUILDS_PER_DAY`            | `10`                | New teachers a day for the whole site        |
 | `TEACHER_REQUESTS_PER_USER_PER_DAY` | `3`                 | Teacher requests a day for one learner       |
 | `AI_RATE_LIMIT_PER_MINUTE`          | `10`                | AI requests allowed per visitor per minute   |
@@ -221,6 +223,7 @@ flowchart LR
 | `src/app/api/sessions/[slug]/`     | Preview (`GET`), rename or save (`PATCH`), `DELETE`  |
 | `src/lib/ai/run.ts`                | The one entry point: cache, provider call, fallback  |
 | `src/lib/ai/anthropic-provider.ts` | The Claude request: citations, caching, refusals     |
+| `src/lib/ai/jev-provider.ts`       | The Jev request: the first look at a teacher request |
 | `src/lib/ai/mock-provider.ts`      | Demo mode, the fallback, and the eval baseline       |
 | `src/lib/ai/prompts.ts`            | System prompt and task prompts                       |
 | `src/app/api/ai/route.ts`          | Input checks, rate limit, streaming, metrics         |
@@ -453,10 +456,16 @@ user turn, never the system prompt, and the prompt says to treat it only as
 something to learn about. The eval set has injection cases.
 
 **Request a teacher.** A signed-in learner who does not see their subject
-can ask for a teacher (`POST /api/teacher-requests`). A small model
-(`AI_TEACHER_REVIEW_MODEL`) compares the request with the teachers the site
-has. If one fits, the learner is sent to it. If the request is harmful or
-not a subject, it is declined. A new, ordinary subject is built at once,
+can ask for a teacher (`POST /api/teacher-requests`). First, Jev from
+TypeSafe (`AI_TEACHER_ROUTE_MODEL`, with `TYPESAFE_API_KEY`) takes a quick
+look. Jev writes no text: it answers typed questions with probabilities.
+When it is sure that a teacher the site has fits, the learner is sent to it,
+and when it is sure the request is harmful, it is declined, both with no
+review. Anything else goes to a small model (`AI_TEACHER_REVIEW_MODEL`),
+which compares the request with the teachers the site has and writes the
+plan for a new one. If one fits, the learner is sent to it. If the request
+is harmful or not a subject, it is declined. With no key, or when Jev fails
+or hits its rate limit, the review alone decides. A new, ordinary subject is built at once,
 after the response: the strongest model (`AI_TEACHER_BUILD_MODEL`) writes
 the teacher from the review's plan only, never from the learner's own
 words. A test lesson must then pass the lesson rules (`lessonProblem`), or
@@ -465,7 +474,10 @@ not a copy, and if an admin has fixed and turned it on, the request is
 marked live with no new build. A very advanced or delicate subject
 (history, health, money) waits for an admin, and so does any new teacher
 whose review wrote extra rules: those rules go into the teacher's prompt,
-and they come from the learner's words. Everyone in `ADMIN_EMAILS` gets an email (at most
+and they come from the learner's words. A new teacher also waits when Jev
+is not sure the subject is plain: at a 0.3 probability or more that it is
+delicate, very advanced or harmful (`ROUTE_THRESHOLDS` in
+`src/lib/teachers/requests.ts`). Everyone in `ADMIN_EMAILS` gets an email (at most
 `ADMIN_EMAILS_PER_DAY` notices a day for the whole site, seat and password
 requests included; past that the request still waits on the admin page). Limits:
 `TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day, one open
