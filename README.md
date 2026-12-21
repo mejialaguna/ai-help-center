@@ -365,8 +365,16 @@ toward the same daily caps and budget. The lesson, chat and quiz evals ask
 for a five-year-old, with sentences of at most 20 words; the subject stays
 at the level of the question. There is no level to pick. Learn starts with
 General AI. Pick a teacher card before you start to change it. While you
-type a subject, the page suggests a subject teacher (a keyword match,
-`suggestTeacher`); nothing changes until you click it. The New session
+type a subject, the page suggests the subject teacher that fits it: under
+General AI, and under a subject teacher when the subject belongs to another
+one. A keyword match (`suggestTeacher`) answers at once. When you stop
+typing for 0.6 seconds, the page asks `POST /api/teacher-suggestion`, where
+Jev reads the subject; when Jev is sure, its answer wins, and when it is
+not sure, fails, or the learner's own dollar allowance or the site's
+budget is spent, the keyword match stays. Each call is paid like a
+lesson, from both, but it counts as no lesson.
+Nothing changes until you click the suggestion. This is only before the
+lesson starts: in a lesson, the teacher works as before. The New session
 dialog on My sessions offers the same teachers and the same suggestion.
 
 | Teacher    | Use it for                                       | Example                        |

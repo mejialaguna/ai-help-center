@@ -12,6 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
 
 import { StartLessonForm } from './start-lesson-form';
+import { SUGGEST_DEBOUNCE_MS } from './teacher-suggestion';
 
 const push = jest.fn();
 const refresh = jest.fn();
@@ -27,6 +28,13 @@ function reply(status: number, body: unknown): Promise<Response> {
     status,
     json: () => Promise.resolve(body),
   } as Response);
+}
+
+/** The calls that start a lesson, apart from teacher suggestions. */
+function sessionCalls(): [string, RequestInit][] {
+  return (fetchMock.mock.calls as [string, RequestInit][]).filter(
+    ([url]) => url === '/api/sessions',
+  );
 }
 
 beforeEach(() => {
@@ -165,12 +173,12 @@ describe('StartLessonForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'French verbs' }));
     expect(teacher).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject(
-      {
-        teacher: 'language',
-        subject: 'How do French verbs change?',
-      },
-    );
+    // Only the lesson call: a slow run may also send a teacher suggestion.
+    const [lesson] = sessionCalls();
+    expect(JSON.parse(lesson?.[1].body as string)).toMatchObject({
+      teacher: 'language',
+      subject: 'How do French verbs change?',
+    });
   });
 
   it('shows the topic chips of the teacher picked', async () => {
@@ -215,11 +223,224 @@ describe('StartLessonForm', () => {
     ).not.toBeInTheDocument();
   });
 
+  describe('the suggestion from the server (Jev)', () => {
+    const SUGGEST = '/api/teacher-suggestion';
+
+    /** Answers the suggestion calls with `teacher`, or with `status`. */
+    function serverSays(teacher: string, status = 200): void {
+      fetchMock.mockImplementation((url: string) =>
+        url === SUGGEST ? reply(status, { teacher }) : reply(500, {}),
+      );
+    }
+
+    function suggestCalls(): unknown[] {
+      return fetchMock.mock.calls
+        .filter(([url]) => url === SUGGEST)
+        .map(([, init]) => JSON.parse((init as RequestInit).body as string));
+    }
+
+    async function wait(ms: number): Promise<void> {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+        await Promise.resolve();
+      });
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    function setup(): ReturnType<typeof userEvent.setup> {
+      return userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    }
+
+    it('asks once the learner stops typing, and its teacher wins', async () => {
+      serverSays('reading');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'Why do leaves fall?',
+      );
+      // No call while the learner types, and none before the wait ends.
+      expect(suggestCalls()).toEqual([]);
+      await wait(SUGGEST_DEBOUNCE_MS - 1);
+      expect(suggestCalls()).toEqual([]);
+      await wait(1);
+      expect(suggestCalls()).toEqual([{ subject: 'Why do leaves fall?' }]);
+      expect(
+        await screen.findByRole('button', { name: 'Use the Reading teacher' }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+    });
+
+    it('takes away the keyword suggestion when the server finds no teacher', async () => {
+      serverSays('general');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      // The keywords answer at once.
+      expect(
+        screen.getByRole('button', { name: 'Use the Language teacher' }),
+      ).toBeInTheDocument();
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(
+          screen.queryByRole('button', { name: /^Use the/ }),
+        ).not.toBeInTheDocument();
+      });
+    });
+
+    it('suggests the teacher of the subject when another subject teacher is picked', async () => {
+      serverSays('language');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.click(screen.getByRole('radio', { name: 'Math' }));
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await user.click(
+        await screen.findByRole('button', { name: 'Use the Language teacher' }),
+      );
+      expect(screen.getByRole('radio', { name: 'Language' })).toBeChecked();
+    });
+
+    it('suggests nothing when the subject fits the teacher picked', async () => {
+      serverSays('math');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.click(screen.getByRole('radio', { name: 'Math' }));
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I add fractions?',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      expect(
+        screen.queryByRole('button', { name: /^Use the/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('keeps the keyword suggestion when the server fails', async () => {
+      serverSays('general', 503);
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      expect(
+        screen.getByRole('button', { name: 'Use the Language teacher' }),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the button, and its teacher, under keyboard focus when the answer comes late', async () => {
+      serverSays('general');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      const button = screen.getByRole('button', {
+        name: 'Use the Language teacher',
+      });
+      act(() => {
+        button.focus();
+      });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      // The server found no teacher, but the focused button stays as it was.
+      expect(button).toHaveFocus();
+      expect(button).toHaveAccessibleName('Use the Language teacher');
+      // Once focus leaves, the server's answer applies.
+      await user.tab();
+      expect(
+        screen.queryByRole('button', { name: /^Use the/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('ignores a teacher the page does not have', async () => {
+      serverSays('ghost');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      expect(
+        screen.getByRole('button', { name: 'Use the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: /ghost/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('asks nothing for a subject under 2 characters', async () => {
+      serverSays('math');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        ' a ',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS * 2);
+      expect(suggestCalls()).toEqual([]);
+    });
+
+    it('uses no answer for a subject the learner has since changed', async () => {
+      let answerFirst: (response: Response) => void = () => {};
+      fetchMock.mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            answerFirst = resolve;
+          }),
+      );
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const field = screen.getByLabelText('What would you like to learn?');
+      await user.type(field, 'Why do leaves fall?');
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toHaveLength(1);
+      // The learner types on; then the old answer arrives.
+      serverSays('general');
+      await user.type(field, ' in Spanish');
+      await act(async () => {
+        answerFirst(await reply(200, { teacher: 'reading' }));
+      });
+      expect(
+        screen.queryByRole('button', { name: 'Use the Reading teacher' }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it('keeps keyboard focus, and says which teacher is picked, after a suggestion is used', async () => {
     render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const field = screen.getByLabelText('What would you like to learn?');
     await userEvent.type(field, 'what is the iron sign in the periodic table');
-    screen.getByRole('button', { name: 'Use the Science teacher' }).focus();
+    act(() => {
+      screen.getByRole('button', { name: 'Use the Science teacher' }).focus();
+    });
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('radio', { name: 'Science' })).toBeChecked();
     expect(field).toHaveFocus();
@@ -464,7 +685,7 @@ describe('StartLessonForm while starting', () => {
       screen.getByRole('button', { name: 'Starting…' }),
     ).toBeInTheDocument();
     await userEvent.type(box, '{Enter}');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sessionCalls()).toHaveLength(1);
   });
 });
 

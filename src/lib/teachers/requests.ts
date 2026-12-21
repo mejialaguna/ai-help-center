@@ -103,7 +103,7 @@ function provider(): AiProvider {
 }
 
 /** The router, or null when there is none: the review alone decides. */
-function routeProvider(): AiProvider | null {
+export function routeProvider(): AiProvider | null {
   if (env.AI_PROVIDER !== 'anthropic') {
     return mockProvider;
   }
@@ -344,7 +344,7 @@ async function review(
 }
 
 /** The router's answer, as the code reads it. */
-const routeSchema = z.object({
+export const routeSchema = z.object({
   teacher: z.string().max(80),
   teacherProbability: z.number().min(0).max(1),
   fits: z.number().min(0).max(1),
