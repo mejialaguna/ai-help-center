@@ -20,7 +20,8 @@ const REFUSALS = {
     status: 409,
   },
   budget: {
-    error: 'The site has spent its AI budget for today. Try again tomorrow.',
+    error:
+      'The site has spent its teacher budget for today. Try again tomorrow.',
     status: 429,
   },
 } as const;

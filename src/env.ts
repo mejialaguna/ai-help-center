@@ -45,6 +45,10 @@ const schema = z.object({
     .positive()
     .default(3),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  // Notices to the admins a day, for the whole site: a seat or password
+  // request, a teacher request to approve. Past it the request still waits
+  // on the admin page, with no email.
+  ADMIN_EMAILS_PER_DAY: z.coerce.number().int().nonnegative().default(10),
 
   // Usage caps. A day is a UTC calendar day. Each person has two caps, a
   // count of requests and a dollar allowance; the first one reached stops
@@ -56,6 +60,9 @@ const schema = z.object({
   USER_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
   // Above this spend in one day, the whole site answers in demo mode.
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
+  // "Request a teacher" has its own daily budget, apart from the one above:
+  // making teachers never uses up the learners' AI for the day.
+  TEACHER_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
 
   // Postgres (Neon). Unset: a local PGlite database in .data/. Production
   // needs it; the database module refuses to start without it there.

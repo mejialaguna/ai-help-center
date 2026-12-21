@@ -27,12 +27,12 @@ import type {
   TeacherSpec,
 } from '@/lib/ai/types';
 import { afterResponse } from '@/lib/after-response';
-import { ADMIN_BUDGET_MULTIPLE, budgetReached } from '@/lib/caps';
+import { ADMIN_BUDGET_MULTIPLE } from '@/lib/caps';
 import type { Db } from '@/lib/db/client';
 import { teacherRequests } from '@/lib/db/schema';
-import { sendEmail } from '@/lib/email';
+import { emailAdmins } from '@/lib/admin-email';
 import { logEvent } from '@/lib/events';
-import { addSpend, increment, utcDay } from '@/lib/usage';
+import { addTo, increment, peek, utcDay } from '@/lib/usage';
 
 import {
   findActiveTeacher,
@@ -118,10 +118,49 @@ function nameFrom(type: string): string {
     .join(' ');
 }
 
+/** The day's spend on making teachers, in micro-dollars. */
+export const TEACHER_SPEND = 'teacher-spend-micro';
+
 /**
- * One AI call, paid from the site's daily spend: the most it can cost is
+ * Adds to (or, negative, takes from) the day's teacher spend. It is kept
+ * apart from the site's spend (`spend_daily`): making teachers has its own
+ * budget, so it never puts the learners' lessons in demo mode.
+ */
+async function addTeacherSpend(
+  db: Db,
+  day: string,
+  usd: number,
+): Promise<void> {
+  const micro = Math.round(usd * 1_000_000);
+  if (micro !== 0) {
+    await addTo(db, TEACHER_SPEND, day, micro);
+  }
+}
+
+/** The day's spend on making teachers, in dollars. */
+export async function teacherSpentUsd(db: Db, day: string): Promise<number> {
+  return (await peek(db, TEACHER_SPEND, day)) / 1_000_000;
+}
+
+/**
+ * True when the day's teacher budget is spent. `multiple`: an admin's
+ * approval may spend up to ADMIN_BUDGET_MULTIPLE times it.
+ */
+export async function teacherBudgetReached(
+  db: Db,
+  day: string,
+  multiple = 1,
+): Promise<boolean> {
+  return (
+    (await teacherSpentUsd(db, day)) >= env.TEACHER_DAILY_BUDGET_USD * multiple
+  );
+}
+
+/**
+ * One AI call, paid from the day's teacher budget: the most it can cost is
  * held first, then set to the real cost. A call that fails keeps the hold:
- * the API may still bill it. The cost is added to the request row too.
+ * the API may still bill it. The cost is added to the request row too. No
+ * learner's own limits are touched.
  */
 async function paidRun(
   db: Db,
@@ -132,7 +171,7 @@ async function paidRun(
 ): Promise<AiOutcome> {
   const day = utcDay();
   const reserved = reserveCostUsd(inputChars, maxTokensFor(task), model);
-  await addSpend(db, day, reserved);
+  await addTeacherSpend(db, day, reserved);
   await addCost(db, requestId, reserved);
   const outcome = await runAi(task, {
     provider: provider(),
@@ -148,7 +187,7 @@ async function paidRun(
     },
     outcome.model,
   );
-  await addSpend(db, day, actual - reserved);
+  await addTeacherSpend(db, day, actual - reserved);
   await addCost(db, requestId, actual - reserved);
   return outcome;
 }
@@ -278,7 +317,8 @@ async function review(
   return { decision: 'new', spec, needsApproval: false };
 }
 
-async function emailAdmins(
+async function emailApproval(
+  db: Db,
   input: TeacherRequestInput,
   reason: string,
 ): Promise<void> {
@@ -286,16 +326,11 @@ async function emailAdmins(
     '/admin/requests?tab=teachers',
     env.NEXT_PUBLIC_APP_URL,
   ).toString();
-  await Promise.all(
-    env.ADMIN_EMAILS.map((admin) =>
-      sendEmail({
-        to: admin,
-        // Fixed: the learner's words never go in a header.
-        subject: 'A teacher request needs your approval',
-        text: `A learner asked for a new teacher.\n\nTeacher or subject: ${clean(input.type, TEACHER_TYPE_MAX_CHARS)}\nWhat they want to learn: ${clean(input.details, TEACHER_DETAILS_MAX_CHARS) || '(nothing more)'}\n\nWhy it needs you: ${reason}\n\nApprove or deny it at ${adminUrl}`,
-      }),
-    ),
-  );
+  await emailAdmins(db, {
+    // Fixed: the learner's words never go in a header.
+    subject: 'A teacher request needs your approval',
+    text: `A learner asked for a new teacher.\n\nTeacher or subject: ${clean(input.type, TEACHER_TYPE_MAX_CHARS)}\nWhat they want to learn: ${clean(input.details, TEACHER_DETAILS_MAX_CHARS) || '(nothing more)'}\n\nWhy it needs you: ${reason}\n\nApprove or deny it at ${adminUrl}`,
+  });
 }
 
 export type SubmitResult =
@@ -353,7 +388,7 @@ export async function submitTeacherRequest(
       message: `You can ask for ${env.TEACHER_REQUESTS_PER_USER_PER_DAY} teachers a day. Try again tomorrow.`,
     };
   }
-  if (await budgetReached(db, day)) {
+  if (await teacherBudgetReached(db, day)) {
     return {
       ok: false,
       reason: 'budget',
@@ -438,7 +473,7 @@ export async function submitTeacherRequest(
       review: waiting,
     });
     await log(db, userId, 'needs_approval', requestId);
-    await afterResponse(() => emailAdmins(input, reason));
+    await afterResponse(() => emailApproval(db, input, reason));
     return { ok: true, status: 'needs_approval', message: REPLIES.processing };
   }
 
@@ -538,9 +573,9 @@ export async function buildTeacherFor(
     // spend may have reached the budget since the request was reviewed. An
     // admin's approval may spend up to the admins' higher ceiling.
     const multiple = row.decidedByKind === 'admin' ? ADMIN_BUDGET_MULTIPLE : 1;
-    if (await budgetReached(db, utcDay(), multiple)) {
+    if (await teacherBudgetReached(db, utcDay(), multiple)) {
       await fail(
-        'The site had spent its AI budget for the day. Build it again tomorrow.',
+        'The teacher budget for the day was spent. Build it again tomorrow.',
       );
       return;
     }
@@ -679,7 +714,7 @@ export async function decideTeacherRequest(
       ? { ok: true, status: 'denied' }
       : { ok: false, reason: 'already_decided' };
   }
-  if (await budgetReached(db, utcDay(), ADMIN_BUDGET_MULTIPLE)) {
+  if (await teacherBudgetReached(db, utcDay(), ADMIN_BUDGET_MULTIPLE)) {
     return { ok: false, reason: 'budget' };
   }
   // One statement: two clicks cannot start two builds. A build that runs

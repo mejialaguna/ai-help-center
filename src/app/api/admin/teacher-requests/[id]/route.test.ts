@@ -4,7 +4,8 @@ import { ADMIN_BUDGET_MULTIPLE } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import { teacherRequests } from '@/lib/db/schema';
 import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
-import { addSpend, spentOn, utcDay } from '@/lib/usage';
+import { TEACHER_SPEND, teacherSpentUsd } from '@/lib/teachers/requests';
+import { addTo, utcDay } from '@/lib/usage';
 import { jsonRequest, makeUser, nextIp } from '@/test/server';
 
 import { POST } from './route';
@@ -111,18 +112,19 @@ describe('POST /api/admin/teacher-requests/[id]', () => {
     expect(row?.status).toBe('needs_approval');
   });
 
-  it("answers 429 when the site's AI budget for admins is spent", async () => {
+  it('answers 429 when the teacher budget for admins is spent', async () => {
     const db = await getDb();
     const day = utcDay();
     const { cookie } = await makeUser(db, 'chief4@example.com', 'admin');
     const { id, userId } = await waiting('econ4@example.com');
     const extra =
-      env.DAILY_BUDGET_USD * ADMIN_BUDGET_MULTIPLE - (await spentOn(db, day));
-    await addSpend(db, day, extra);
+      env.TEACHER_DAILY_BUDGET_USD * ADMIN_BUDGET_MULTIPLE -
+      (await teacherSpentUsd(db, day));
+    await addTo(db, TEACHER_SPEND, day, Math.round(extra * 1_000_000));
     try {
       expect((await decide(id, 'approve', cookie)).status).toBe(429);
     } finally {
-      await addSpend(db, day, -extra);
+      await addTo(db, TEACHER_SPEND, day, Math.round(-extra * 1_000_000));
     }
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row?.status).toBe('needs_approval');

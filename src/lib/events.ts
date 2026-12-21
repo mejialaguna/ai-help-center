@@ -18,6 +18,7 @@ export type EventType =
   | 'admin.reset'
   | 'admin.user'
   | 'admin.teacher'
+  | 'admin.email'
   | 'teacher.request'
   | 'teacher.build';
 

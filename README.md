@@ -152,9 +152,11 @@ URL does not work. Leave it unset for the local database.
 | `ANON_DAILY_BUDGET_USD`             | `1`                 | AI spend per day for a visitor               |
 | `USER_DAILY_BUDGET_USD`             | `2`                 | Default AI spend per day for a user          |
 | `DAILY_BUDGET_USD`                  | `2`                 | Site-wide AI spend per day before demo mode  |
+| `TEACHER_DAILY_BUDGET_USD`          | `2`                 | Spend per day on making teachers             |
 | `DATABASE_URL`                      | none                | Postgres (Neon). Unset: local PGlite         |
 | `IP_HASH_SECRET`                    | none                | Key for IP hashes. Required in production    |
 | `ADMIN_EMAILS`                      | none                | Who gets an email about a request to approve |
+| `ADMIN_EMAILS_PER_DAY`              | `10`                | Emails to the admins a day, whole site       |
 | `SMTP_HOST`                         | none                | Mail server for emails. Optional             |
 | `SMTP_PORT`                         | `465`               | `465` (TLS) or `587` (STARTTLS)              |
 | `SMTP_USER`                         | none                | Mailbox address that sends the emails        |
@@ -463,11 +465,14 @@ not a copy, and if an admin has fixed and turned it on, the request is
 marked live with no new build. A delicate or advanced subject (history, health, money) waits
 for an admin, and so does any new teacher whose review wrote extra rules:
 those rules go into the teacher's prompt, and they come from the
-learner's words. Everyone in `ADMIN_EMAILS` gets an email. Limits:
+learner's words. Everyone in `ADMIN_EMAILS` gets an email (at most
+`ADMIN_EMAILS_PER_DAY` notices a day for the whole site, seat and password
+requests included; past that the request still waits on the admin page). Limits:
 `TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day, one open
 request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for the whole
-site, and all of it is paid from the daily budget, checked again when a
-build starts.
+site, and all of it is paid from its own daily budget
+(`TEACHER_DAILY_BUDGET_USD`), checked again when a build starts. It never
+uses a learner's own limits or the site's lesson budget.
 
 **Admin tabs.** `/admin/requests` has three tabs. **Accounts** holds the
 account requests. **Teacher requests** shows who asked and when, what the

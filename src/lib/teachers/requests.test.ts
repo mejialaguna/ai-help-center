@@ -8,7 +8,14 @@ import type { AiTask } from '@/lib/ai/types';
 import { getDb } from '@/lib/db/client';
 import { teacherRequests } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
-import { addSpend, decrement, increment, spentOn, utcDay } from '@/lib/usage';
+import {
+  addSpend,
+  addTo,
+  decrement,
+  increment,
+  spentOn,
+  utcDay,
+} from '@/lib/usage';
 import { makeUser } from '@/test/server';
 import { lessonProblem } from '@/lib/ai/lesson-check';
 
@@ -16,6 +23,8 @@ import { listMyTeacherRequests, listTeacherRequests } from './request-queries';
 import {
   buildTeacherFor,
   decideTeacherRequest,
+  TEACHER_SPEND,
+  teacherSpentUsd,
   REPLIES,
   submitTeacherRequest,
 } from './requests';
@@ -85,6 +94,15 @@ function changeOnce(
 /** The next call of this kind answers `text` in place of the demo's answer. */
 function answerOnce(kind: AiTask['kind'], text: string): void {
   changeOnce(kind, (outcome) => ({ ...outcome, text }));
+}
+
+/** Adds to (negative: takes from) the day's teacher spend. */
+async function spendTeacher(
+  db: Awaited<ReturnType<typeof getDb>>,
+  day: string,
+  usd: number,
+): Promise<void> {
+  await addTo(db, TEACHER_SPEND, day, Math.round(usd * 1_000_000));
 }
 
 async function requestRow(
@@ -286,13 +304,16 @@ describe('a teacher request', () => {
   it('gives back the spend it held: a request costs only what the AI used', async () => {
     const db = await getDb();
     const day = utcDay();
-    const before = await spentOn(db, day);
+    const before = await teacherSpentUsd(db, day);
+    const siteBefore = await spentOn(db, day);
     const userId = await learner();
     await submitTeacherRequest(db, userId, { type: 'Origami', details: '' });
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row?.status).toBe('live');
     // The demo uses no tokens, so every hold must be given back.
-    expect(await spentOn(db, day)).toBe(before);
+    expect(await teacherSpentUsd(db, day)).toBe(before);
+    // Teacher spend is never on the learners' budget.
+    expect(await spentOn(db, day)).toBe(siteBefore);
     const [record] = (await listTeacherRequests(db)).filter(
       (request) => request.id === row?.id,
     );
@@ -342,6 +363,26 @@ describe('a teacher request', () => {
       expect(await findActiveTeacher(db, 'birdwatching')).toBeUndefined();
     },
   );
+
+  it("makes a teacher even when the learners' AI budget is spent", async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const siteExtra = env.DAILY_BUDGET_USD - (await spentOn(db, day));
+    await addSpend(db, day, siteExtra);
+    try {
+      const userId = await learner();
+      expect(
+        await submitTeacherRequest(db, userId, {
+          type: 'Kayaking',
+          details: '',
+        }),
+      ).toMatchObject({ ok: true, status: 'building' });
+      const [row] = await listMyTeacherRequests(db, userId);
+      expect(row?.status).toBe('live');
+    } finally {
+      await addSpend(db, day, -siteExtra);
+    }
+  });
 
   it('builds only a request in building', async () => {
     const db = await getDb();
@@ -446,12 +487,13 @@ describe('a teacher request', () => {
         },
       })
       .returning();
-    const extra = env.DAILY_BUDGET_USD - (await spentOn(db, day));
-    await addSpend(db, day, extra);
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD - (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
     try {
       await buildTeacherFor(db, row?.id ?? '');
     } finally {
-      await addSpend(db, day, -extra);
+      await spendTeacher(db, day, -extra);
     }
     expect(await requestRow(row?.id ?? '')).toMatchObject({
       status: 'live',
@@ -515,18 +557,21 @@ describe('a teacher request', () => {
         },
       })
       .returning();
-    const extra = env.DAILY_BUDGET_USD - (await spentOn(db, day));
-    await addSpend(db, day, extra);
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD - (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
     try {
       await buildTeacherFor(db, row?.id ?? '');
     } finally {
-      await addSpend(db, day, -extra);
+      await spendTeacher(db, day, -extra);
     }
     expect(await requestRow(row?.id ?? '')).toMatchObject({
       status: 'failed',
       costMicroUsd: 0,
     });
-    expect((await requestRow(row?.id ?? ''))?.error).toContain('AI budget');
+    expect((await requestRow(row?.id ?? ''))?.error).toContain(
+      'teacher budget',
+    );
     expect(await findActiveTeacher(db, 'rowing')).toBeUndefined();
   });
 
@@ -607,8 +652,9 @@ describe('a teacher request', () => {
     expect(waiting?.status).toBe('needs_approval');
     const { user: admin } = await makeUser(db, 'boss3@example.com', 'admin');
 
-    const extra = env.DAILY_BUDGET_USD * 10 - (await spentOn(db, day));
-    await addSpend(db, day, extra);
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD * 10 - (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
     try {
       expect(
         await submitTeacherRequest(db, await learner(), {
@@ -620,7 +666,7 @@ describe('a teacher request', () => {
         await decideTeacherRequest(db, admin.id, waiting?.id ?? '', 'approve'),
       ).toEqual({ ok: false, reason: 'budget' });
     } finally {
-      await addSpend(db, day, -extra);
+      await spendTeacher(db, day, -extra);
     }
   });
 
