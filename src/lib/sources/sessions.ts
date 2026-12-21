@@ -16,7 +16,7 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
-import { GENERAL, suggestTeacher, toTeacher } from '@/lib/ai/teachers';
+import { GENERAL, lessonSuggestion, toTeacher } from '@/lib/ai/teachers';
 import type { Teacher } from '@/lib/ai/teachers';
 import type { Db } from '@/lib/db/client';
 import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
@@ -40,6 +40,12 @@ export interface HelpSession {
   /** The owner's own name for it. Null: the document title is shown. */
   name: string | null;
   source: SessionSource;
+  /**
+   * A General AI lesson's one switch, saved when it was made: the teacher
+   * that fits its subject, or GENERAL for none. Absent: none saved (an older
+   * lesson), so the keywords decide (`lessonSuggestion`).
+   */
+  suggestedTeacher?: Teacher;
   limits: SessionLimits;
   /** The owner saved it to their favorites. */
   favorite: boolean;
@@ -176,6 +182,9 @@ function toSession(row: SessionRow): HelpSession {
     },
     name: row.name,
     source: toSource(row),
+    ...(row.suggestedTeacher !== null
+      ? { suggestedTeacher: toTeacher(row.suggestedTeacher) }
+      : {}),
     limits: {
       keptChars: row.keptChars,
       totalChars: row.totalChars,
@@ -232,7 +241,12 @@ export async function createLesson(
   db: Db,
   owner: Owner,
   subject: string,
-  options: { now?: Date; teacher?: Teacher } = {},
+  options: {
+    now?: Date;
+    teacher?: Teacher;
+    /** For a General AI lesson: the teacher its one switch goes to. */
+    suggestedTeacher?: Teacher;
+  } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
   // One line, so "black  holes" and "black holes" are the same lesson (and
@@ -248,6 +262,11 @@ export async function createLesson(
       section: LESSON_SECTION,
       // No pick means General AI. It may switch once, after the lesson.
       teacher: options.teacher ?? GENERAL,
+      // Only General AI switches, so only its lesson keeps a suggestion.
+      suggestedTeacher:
+        (options.teacher ?? GENERAL) === GENERAL
+          ? (options.suggestedTeacher ?? null)
+          : null,
       sourceKind: 'lesson',
       sourceUrl: null,
       paragraphs: [],
@@ -458,6 +477,7 @@ export async function switchLessonTeacher(
       id: helpSessions.id,
       title: helpSessions.title,
       teacher: helpSessions.teacher,
+      suggestedTeacher: helpSessions.suggestedTeacher,
     })
     .from(helpSessions)
     .where(
@@ -477,7 +497,13 @@ export async function switchLessonTeacher(
   // The page offers only the teacher that fits the subject, among the ones
   // a learner can pick now; so does the server. A subject with no fitting
   // teacher stays with General AI.
-  const suggested = suggestTeacher(session.title, await listActiveCards(db));
+  const suggested = lessonSuggestion(
+    session.title,
+    session.suggestedTeacher === null
+      ? undefined
+      : toTeacher(session.suggestedTeacher),
+    await listActiveCards(db),
+  );
   if (suggested === GENERAL || suggested !== teacher) {
     return 'not_suggested';
   }

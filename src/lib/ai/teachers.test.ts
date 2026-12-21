@@ -11,6 +11,7 @@ import { lessonInputChars, teacherPrompt } from './teacher-prompts';
 import { BUILT_IN_TEACHERS, builtInTeacher } from './built-in-teachers';
 import {
   asksForAnotherTeacher,
+  lessonSuggestion,
   OTHER_SUBJECT_REPLY,
   suggestTeacher,
   toTeacher,
@@ -110,6 +111,32 @@ describe('teacher suggestions with teachers from the table', () => {
     ];
     expect(suggestTeacher('Why do tides change?', odd)).toBe('general');
     expect(suggestTeacher('Is c++ hard?', odd)).toBe('odd');
+  });
+});
+
+describe("a lesson's one switch", () => {
+  const subject = 'How does photosynthesis work?';
+
+  it('takes the teacher saved with the lesson over the keywords', () => {
+    expect(suggestTeacher(subject, BUILT_IN_TEACHERS)).toBe('science');
+    expect(lessonSuggestion(subject, 'language', BUILT_IN_TEACHERS)).toBe(
+      'language',
+    );
+    // Saved: no teacher fits, even though a keyword matched.
+    expect(lessonSuggestion(subject, 'general', BUILT_IN_TEACHERS)).toBe(
+      'general',
+    );
+  });
+
+  it('asks the keywords when none was saved', () => {
+    expect(lessonSuggestion(subject, undefined, BUILT_IN_TEACHERS)).toBe(
+      'science',
+    );
+  });
+
+  it('offers none when the saved teacher can no longer be picked', () => {
+    const noScience = BUILT_IN_TEACHERS.filter((t) => t.slug !== 'science');
+    expect(lessonSuggestion(subject, 'science', noScience)).toBe('general');
   });
 });
 

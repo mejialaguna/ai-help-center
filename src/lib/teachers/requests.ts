@@ -574,12 +574,15 @@ async function firstOpenRequest(
  * A learner's request, reviewed now. A new teacher is built after the
  * response (`afterResponse`), so the learner does not wait for it. A very
  * advanced or delicate subject, or one whose review wrote extra rules,
- * waits for an admin, who gets an email.
+ * waits for an admin, who gets an email. An admin's own requests have a
+ * higher daily cap (TEACHER_REQUESTS_PER_ADMIN_PER_DAY); the one-at-a-time
+ * rule, the site's teacher budget and the day's build cap still apply.
  */
 export async function submitTeacherRequest(
   db: Db,
   userId: string,
   input: TeacherRequestInput,
+  options: { isAdmin?: boolean } = {},
 ): Promise<SubmitResult> {
   const day = utcDay();
   const busy: SubmitResult = {
@@ -594,12 +597,15 @@ export async function submitTeacherRequest(
     return busy;
   }
   // Counted first, in one statement, so two requests at once cannot pass.
+  const cap = options.isAdmin
+    ? env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY
+    : env.TEACHER_REQUESTS_PER_USER_PER_DAY;
   const today = await increment(db, `teacher-requests:${userId}`, day);
-  if (today > env.TEACHER_REQUESTS_PER_USER_PER_DAY) {
+  if (today > cap) {
     return {
       ok: false,
       reason: 'daily_limit',
-      message: `You can ask for ${env.TEACHER_REQUESTS_PER_USER_PER_DAY} teachers a day. Try again tomorrow.`,
+      message: `You can ask for ${cap} teachers a day. Try again tomorrow.`,
     };
   }
   const budgetSpent: SubmitResult = {

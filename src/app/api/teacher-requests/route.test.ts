@@ -120,6 +120,21 @@ describe('POST /api/teacher-requests', () => {
     expect(await response.json()).toMatchObject({ code: 'daily_limit' });
   });
 
+  it("answers 429 only past an admin's higher daily cap", async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'boss-many@example.com', 'admin');
+    for (let i = 0; i < env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY; i += 1) {
+      expect(
+        (await POST(jsonRequest(URL, { type: 'Algebra' }, { cookie }))).status,
+      ).toBe(201);
+    }
+    const response = await POST(
+      jsonRequest(URL, { type: 'Algebra' }, { cookie }),
+    );
+    expect(response.status).toBe(429);
+    expect(await response.json()).toMatchObject({ code: 'daily_limit' });
+  });
+
   it('answers 429 with Retry-After past 5 requests a minute from one address', async () => {
     const ip = { 'x-forwarded-for': '198.51.100.7' };
     for (let i = 0; i < 5; i += 1) {

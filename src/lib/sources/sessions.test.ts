@@ -505,6 +505,49 @@ describe('help sessions', () => {
     expect(await switchLessonTeacher(db, slug, owner, 'math')).toBe('locked');
   });
 
+  it('switches only to the teacher saved with the lesson, when one was saved', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    // The keywords would say Science; Jev's saved pick says Language.
+    const lesson = await createLesson(db, owner, 'Tides', {
+      suggestedTeacher: 'language',
+    });
+    const none = await createLesson(db, owner, 'Tides', {
+      suggestedTeacher: 'general',
+    });
+    const science = await createLesson(db, owner, 'Tides', {
+      teacher: 'science',
+      suggestedTeacher: 'language',
+    });
+    for (const one of [lesson, none]) {
+      await addTurn(db, one.id, {
+        kind: 'lesson',
+        question: null,
+        answer: 'The moon pulls the sea.',
+        citedParagraphs: [],
+        status: 'ok',
+        fallback: false,
+      });
+    }
+
+    expect(
+      (await getSession(db, lesson.article.slug, owner))?.suggestedTeacher,
+    ).toBe('language');
+    // A subject teacher's lesson keeps no suggestion.
+    expect(
+      (await getSession(db, science.article.slug, owner))?.suggestedTeacher,
+    ).toBeUndefined();
+    expect(
+      await switchLessonTeacher(db, lesson.article.slug, owner, 'science'),
+    ).toBe('not_suggested');
+    expect(
+      await switchLessonTeacher(db, none.article.slug, owner, 'science'),
+    ).toBe('not_suggested');
+    expect(
+      await switchLessonTeacher(db, lesson.article.slug, owner, 'language'),
+    ).toBe('switched');
+  });
+
   it('lets an old History lesson switch, as General AI now teaches it', async () => {
     const db = await getDb();
     const owner = visitor();

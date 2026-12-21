@@ -49,6 +49,12 @@ const schema = z.object({
     .int()
     .positive()
     .default(3),
+  // An admin's own teacher requests a day, in place of the learner's cap.
+  TEACHER_REQUESTS_PER_ADMIN_PER_DAY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   // Notices to the admins a day, for the whole site: a seat or password
   // request, a teacher request to approve. Past it the request still waits

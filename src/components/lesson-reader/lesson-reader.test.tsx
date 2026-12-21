@@ -796,6 +796,41 @@ describe('LessonReader', () => {
       ).toBeInTheDocument();
     });
 
+    it('offers the teacher saved with the lesson, over the keywords', () => {
+      const { unmount } = render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          teacher='general'
+          suggestedTeacher='language'
+          teachers={BUILT_IN_TEACHERS}
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.getByRole('button', { name: 'Switch to the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Switch to the Science teacher' }),
+      ).not.toBeInTheDocument();
+      unmount();
+
+      // Saved: no teacher fits. The keywords' Science is not offered.
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          teacher='general'
+          suggestedTeacher='general'
+          teachers={BUILT_IN_TEACHERS}
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
+    });
+
     it('offers no switch to a subject teacher, or after a follow-up', () => {
       const { unmount } = render(
         <LessonReader

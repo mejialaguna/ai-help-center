@@ -12,7 +12,7 @@ import {
   asksForAnotherTeacher,
   GENERAL,
   isOtherSubjectReply,
-  suggestTeacher,
+  lessonSuggestion,
 } from '@/lib/ai/teachers';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
@@ -102,6 +102,7 @@ export function LessonReader({
   slug,
   subject,
   teacher: initialTeacher,
+  suggestedTeacher,
   teachers,
   history = [],
   notice,
@@ -118,6 +119,12 @@ export function LessonReader({
    * (see canSwitch).
    */
   teacher: Teacher;
+  /**
+   * The teacher saved for the one switch when the lesson was made (Jev's
+   * pick), or GENERAL for none. Absent: an older lesson, so the keywords
+   * decide.
+   */
+  suggestedTeacher?: Teacher;
   /**
    * The teachers a learner can pick now, and the session's own teacher even
    * if it was turned off: for names, emblems and the one switch.
@@ -157,8 +164,8 @@ export function LessonReader({
   // Set when another tab changed this session's teacher.
   const [stale, setStale] = useState(false);
   // General AI offers one switch, and only to the teacher that fits the
-  // subject. No teacher fits: no switch.
-  const suggested = suggestTeacher(subject, teachers);
+  // subject (saved when the lesson was made). No teacher fits: no switch.
+  const suggested = lessonSuggestion(subject, suggestedTeacher, teachers);
   const switchTo: TeacherCard | null =
     suggested === GENERAL
       ? null

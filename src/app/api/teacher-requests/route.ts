@@ -66,7 +66,10 @@ export async function POST(request: Request): Promise<Response> {
         { status: 401 },
       );
     }
-    const result = await submitTeacherRequest(db, identity.user.id, body.data);
+    // The role comes from the server's session, never from the body.
+    const result = await submitTeacherRequest(db, identity.user.id, body.data, {
+      isAdmin: identity.user.role === 'admin',
+    });
     if (!result.ok) {
       await logEvent(db, {
         type: 'teacher.request',

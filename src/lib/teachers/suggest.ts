@@ -18,8 +18,9 @@ import { ROUTE_THRESHOLDS, routeProvider, routeSchema } from './requests';
  * The teacher suggestion under "What would you like to learn?" on /learn,
  * before the lesson starts. Jev reads the subject and picks the teacher that
  * fits; the keyword rules answer when there is no router, the site's budget
- * is spent, or Jev fails or is not sure. Only the start of a lesson: in a
- * lesson, everything works as before.
+ * is spent, or Jev fails or is not sure. A new General AI lesson keeps a
+ * router's pick for its one teacher switch (`help_sessions.suggested_teacher`);
+ * a keywords answer is not kept, so the keywords decide there too.
  */
 
 export interface Suggestion {
@@ -51,6 +52,60 @@ function pick(
   return null;
 }
 
+/*
+ * The results of the router's answers of the last few minutes (its teacher,
+ * or the keywords' when it was not sure), by subject and the teachers it
+ * chose from. A lesson started right after the field showed a
+ * suggestion is saved with that same answer, at no new call. In one server
+ * process only: a miss asks the router again. Not personal: two learners
+ * who type the same subject get the same teacher.
+ */
+const REMEMBER_MS = 10 * 60_000;
+const REMEMBER_MAX = 500;
+const remembered = new Map<string, { suggestion: Suggestion; at: number }>();
+// The memory's own clock, so a test can move it without moving the time of
+// the whole process (the database and Jest read Date.now too).
+let rememberClock: () => number = () => Date.now();
+
+function rememberKey(subject: string, teachers: TeacherCard[]): string {
+  const slugs = teachers.map((teacher) => teacher.slug).sort();
+  return `${slugs.join(',')}\n${subject.trim().replace(/\s+/g, ' ').toLowerCase()}`;
+}
+
+function recall(key: string): Suggestion | undefined {
+  const found = remembered.get(key);
+  if (!found) {
+    return undefined;
+  }
+  if (rememberClock() - found.at > REMEMBER_MS) {
+    remembered.delete(key);
+    return undefined;
+  }
+  return found.suggestion;
+}
+
+function remember(key: string, suggestion: Suggestion): void {
+  remembered.delete(key);
+  remembered.set(key, { suggestion, at: rememberClock() });
+  // A Map keeps insertion order: the first key is the oldest.
+  while (remembered.size > REMEMBER_MAX) {
+    const oldest = remembered.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    remembered.delete(oldest);
+  }
+}
+
+/**
+ * For tests: forget every remembered answer, and give the memory a clock
+ * (none: the real one).
+ */
+export function forgetSuggestions(clock?: () => number): void {
+  remembered.clear();
+  rememberClock = clock ?? ((): number => Date.now());
+}
+
 export interface SuggestOptions {
   /** Who asks: the call is held against their own dollar allowance. */
   identity: Identity;
@@ -72,6 +127,11 @@ export async function suggestTeacherFor(
   const subjectTeachers = teachers.filter((t) => t.slug !== GENERAL);
   if (!router || subjectTeachers.length === 0 || signal?.aborted) {
     return byKeywords;
+  }
+  const key = rememberKey(subject, subjectTeachers);
+  const known = recall(key);
+  if (known) {
+    return known;
   }
   const day = utcDay();
   // Paid as lessons are: from the learner's own dollar allowance (with no
@@ -140,6 +200,10 @@ export async function suggestTeacherFor(
     picked === null
       ? byKeywords
       : { teacher: picked, by: router.name === 'jev' ? 'jev' : 'mock' };
+  // The router answered, sure or not: the next ask for this subject (the
+  // lesson start) gets the same result with no new call. A failed call or
+  // an answer of another shape returned above and is asked again.
+  remember(key, suggestion);
   // Numbers and slugs only: the learner's words never go in the log.
   // eslint-disable-next-line no-console -- server log of the suggestion
   console.info('Teacher suggestion', {

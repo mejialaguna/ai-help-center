@@ -8,7 +8,7 @@ import { getDb } from '@/lib/db/client';
 import { addSpend, addTo, peek, spentOn, utcDay } from '@/lib/usage';
 import { makeUser } from '@/test/server';
 
-import { suggestTeacherFor } from './suggest';
+import { forgetSuggestions, suggestTeacherFor } from './suggest';
 
 import type { SuggestOptions } from './suggest';
 
@@ -55,6 +55,7 @@ const SURE = {
 };
 
 beforeEach(() => {
+  forgetSuggestions();
   runAiMock.mockClear();
   runAiMock.mockImplementation(realRunAi);
   infoSpy.mockClear();
@@ -73,6 +74,111 @@ describe('the teacher suggestion', () => {
         await asLearner(),
       ),
     ).toEqual({ teacher: 'science', by: 'mock' });
+  });
+
+  it('remembers a sure answer for the same subject, and asks again after an unsure one', async () => {
+    const db = await getDb();
+    const learner = await asLearner();
+    answerOnce(SURE);
+    await suggestTeacherFor(
+      db,
+      'Why do leaves fall?',
+      BUILT_IN_TEACHERS,
+      learner,
+    );
+    expect(runAiMock).toHaveBeenCalledTimes(1);
+    // The same subject, spaced and cased another way: no new call.
+    expect(
+      await suggestTeacherFor(
+        db,
+        '  why do LEAVES   fall? ',
+        BUILT_IN_TEACHERS,
+        await asLearner(),
+      ),
+    ).toEqual({ teacher: 'science', by: 'mock' });
+    expect(runAiMock).toHaveBeenCalledTimes(1);
+    // Another set of teachers to choose from is asked again.
+    answerOnce(SURE);
+    await suggestTeacherFor(
+      db,
+      'Why do leaves fall?',
+      BUILT_IN_TEACHERS.filter((t) => t.slug !== 'math'),
+      learner,
+    );
+    expect(runAiMock).toHaveBeenCalledTimes(2);
+
+    // An unsure answer is remembered too, as the keywords' result: the
+    // lesson start after the field's call asks the router no second time.
+    answerOnce({ ...SURE, fits: 0.5 });
+    await suggestTeacherFor(db, 'Fractions', BUILT_IN_TEACHERS, learner);
+    expect(
+      await suggestTeacherFor(db, 'Fractions', BUILT_IN_TEACHERS, learner),
+    ).toEqual({ teacher: 'math', by: 'keywords' });
+    expect(runAiMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks again after a failed call or an answer of another shape', async () => {
+    const db = await getDb();
+    const learner = await asLearner();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      runAiMock.mockImplementationOnce(() =>
+        Promise.reject(new Error('Jev answered 529.')),
+      );
+      await suggestTeacherFor(db, 'Fractions', BUILT_IN_TEACHERS, learner);
+      answerOnce({ ...SURE, fits: 2 });
+      await suggestTeacherFor(db, 'Fractions', BUILT_IN_TEACHERS, learner);
+      await suggestTeacherFor(db, 'Fractions', BUILT_IN_TEACHERS, learner);
+      expect(runAiMock).toHaveBeenCalledTimes(3);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('forgets an answer after 10 minutes', async () => {
+    const db = await getDb();
+    const learner = await asLearner();
+    // The memory's own clock: moving Date.now for the whole process would
+    // leave the database and Jest waiting on a clock that went back.
+    let now = 1_000_000;
+    forgetSuggestions(() => now);
+    answerOnce(SURE);
+    await suggestTeacherFor(
+      db,
+      'Why do leaves fall?',
+      BUILT_IN_TEACHERS,
+      learner,
+    );
+    now += 10 * 60_000;
+    await suggestTeacherFor(
+      db,
+      'Why do leaves fall?',
+      BUILT_IN_TEACHERS,
+      learner,
+    );
+    expect(runAiMock).toHaveBeenCalledTimes(1);
+    now += 1;
+    await suggestTeacherFor(
+      db,
+      'Why do leaves fall?',
+      BUILT_IN_TEACHERS,
+      learner,
+    );
+    expect(runAiMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps at most 500 answers, and drops the oldest first', async () => {
+    const db = await getDb();
+    const learner = await asLearner();
+    for (let i = 0; i <= 500; i += 1) {
+      await suggestTeacherFor(db, `Subject ${i}`, BUILT_IN_TEACHERS, learner);
+    }
+    expect(runAiMock).toHaveBeenCalledTimes(501);
+    // The newest is still known; the oldest was dropped.
+    await suggestTeacherFor(db, 'Subject 500', BUILT_IN_TEACHERS, learner);
+    expect(runAiMock).toHaveBeenCalledTimes(501);
+    await suggestTeacherFor(db, 'Subject 0', BUILT_IN_TEACHERS, learner);
+    expect(runAiMock).toHaveBeenCalledTimes(502);
   });
 
   it('suggests no teacher when the router is sure none fits, even if a keyword matched', async () => {

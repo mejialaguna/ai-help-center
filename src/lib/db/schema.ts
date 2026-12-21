@@ -172,6 +172,11 @@ export const helpSessions = pgTable(
     // created before subject teachers. Not a foreign key: an old lesson may
     // name a teacher that was retired ('history'); toTeacher reads it.
     teacher: text('teacher'),
+    // A General AI lesson's one switch: the teacher Jev (or the keywords)
+    // found for the subject when the lesson was made, or 'general' for none.
+    // Null: a lesson from before this was kept, a subject teacher's lesson,
+    // or a document; the page then asks the keywords. Not a foreign key.
+    suggestedTeacher: text('suggested_teacher'),
     sourceKind: text('source_kind', {
       enum: ['url', 'text', 'lesson'],
     }).notNull(),

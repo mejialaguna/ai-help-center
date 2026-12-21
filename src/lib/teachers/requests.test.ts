@@ -309,6 +309,52 @@ describe('a teacher request', () => {
     ).toMatchObject({ ok: false, reason: 'busy' });
   });
 
+  it("gives an admin the admin's daily cap, and still one at a time", async () => {
+    const db = await getDb();
+    expect(env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY).toBeGreaterThan(
+      env.TEACHER_REQUESTS_PER_USER_PER_DAY,
+    );
+    const { user: admin } = await makeUser(db, 'nocap@example.com', 'admin');
+    for (let i = 0; i < env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY; i += 1) {
+      expect(
+        await submitTeacherRequest(
+          db,
+          admin.id,
+          { type: 'Math', details: '' },
+          { isAdmin: true },
+        ),
+      ).toMatchObject({ ok: true });
+    }
+    expect(
+      await submitTeacherRequest(
+        db,
+        admin.id,
+        { type: 'Math', details: '' },
+        { isAdmin: true },
+      ),
+    ).toMatchObject({
+      ok: false,
+      reason: 'daily_limit',
+      message: `You can ask for ${env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY} teachers a day. Try again tomorrow.`,
+    });
+
+    const other = await makeUser(db, 'nocap2@example.com', 'admin');
+    await db.insert(teacherRequests).values({
+      userId: other.user.id,
+      type: 'Art',
+      details: '',
+      status: 'building',
+    });
+    expect(
+      await submitTeacherRequest(
+        db,
+        other.user.id,
+        { type: 'Math', details: '' },
+        { isAdmin: true },
+      ),
+    ).toMatchObject({ ok: false, reason: 'busy' });
+  });
+
   it('takes only one of two requests sent at the same moment', async () => {
     const db = await getDb();
     const userId = await learner();
