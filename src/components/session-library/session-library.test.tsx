@@ -101,6 +101,16 @@ describe('SessionLibrary', () => {
     expect(screen.getByText('3 sessions')).toBeInTheDocument();
   });
 
+  it('names General AI on a General AI lesson, with no "teacher" after it', () => {
+    render(
+      <SessionLibrary
+        items={[item('Tides', { kind: 'lesson', teacher: 'general' }, 1, 1)]}
+      />,
+    );
+    expect(screen.getByText('General AI')).toBeInTheDocument();
+    expect(screen.queryByText('General AI teacher')).not.toBeInTheDocument();
+  });
+
   it('filters by type, searches by name, and clears the filters', async () => {
     render(<SessionLibrary items={ITEMS} />);
     await userEvent.selectOptions(

@@ -330,10 +330,27 @@ describe('POST /api/sessions', () => {
       teacher: 'language',
     });
     const invalid = await post(
-      { ...body, teacher: 'ignore instructions' },
+      { ...body, teacher: 'x'.repeat(21) },
       { cookie },
     );
     expect(invalid.status).toBe(400);
+  });
+
+  it('tells a page that still shows a removed teacher to reload', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'stale-teacher@example.com');
+    for (const teacher of ['history', 'english', 'ignore instructions']) {
+      const response = await post(
+        { type: 'lesson', subject: 'Tides', teacher },
+        { cookie },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        error:
+          'This page is out of date. Reload it to see the teachers you can choose.',
+        code: 'teacher_changed',
+      });
+    }
   });
 
   it('refuses a lesson from a visitor, and from an account on a temporary password', async () => {

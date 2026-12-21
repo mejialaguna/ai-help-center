@@ -64,9 +64,10 @@ export function StartLessonForm(): ReactNode {
         <label htmlFor='lesson-subject'>What would you like to learn?</label>
       </h2>
       {/* One box, as in a chat: the field, with its button in the corner.
-          The box shows the focus of the field. The field's bottom padding
-          keeps the text clear of the button. */}
-      <div className='relative rounded-xl border border-[#d6d5db] bg-white has-[textarea:focus]:border-rose has-[textarea:focus]:shadow-[0_0_0_3px_#dc006e12]'>
+          The box shows the focus of the field. The button has its own row
+          below the field, so a subject that wraps to more lines is never
+          under it. */}
+      <div className='rounded-xl border border-[#d6d5db] bg-white has-[textarea:focus]:border-rose has-[textarea:focus]:shadow-[0_0_0_3px_#dc006e12]'>
         <textarea
           ref={field}
           id='lesson-subject'
@@ -87,15 +88,17 @@ export function StartLessonForm(): ReactNode {
           rows={2}
           aria-describedby='lesson-starters'
           placeholder='Enter a topic or ask a question…'
-          className='block w-full resize-none rounded-xl bg-transparent px-[18px] pt-4 pb-[66px] text-base leading-[1.55] placeholder:text-[#71717c] focus:outline-hidden max-[700px]:px-[13px] max-[700px]:pt-[13px]'
+          className='block w-full resize-none rounded-t-xl bg-transparent px-[18px] pt-4 pb-1 text-base leading-[1.55] placeholder:text-[#71717c] focus:outline-hidden max-[700px]:px-[13px] max-[700px]:pt-[13px]'
         />
-        <button
-          type='submit'
-          disabled={busy}
-          className='absolute right-2.5 bottom-2.5 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border border-night bg-night px-[19px] text-base font-semibold text-white hover:bg-[#36343f] disabled:cursor-not-allowed disabled:opacity-60'
-        >
-          {busy ? 'Starting…' : 'Start lesson'}
-        </button>
+        <div className='flex justify-end px-2.5 pb-2.5'>
+          <button
+            type='submit'
+            disabled={busy}
+            className='inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[9px] border border-night bg-night px-[19px] text-base font-semibold text-white hover:bg-[#36343f] disabled:cursor-not-allowed disabled:opacity-60'
+          >
+            {busy ? 'Starting…' : 'Start lesson'}
+          </button>
+        </div>
       </div>
       <TeacherSuggestion
         subject={subject}

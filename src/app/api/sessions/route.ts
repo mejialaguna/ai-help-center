@@ -42,10 +42,13 @@ const bodySchema = z.discriminatedUnion('type', [
   }),
   // A Learn lesson. The AI writes it when its page asks, as a normal AI
   // request, so the cap and the budget apply there.
+  // Any short teacher name is read, so a page that still shows a teacher
+  // the site no longer has (English, History) is told to reload, as in
+  // /api/ai.
   z.object({
     type: z.literal('lesson'),
     subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
-    teacher: z.enum(TEACHERS).optional(),
+    teacher: z.string().max(20).optional(),
   }),
 ]);
 
@@ -205,6 +208,24 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   const body = parsed.data;
+  // A teacher name the site does not have comes from a page loaded before
+  // the teachers changed. Checked before the rate limit, so the reload the
+  // reader is asked for does not count against them.
+  let teacher: Teacher | undefined;
+  if (body.type === 'lesson' && body.teacher !== undefined) {
+    teacher = TEACHERS.find((name) => name === body.teacher);
+    if (teacher === undefined) {
+      await log('invalid', { reason: 'teacher' });
+      return Response.json(
+        {
+          error:
+            'This page is out of date. Reload it to see the teachers you can choose.',
+          code: 'teacher_changed',
+        },
+        { status: 409 },
+      );
+    }
+  }
 
   const limit = limiter.check(clientKey(request));
   if (!limit.allowed) {
@@ -245,7 +266,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    return saveLesson(request, body.subject, body.teacher);
+    return saveLesson(request, body.subject, teacher);
   }
 
   let result: Created;

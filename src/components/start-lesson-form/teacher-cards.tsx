@@ -53,6 +53,10 @@ export function TeacherCards({
   // What made the press that a click follows: 'mouse', 'touch' or 'pen'.
   // Null for the keyboard, which has no press.
   const pressedWith = useRef<string | null>(null);
+  // True while a mouse points at an info button. A screen reader can send a
+  // click as a mouse press with no pointing first: that click must still
+  // open and close the box.
+  const pointing = useRef(false);
 
   // A mouse opens the box by pointing at the button. A finger has nothing
   // to point with, and the keyboard has no pointer: they press the button.
@@ -131,9 +135,9 @@ export function TeacherCards({
       <div className='grid grid-cols-6 gap-2.5 max-[560px]:grid-cols-3 max-[560px]:gap-2'>
         {TEACHERS.map((teacher, index) => (
           // The info button is beside the label, not in it: a press on it
-          // must not pick the teacher. Below 900px a card is too narrow for
+          // must not pick the teacher. Below 1100px a card is too narrow for
           // the name and the button side by side, so the label keeps a strip
-          // at its bottom (pb-8, the button's height) for the button.
+          // at its bottom (pb-9: the button's height, and a little room) for it.
           <div key={teacher} className='relative'>
             <label
               title={TEACHER_FOCUS[teacher]}
@@ -141,7 +145,7 @@ export function TeacherCards({
                 hover:border-[#ec99c1] hover:bg-[#fffafd]
                 has-checked:border-rose has-checked:bg-[#fff6fa] has-checked:ring-1 has-checked:ring-rose has-checked:ring-inset
                 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-rose
-                max-[900px]:min-h-[118px] max-[900px]:gap-2 max-[900px]:pt-2 max-[900px]:pb-8
+                max-[1100px]:min-h-[118px] max-[1100px]:gap-2 max-[1100px]:pt-2 max-[1100px]:pb-9
                 max-[560px]:text-[0.8125rem]`}
             >
               <input
@@ -174,11 +178,13 @@ export function TeacherCards({
               aria-controls={`teacher-info-${teacher}`}
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') {
+                  pointing.current = true;
                   show(teacher);
                 }
               }}
               onPointerLeave={(event) => {
                 if (event.pointerType === 'mouse') {
+                  pointing.current = false;
                   setLeaving(true);
                 }
               }}
@@ -186,11 +192,13 @@ export function TeacherCards({
                 pressedWith.current = event.pointerType;
               }}
               onClick={() => {
-                const mouse = pressedWith.current === 'mouse';
+                const hovered =
+                  pressedWith.current === 'mouse' && pointing.current;
                 pressedWith.current = null;
                 // The mouse already opened the box by pointing: its click
-                // keeps the box. A finger or the keyboard opens and closes.
-                if (mouse || info !== teacher) {
+                // keeps the box. A finger, the keyboard or a screen reader
+                // opens and closes.
+                if (hovered || info !== teacher) {
                   show(teacher);
                 } else {
                   setLeaving(false);

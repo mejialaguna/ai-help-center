@@ -1,5 +1,6 @@
 import {
   act,
+  createEvent,
   fireEvent,
   render,
   screen,
@@ -399,6 +400,23 @@ describe('StartLessonForm', () => {
         await userEvent.click(infoButton('Math'));
         expect(box('math')).toHaveTextContent(MATH);
         expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+      });
+
+      // A screen reader can send its click as a mouse press with no
+      // pointing first. That click must open and close the box.
+      it('opens and closes on a mouse click that did not point first', () => {
+        render(<StartLessonForm />);
+        const click = (): void => {
+          // jsdom has no PointerEvent, so the pointer type is set by hand.
+          const press = createEvent.pointerDown(infoButton('Math'));
+          Object.defineProperty(press, 'pointerType', { value: 'mouse' });
+          fireEvent(infoButton('Math'), press);
+          fireEvent.click(infoButton('Math'));
+        };
+        click();
+        expect(box('math')).toHaveTextContent(MATH);
+        click();
+        expect(box('math')).toBeEmptyDOMElement();
       });
 
       it('closes on a scroll, and on Escape', async () => {
