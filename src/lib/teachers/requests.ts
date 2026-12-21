@@ -32,7 +32,7 @@ import type { Db } from '@/lib/db/client';
 import { teacherRequests } from '@/lib/db/schema';
 import { emailAdmins } from '@/lib/admin-email';
 import { logEvent } from '@/lib/events';
-import { addTo, increment, peek, utcDay } from '@/lib/usage';
+import { addTo, decrement, increment, peek, utcDay } from '@/lib/usage';
 
 import {
   findActiveTeacher,
@@ -156,11 +156,22 @@ export async function teacherBudgetReached(
   );
 }
 
+/** A call the day's teacher budget cannot hold: it was not made. */
+class TeacherBudgetSpent extends Error {
+  constructor() {
+    super('The teacher budget for the day is spent.');
+    this.name = 'TeacherBudgetSpent';
+  }
+}
+
 /**
  * One AI call, paid from the day's teacher budget: the most it can cost is
- * held first, then set to the real cost. A call that fails keeps the hold:
- * the API may still bill it. The cost is added to the request row too. No
- * learner's own limits are touched.
+ * held first, then set to the real cost. The hold and the budget check are
+ * one statement, so calls at the same moment cannot all pass a check that
+ * only one of them fits: a hold that would go over `multiple` times the
+ * budget is taken back, and the call throws TeacherBudgetSpent. A call that
+ * fails keeps the hold: the API may still bill it. The cost is added to the
+ * request row too. No learner's own limits are touched.
  */
 async function paidRun(
   db: Db,
@@ -168,10 +179,16 @@ async function paidRun(
   task: AiTask,
   model: string,
   inputChars: number,
+  multiple: number,
 ): Promise<AiOutcome> {
   const day = utcDay();
   const reserved = reserveCostUsd(inputChars, maxTokensFor(task), model);
-  await addTeacherSpend(db, day, reserved);
+  const held = Math.round(reserved * 1_000_000);
+  const total = await addTo(db, TEACHER_SPEND, day, held);
+  if (total > env.TEACHER_DAILY_BUDGET_USD * multiple * 1_000_000) {
+    await addTo(db, TEACHER_SPEND, day, -held);
+    throw new TeacherBudgetSpent();
+  }
   await addCost(db, requestId, reserved);
   const outcome = await runAi(task, {
     provider: provider(),
@@ -252,6 +269,7 @@ async function review(
     env.AI_TEACHER_REVIEW_MODEL,
     REVIEW_SYSTEM_PROMPT.length +
       reviewUserPrompt(input, subjectTeachers).length,
+    1,
   );
   let answer: z.infer<typeof reviewSchema> | null = null;
   if (outcome.status === 'ok') {
@@ -349,7 +367,9 @@ export type SubmitResult =
 
 /**
  * A learner's request, reviewed now. A new teacher is built after the
- * response (`afterResponse`), so the learner does not wait for it.
+ * response (`afterResponse`), so the learner does not wait for it. A very
+ * advanced or delicate subject, or one whose review wrote extra rules,
+ * waits for an admin, who gets an email.
  */
 export async function submitTeacherRequest(
   db: Db,
@@ -388,13 +408,16 @@ export async function submitTeacherRequest(
       message: `You can ask for ${env.TEACHER_REQUESTS_PER_USER_PER_DAY} teachers a day. Try again tomorrow.`,
     };
   }
+  const budgetSpent: SubmitResult = {
+    ok: false,
+    reason: 'budget',
+    message:
+      'The AI has done all the work it can do today. Try again tomorrow.',
+  };
   if (await teacherBudgetReached(db, day)) {
-    return {
-      ok: false,
-      reason: 'budget',
-      message:
-        'The AI has done all the work it can do today. Try again tomorrow.',
-    };
+    // Not the learner's fault: the request does not count.
+    await decrement(db, `teacher-requests:${userId}`, day);
+    return budgetSpent;
   }
 
   const [created] = await db
@@ -416,6 +439,13 @@ export async function submitTeacherRequest(
   try {
     result = await review(db, requestId, input, teachers);
   } catch (error) {
+    if (error instanceof TeacherBudgetSpent) {
+      // Other requests took the last of the budget since the check above:
+      // no review was made, so nothing of this request is kept.
+      await db.delete(teacherRequests).where(eq(teacherRequests.id, requestId));
+      await decrement(db, `teacher-requests:${userId}`, day);
+      return budgetSpent;
+    }
     // eslint-disable-next-line no-console -- server log for a failed review
     console.error('Teacher review failed', error);
     result = {
@@ -425,6 +455,30 @@ export async function submitTeacherRequest(
       spec: { name: nameFrom(input.type), focus: '', notes: '' },
     };
   }
+  try {
+    return await recordReview(db, userId, requestId, input, teachers, result);
+  } catch (error) {
+    // The paid review is on the row; the row must not stay in 'reviewing',
+    // where it would block the learner. An admin can build it again.
+    await setRequest(
+      db,
+      requestId,
+      { status: 'failed', error: 'Saving the review failed.' },
+      ['reviewing'],
+    ).catch(() => false);
+    throw error;
+  }
+}
+
+/** Writes the review's outcome on the request, and answers the learner. */
+async function recordReview(
+  db: Db,
+  userId: string,
+  requestId: string,
+  input: TeacherRequestInput,
+  teachers: TeacherProfile[],
+  result: ReviewRecord,
+): Promise<SubmitResult> {
   const reviewJson = { ...result } as Record<string, unknown>;
 
   if (result.decision === 'decline') {
@@ -460,20 +514,18 @@ export async function submitTeacherRequest(
   // A new teacher. It is built now unless a person must approve it, or the
   // site has built all the teachers it may today.
   let reason = result.needsApproval ? result.reason : undefined;
-  if (!reason) {
-    const builds = await increment(db, 'teacher-builds', day);
-    if (builds > env.TEACHER_BUILDS_PER_DAY) {
-      reason = 'The site has built all the new teachers it may today.';
-    }
+  if (!reason && !(await takeBuild(db))) {
+    reason = 'The site has built all the new teachers it may today.';
   }
   if (reason) {
-    const waiting = { ...reviewJson, needsApproval: true, reason };
+    const why = reason;
+    const waiting = { ...reviewJson, needsApproval: true, reason: why };
     await setRequest(db, requestId, {
       status: 'needs_approval',
       review: waiting,
     });
     await log(db, userId, 'needs_approval', requestId);
-    await afterResponse(() => emailApproval(db, input, reason));
+    await afterResponse(() => emailApproval(db, input, why));
     return { ok: true, status: 'needs_approval', message: REPLIES.processing };
   }
 
@@ -486,6 +538,26 @@ export async function submitTeacherRequest(
   await log(db, userId, 'building', requestId);
   await afterResponse(() => buildTeacherFor(db, requestId));
   return { ok: true, status: 'building', message: REPLIES.processing };
+}
+
+/**
+ * Takes one of the day's builds (TEACHER_BUILDS_PER_DAY), for the AI or an
+ * admin. Counted in one statement, so two at once cannot both pass; false
+ * when none is left. `giveBuildBack` returns one that was not used.
+ */
+async function takeBuild(db: Db): Promise<boolean> {
+  const day = utcDay();
+  if (
+    (await increment(db, 'teacher-builds', day)) > env.TEACHER_BUILDS_PER_DAY
+  ) {
+    await decrement(db, 'teacher-builds', day);
+    return false;
+  }
+  return true;
+}
+
+async function giveBuildBack(db: Db): Promise<void> {
+  await decrement(db, 'teacher-builds', utcDay());
 }
 
 async function log(
@@ -592,6 +664,7 @@ export async function buildTeacherFor(
       task,
       env.AI_TEACHER_BUILD_MODEL,
       BUILD_SYSTEM_PROMPT.length + buildUserPrompt(spec, patterns).length,
+      multiple,
     );
     if (built.status !== 'ok') {
       await fail(
@@ -636,17 +709,27 @@ export async function buildTeacherFor(
     };
     const subject = fields.starters[0]?.subject ?? `What is ${fields.name}?`;
     const lessonTask: AiTask = { kind: 'lesson', subject, teacher: candidate };
-    const lesson = await paidRun(
-      db,
-      requestId,
-      lessonTask,
-      env.AI_LEARN_MODEL,
-      lessonInputChars(lessonTask),
-    );
-    const problem =
-      lesson.status === 'ok'
-        ? lessonProblem(lesson.text)
-        : 'The test lesson did not finish.';
+    let problem: string | null;
+    try {
+      const lesson = await paidRun(
+        db,
+        requestId,
+        lessonTask,
+        env.AI_LEARN_MODEL,
+        lessonInputChars(lessonTask),
+        multiple,
+      );
+      problem =
+        lesson.status === 'ok'
+          ? lessonProblem(lesson.text)
+          : 'The test lesson did not finish.';
+    } catch (error) {
+      if (!(error instanceof TeacherBudgetSpent)) {
+        throw error;
+      }
+      // The build is paid for: keep it, turned off, for an admin to check.
+      problem = 'The test lesson did not run: the teacher budget was spent.';
+    }
 
     const teacher = await saveBuiltTeacher(db, row.teacherSlug, fields, {
       status: problem ? 'disabled' : 'active',
@@ -670,6 +753,12 @@ export async function buildTeacherFor(
       detail: { requestId, teacher: teacher.slug },
     });
   } catch (error) {
+    if (error instanceof TeacherBudgetSpent) {
+      await fail(
+        'The teacher budget for the day was spent. Build it again tomorrow.',
+      );
+      return;
+    }
     // eslint-disable-next-line no-console -- the response is already sent
     console.error('Teacher build failed', error);
     await fail('The build failed. Try again later.');
@@ -678,7 +767,10 @@ export async function buildTeacherFor(
 
 export type DecideResult =
   | { ok: true; status: TeacherRequestStatus }
-  | { ok: false; reason: 'not_found' | 'already_decided' | 'budget' };
+  | {
+      ok: false;
+      reason: 'not_found' | 'already_decided' | 'budget' | 'build_cap';
+    };
 
 /**
  * An admin's decision. Approve builds the teacher (a request waiting for
@@ -717,6 +809,11 @@ export async function decideTeacherRequest(
   if (await teacherBudgetReached(db, utcDay(), ADMIN_BUDGET_MULTIPLE)) {
     return { ok: false, reason: 'budget' };
   }
+  // An admin's build counts toward the day's cap too, and is given back
+  // when the approval does not go through.
+  if (!(await takeBuild(db))) {
+    return { ok: false, reason: 'build_cap' };
+  }
   // One statement: two clicks cannot start two builds. A build that runs
   // after the response stops on a restart or a deploy and leaves the row in
   // 'building' (or 'reviewing'): after STUCK_AFTER_MS it may be approved
@@ -734,6 +831,7 @@ export async function decideTeacherRequest(
     ),
   );
   if (!done) {
+    await giveBuildBack(db);
     return { ok: false, reason: 'already_decided' };
   }
   await afterResponse(() => buildTeacherFor(db, requestId));

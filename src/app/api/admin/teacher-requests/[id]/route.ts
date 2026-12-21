@@ -24,6 +24,11 @@ const REFUSALS = {
       'The site has spent its teacher budget for today. Try again tomorrow.',
     status: 429,
   },
+  build_cap: {
+    error:
+      'The site has built all the new teachers it may today. Try again tomorrow.',
+    status: 429,
+  },
 } as const;
 
 interface RouteContext {

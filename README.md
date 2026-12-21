@@ -462,22 +462,26 @@ the teacher from the review's plan only, never from the learner's own
 words. A test lesson must then pass the lesson rules (`lessonProblem`), or
 the teacher is saved turned off; building it again updates that teacher,
 not a copy, and if an admin has fixed and turned it on, the request is
-marked live with no new build. A delicate or advanced subject (history, health, money) waits
-for an admin, and so does any new teacher whose review wrote extra rules:
-those rules go into the teacher's prompt, and they come from the
-learner's words. Everyone in `ADMIN_EMAILS` gets an email (at most
+marked live with no new build. A very advanced or delicate subject
+(history, health, money) waits for an admin, and so does any new teacher
+whose review wrote extra rules: those rules go into the teacher's prompt,
+and they come from the learner's words. Everyone in `ADMIN_EMAILS` gets an email (at most
 `ADMIN_EMAILS_PER_DAY` notices a day for the whole site, seat and password
 requests included; past that the request still waits on the admin page). Limits:
 `TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day, one open
 request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for the whole
-site, and all of it is paid from its own daily budget
-(`TEACHER_DAILY_BUDGET_USD`), checked again when a build starts. It never
-uses a learner's own limits or the site's lesson budget.
+site (the AI's and the admins' together; past it, a new subject waits for
+an admin), and all of it is paid from its own daily budget
+(`TEACHER_DAILY_BUDGET_USD`). Each AI call holds its most possible cost
+first, and the hold and the budget check are one statement, so requests at
+the same moment cannot go past it together. A request the budget turns
+away does not count against the learner. It never uses a learner's own
+limits or the site's lesson budget.
 
 **Admin tabs.** `/admin/requests` has three tabs. **Accounts** holds the
 account requests. **Teacher requests** shows who asked and when, what the
 AI decided, who decided (AI or an admin), and the AI cost; an admin can
-approve, deny, or build a failed one again. **Agents** lists every
+approve (which builds the teacher), deny, or build a failed one again. **Agents** lists every
 teacher, with an Update pop-up for all its fields, on/off, and old
 versions.
 

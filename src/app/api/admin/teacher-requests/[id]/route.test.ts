@@ -5,7 +5,7 @@ import { getDb } from '@/lib/db/client';
 import { teacherRequests } from '@/lib/db/schema';
 import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
 import { TEACHER_SPEND, teacherSpentUsd } from '@/lib/teachers/requests';
-import { addTo, utcDay } from '@/lib/usage';
+import { addTo, peek, utcDay } from '@/lib/usage';
 import { jsonRequest, makeUser, nextIp } from '@/test/server';
 
 import { POST } from './route';
@@ -125,6 +125,32 @@ describe('POST /api/admin/teacher-requests/[id]', () => {
       expect((await decide(id, 'approve', cookie)).status).toBe(429);
     } finally {
       await addTo(db, TEACHER_SPEND, day, Math.round(-extra * 1_000_000));
+    }
+    const [row] = await listMyTeacherRequests(db, userId);
+    expect(row?.status).toBe('needs_approval');
+  });
+
+  it('answers 429 once the site has built all the teachers it may today', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const { cookie } = await makeUser(db, 'chief5@example.com', 'admin');
+    const { id, userId } = await waiting('econ5@example.com');
+    const builds = await peek(db, 'teacher-builds', day);
+    await addTo(db, 'teacher-builds', day, env.TEACHER_BUILDS_PER_DAY - builds);
+    try {
+      const response = await decide(id, 'approve', cookie);
+      expect(response.status).toBe(429);
+      expect(await response.json()).toEqual({
+        error:
+          'The site has built all the new teachers it may today. Try again tomorrow.',
+      });
+    } finally {
+      await addTo(
+        db,
+        'teacher-builds',
+        day,
+        builds - env.TEACHER_BUILDS_PER_DAY,
+      );
     }
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row?.status).toBe('needs_approval');

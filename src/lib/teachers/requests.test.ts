@@ -6,13 +6,14 @@ import { runAi } from '@/lib/ai/run';
 import type * as RunModule from '@/lib/ai/run';
 import type { AiTask } from '@/lib/ai/types';
 import { getDb } from '@/lib/db/client';
-import { teacherRequests } from '@/lib/db/schema';
+import { teacherRequests, usageDaily } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
 import {
   addSpend,
   addTo,
   decrement,
   increment,
+  peek,
   spentOn,
   utcDay,
 } from '@/lib/usage';
@@ -116,6 +117,16 @@ async function requestRow(
   return row;
 }
 
+/**
+ * A learner's request for an ordinary new subject: the AI builds it at
+ * once, with no admin.
+ */
+async function submitNew(userId: string, type: string): Promise<void> {
+  const db = await getDb();
+  const result = await submitTeacherRequest(db, userId, { type, details: '' });
+  expect(result).toMatchObject({ ok: true, status: 'building' });
+}
+
 let count = 0;
 async function learner(): Promise<string> {
   count += 1;
@@ -124,9 +135,13 @@ async function learner(): Promise<string> {
   return user.id;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   sendEmailMock.mockClear();
   runAiMock.mockImplementation(realRunAi);
+  // Each test starts with no builds today: approvals in earlier tests
+  // would otherwise reach the day's cap.
+  const db = await getDb();
+  await db.delete(usageDaily).where(eq(usageDaily.key, 'teacher-builds'));
 });
 
 describe('a teacher request', () => {
@@ -307,7 +322,7 @@ describe('a teacher request', () => {
     const before = await teacherSpentUsd(db, day);
     const siteBefore = await spentOn(db, day);
     const userId = await learner();
-    await submitTeacherRequest(db, userId, { type: 'Origami', details: '' });
+    await submitNew(userId, 'Origami');
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row?.status).toBe('live');
     // The demo uses no tokens, so every hold must be given back.
@@ -353,10 +368,7 @@ describe('a teacher request', () => {
       const db = await getDb();
       const userId = await learner();
       changeOnce('teacher_build', change);
-      await submitTeacherRequest(db, userId, {
-        type: 'Birdwatching',
-        details: '',
-      });
+      await submitNew(userId, 'Birdwatching');
       const [row] = await listMyTeacherRequests(db, userId);
       expect(row).toMatchObject({ status: 'failed', teacherSlug: null });
       expect((await requestRow(row?.id ?? ''))?.error).toContain(error);
@@ -371,12 +383,7 @@ describe('a teacher request', () => {
     await addSpend(db, day, siteExtra);
     try {
       const userId = await learner();
-      expect(
-        await submitTeacherRequest(db, userId, {
-          type: 'Kayaking',
-          details: '',
-        }),
-      ).toMatchObject({ ok: true, status: 'building' });
+      await submitNew(userId, 'Kayaking');
       const [row] = await listMyTeacherRequests(db, userId);
       expect(row?.status).toBe('live');
     } finally {
@@ -408,7 +415,7 @@ describe('a teacher request', () => {
     const db = await getDb();
     const userId = await learner();
     answerOnce('lesson', 'Some **bold** text.');
-    await submitTeacherRequest(db, userId, { type: 'Pottery', details: '' });
+    await submitNew(userId, 'Pottery');
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row).toMatchObject({ status: 'failed', teacherSlug: 'pottery' });
     expect((await requestRow(row?.id ?? ''))?.error).toContain(
@@ -505,7 +512,7 @@ describe('a teacher request', () => {
     const db = await getDb();
     const userId = await learner();
     answerOnce('lesson', 'Some **bold** text.');
-    await submitTeacherRequest(db, userId, { type: 'Fencing', details: '' });
+    await submitNew(userId, 'Fencing');
     const [row] = await listMyTeacherRequests(db, userId);
     expect(row).toMatchObject({ status: 'failed', teacherSlug: 'fencing' });
 
@@ -614,33 +621,122 @@ describe('a teacher request', () => {
   it('waits for an admin once the site has built all the teachers it may today', async () => {
     const db = await getDb();
     const day = utcDay();
+    await addTo(db, 'teacher-builds', day, env.TEACHER_BUILDS_PER_DAY);
+    const userId = await learner();
+    expect(
+      await submitTeacherRequest(db, userId, { type: 'Quilting', details: '' }),
+    ).toMatchObject({ ok: true, status: 'needs_approval' });
+    expect(await findActiveTeacher(db, 'quilting')).toBeUndefined();
+    const [row] = await listMyTeacherRequests(db, userId);
+    const [record] = (await listTeacherRequests(db)).filter(
+      (request) => request.id === row?.id,
+    );
+    expect(record?.review?.reason).toBe(
+      'The site has built all the new teachers it may today.',
+    );
+    // The refused build took its count back.
+    expect(await peek(db, 'teacher-builds', day)).toBe(
+      env.TEACHER_BUILDS_PER_DAY,
+    );
+  });
+
+  it('refuses an approval once the site has built all the teachers it may today', async () => {
+    const db = await getDb();
+    const day = utcDay();
     const key = 'teacher-builds';
+    const userId = await learner();
+    // A delicate subject: it waits for an admin.
+    await submitTeacherRequest(db, userId, { type: 'Investing', details: '' });
+    const [row] = await listMyTeacherRequests(db, userId);
+    const { user: admin } = await makeUser(db, 'knit@example.com', 'admin');
     let added = 0;
     while ((await increment(db, key, day)) < env.TEACHER_BUILDS_PER_DAY) {
       added += 1;
     }
     added += 1;
     try {
-      const userId = await learner();
-      const result = await submitTeacherRequest(db, userId, {
-        type: 'Knitting',
-        details: '',
-      });
-      expect(result).toMatchObject({ ok: true, status: 'needs_approval' });
-      expect(await findActiveTeacher(db, 'knitting')).toBeUndefined();
-      const [row] = await listMyTeacherRequests(db, userId);
-      const [record] = (await listTeacherRequests(db)).filter(
-        (request) => request.id === row?.id,
-      );
-      expect(record?.review?.reason).toBe(
-        'The site has built all the new teachers it may today.',
-      );
+      expect(
+        await decideTeacherRequest(db, admin.id, row?.id ?? '', 'approve'),
+      ).toEqual({ ok: false, reason: 'build_cap' });
+      expect((await requestRow(row?.id ?? ''))?.status).toBe('needs_approval');
+      // The refused approval took its count back.
+      expect(await peek(db, key, day)).toBe(env.TEACHER_BUILDS_PER_DAY);
     } finally {
-      // The submit above counted one more.
-      for (let i = 0; i <= added; i += 1) {
+      for (let i = 0; i < added; i += 1) {
         await decrement(db, key, day);
       }
     }
+  });
+
+  it('does not count a request against the learner when the teacher budget is spent', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD - (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
+    try {
+      expect(
+        await submitTeacherRequest(db, userId, { type: 'Poetry', details: '' }),
+      ).toMatchObject({ ok: false, reason: 'budget' });
+    } finally {
+      await spendTeacher(db, day, -extra);
+    }
+    expect(await peek(db, `teacher-requests:${userId}`, day)).toBe(0);
+  });
+
+  it('holds the budget and checks it in one step: a review that would go over it is not made', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    // Just under the budget: the quick check passes, the review's hold
+    // does not fit.
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD -
+      0.000001 -
+      (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
+    try {
+      expect(
+        await submitTeacherRequest(db, userId, {
+          type: 'Origami',
+          details: '',
+        }),
+      ).toMatchObject({ ok: false, reason: 'budget' });
+      expect(await teacherSpentUsd(db, day)).toBeCloseTo(
+        env.TEACHER_DAILY_BUDGET_USD - 0.000001,
+        6,
+      );
+    } finally {
+      await spendTeacher(db, day, -extra);
+    }
+    expect(await listMyTeacherRequests(db, userId)).toEqual([]);
+    expect(await peek(db, `teacher-requests:${userId}`, day)).toBe(0);
+  });
+
+  it('does not leave a request in reviewing when saving the review fails', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    // The review writes its cost twice (the hold, then the real cost);
+    // the third write, the review's outcome, fails.
+    const realUpdate = db.update.bind(db);
+    let writes = 0;
+    const spy = jest.spyOn(db, 'update').mockImplementation((table) => {
+      writes += 1;
+      if (writes === 3) {
+        throw new Error('database gone');
+      }
+      return realUpdate(table);
+    });
+    try {
+      await expect(
+        submitTeacherRequest(db, userId, { type: 'Origami', details: '' }),
+      ).rejects.toThrow('database gone');
+    } finally {
+      spy.mockRestore();
+    }
+    const [row] = await listMyTeacherRequests(db, userId);
+    expect(row?.status).toBe('failed');
   });
 
   it("refuses a request, and an approval, when the day's budget is spent", async () => {
