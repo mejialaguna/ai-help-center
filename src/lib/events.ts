@@ -16,7 +16,11 @@ export type EventType =
   | 'auth.password'
   | 'admin.decision'
   | 'admin.reset'
-  | 'admin.user';
+  | 'admin.user'
+  | 'admin.teacher'
+  | 'admin.email'
+  | 'teacher.request'
+  | 'teacher.build';
 
 export type EventStatus =
   | 'ok'

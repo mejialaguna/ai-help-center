@@ -7,7 +7,6 @@ import { lessonQuestionLimit } from '@/lib/ai/prompts';
 import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
-import { isLessonTask } from '@/lib/ai/types';
 import type {
   AiErrorCode,
   AiStreamEvent,
@@ -40,6 +39,7 @@ import {
   SESSION_SLUG,
 } from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
+import { getTeacherProfile } from '@/lib/teachers/store';
 import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { addSpend, utcDay } from '@/lib/usage';
@@ -58,13 +58,13 @@ const bodySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('lesson'),
     slug: z.string().max(80),
-    teacher: z.string().max(20).optional(),
+    teacher: z.string().max(40).optional(),
   }),
   z.object({
     kind: z.literal('followup'),
     slug: z.string().max(80),
     question,
-    teacher: z.string().max(20).optional(),
+    teacher: z.string().max(40).optional(),
   }),
 ]);
 
@@ -105,6 +105,11 @@ interface Prepared {
   inputChars: number;
   /** Set for a new lesson: its session id in `writingLessons`. */
   lessonLock?: string;
+  /**
+   * A lesson's teacher as the session stores it. The answer is saved only
+   * if the session still has it (a switch in another tab drops it).
+   */
+  lessonTeacher?: string;
 }
 
 /** Frees a lesson for writing again. Safe to call more than once. */
@@ -161,7 +166,13 @@ async function prepareLesson(
       code: 'teacher_changed',
     };
   }
-  const turns = await listTurns(db, document.session.id);
+  // Both reads at once: neither needs the other. The whole teacher, as it is
+  // now: an admin's edit applies to the next request. A disabled teacher
+  // still teaches its old lessons.
+  const [turns, profile] = await Promise.all([
+    listTurns(db, document.session.id),
+    getTeacherProfile(db, teacher),
+  ]);
   // A lesson that demo mode wrote is a placeholder, and one that was cut
   // short is half a lesson: either can be asked for again, and a follow-up
   // has nothing sound to build on. A declined subject stays declined.
@@ -189,12 +200,13 @@ async function prepareLesson(
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
-    const task: LessonTask = { kind: 'lesson', subject, teacher };
+    const task: LessonTask = { kind: 'lesson', subject, teacher: profile };
     return {
       task,
       model,
       inputChars: lessonInputChars(task),
       lessonLock: document.session.id,
+      lessonTeacher: teacher,
     };
   }
 
@@ -228,12 +240,17 @@ async function prepareLesson(
   const task: LessonTask = {
     kind: 'followup',
     subject,
-    teacher,
+    teacher: profile,
     lesson: lesson.answer,
     history,
     question: body.question,
   };
-  return { task, model, inputChars: lessonInputChars(task) };
+  return {
+    task,
+    model,
+    inputChars: lessonInputChars(task),
+    lessonTeacher: teacher,
+  };
 }
 
 /**
@@ -525,7 +542,9 @@ export async function POST(request: Request): Promise<Response> {
               },
               // A lesson turn is kept only if its teacher still teaches the
               // session: a switch in another tab drops it.
-              isLessonTask(task) ? { teacher: task.teacher ?? 'general' } : {},
+              prepared.lessonTeacher === undefined
+                ? {}
+                : { teacher: prepared.lessonTeacher },
             ).catch((error: unknown) => {
               // eslint-disable-next-line no-console -- server log for a lost turn
               console.error('Saving the answer failed', error);

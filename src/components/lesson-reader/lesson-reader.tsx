@@ -10,11 +10,11 @@ import type { LessonRequest } from '@/lib/ai/client';
 import { QUIZ_ME_MESSAGE, lessonQuestionLimit } from '@/lib/ai/prompts';
 import {
   asksForAnotherTeacher,
+  GENERAL,
   isOtherSubjectReply,
   suggestTeacher,
-  TEACHER_NAMES,
 } from '@/lib/ai/teachers';
-import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
+import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
@@ -102,6 +102,7 @@ export function LessonReader({
   slug,
   subject,
   teacher: initialTeacher,
+  teachers,
   history = [],
   notice,
   favorite,
@@ -117,6 +118,11 @@ export function LessonReader({
    * (see canSwitch).
    */
   teacher: Teacher;
+  /**
+   * The teachers a learner can pick now, and the session's own teacher even
+   * if it was turned off: for names, emblems and the one switch.
+   */
+  teachers: TeacherCard[];
   /** The saved lesson and follow-ups, oldest first. */
   history?: LessonTurn[];
   /** Shown under the title, e.g. how long the lesson is kept. */
@@ -152,9 +158,14 @@ export function LessonReader({
   const [stale, setStale] = useState(false);
   // General AI offers one switch, and only to the teacher that fits the
   // subject. No teacher fits: no switch.
-  const suggested = suggestTeacher(subject);
-  const switchTo: SubjectTeacher | null =
-    suggested === 'general' ? null : suggested;
+  const suggested = suggestTeacher(subject, teachers);
+  const switchTo: TeacherCard | null =
+    suggested === GENERAL
+      ? null
+      : (teachers.find((card) => card.slug === suggested) ?? null);
+  const card: Pick<TeacherCard, 'name' | 'icon' | 'tone'> = teachers.find(
+    (one) => one.slug === teacher,
+  ) ?? { name: 'General AI', icon: 'sparkle', tone: 'rose' };
   const controllerRef = useRef<AbortController | null>(null);
   const followupRef = useRef<HTMLTextAreaElement>(null);
   const lessonRef = useRef<HTMLElement>(null);
@@ -291,7 +302,7 @@ export function LessonReader({
    * General AI's one switch, before the first follow-up. The server removes
    * the lesson, so the new teacher writes it again.
    */
-  async function switchTeacher(next: SubjectTeacher): Promise<void> {
+  async function switchTeacher(next: Teacher): Promise<void> {
     setSwitching(true);
     setTeacherNote(null);
     setError(null);
@@ -366,17 +377,17 @@ export function LessonReader({
     !budgetReached && usage?.remaining !== 0 && usage?.budgetRemainingUsd !== 0;
   const canSwitch =
     switchTo !== null &&
-    teacher === 'general' &&
+    teacher === GENERAL &&
     canAsk &&
     followups.length === 0 &&
     aiAvailable &&
     !busy;
-  const locked = teacher !== 'general' || followups.length > 0;
+  const locked = teacher !== GENERAL || followups.length > 0;
 
   return (
     <main className='mx-auto max-w-[850px] pt-[35px] pb-[50px] font-ui text-base text-night max-[700px]:pt-[23px]'>
       <div className='mb-[25px] flex items-center justify-between gap-4 max-[700px]:gap-2'>
-        <Speaker teacher={teacher} />
+        <Speaker teacher={card} />
         <div className='flex items-center gap-2'>
           {favorite !== undefined && (
             <SaveSessionButton
@@ -447,7 +458,7 @@ export function LessonReader({
         className='pt-0.5 leading-[1.7]'
       >
         <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
-          <Speaker teacher={teacher} />
+          <Speaker teacher={card} />
           <div className='mt-[9px]'>
             {streamingLesson ? (
               text === '' ? (
@@ -511,7 +522,7 @@ export function LessonReader({
           <div key={index}>
             <p className={MINE}>{turn.question}</p>
             <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
-              <Speaker teacher={teacher} />
+              <Speaker teacher={card} />
               <div className='mt-[9px]'>
                 {turn.fallback && !turn.refused && (
                   <p className={FLAG}>
@@ -551,7 +562,7 @@ export function LessonReader({
               {pending.kind === 'followup' ? pending.question : ''}
             </p>
             <div className='mt-3 mb-[26px]'>
-              <Speaker teacher={teacher} />
+              <Speaker teacher={card} />
               <div className='mt-[9px]'>
                 {text === '' ? (
                   <p className='text-dim'>Thinking…</p>
@@ -579,20 +590,20 @@ export function LessonReader({
       {canSwitch && switchTo && (
         <div className='my-4 rounded-xl bg-[#fff6fa] px-4 py-3 text-sm text-[#523b47]'>
           <p>
-            The <strong>{TEACHER_NAMES[switchTo]}</strong> teacher fits this
-            subject. You can switch once, before your first question. The new
-            teacher writes the lesson again.
+            The <strong>{switchTo.name}</strong> teacher fits this subject. You
+            can switch once, before your first question. The new teacher writes
+            the lesson again.
           </p>
           <div className='mt-2'>
             <button
               type='button'
               disabled={switching}
-              onClick={() => void switchTeacher(switchTo)}
+              onClick={() => void switchTeacher(switchTo.slug)}
               className={`${SECONDARY} min-h-10!`}
             >
               {switching
                 ? 'Switching…'
-                : `Switch to the ${TEACHER_NAMES[switchTo]} teacher`}
+                : `Switch to the ${switchTo.name} teacher`}
             </button>
           </div>
         </div>

@@ -72,6 +72,8 @@ const FEATURES: Record<MetricEvent['kind'], string> = {
   ask: 'Question',
   lesson: 'Lesson',
   followup: 'Lesson follow-up',
+  teacher_review: 'Teacher request review',
+  teacher_build: 'New teacher',
 };
 
 const FAILURES: Record<Exclude<MetricEvent['status'], 'ok'>, string> = {

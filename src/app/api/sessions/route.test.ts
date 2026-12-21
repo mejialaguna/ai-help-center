@@ -13,6 +13,13 @@ import {
 } from '@/lib/sources/sessions';
 import { utcDay } from '@/lib/usage';
 import { makeUser } from '@/test/server';
+import {
+  createTeacher,
+  listTeacherRecords,
+  updateTeacher,
+} from '@/lib/teachers/store';
+import { teacherFieldsSchema } from '@/lib/teachers/validate';
+import type { TeacherFields } from '@/lib/teachers/validate';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
@@ -28,6 +35,51 @@ You can refund a payment for up to 180 days after it was made.
 A credit note lowers what the customer owes on future invoices.`;
 
 let ip = 0;
+
+const MUSIC: TeacherFields = {
+  name: 'Music',
+  focus: 'Notes, rhythm, and instruments',
+  role: 'You are a music teacher. You know notes and rhythm. Your job is to help the student understand music.',
+  steps: [
+    'First, find the stuck point.',
+    'Second, give a simple picture.',
+    'Last, check the student. End with one small question for the student.',
+  ],
+  rules: ['Name each note the same way every time.'],
+  example:
+    'Student: "What is a beat?"\n\nReply:\n\nA beat is the steady pulse of a song.\n\nYour turn: clap a beat.',
+  starters: [{ label: 'Beats', subject: 'What is a beat?' }],
+  keywords: ['piano', 'rhythm'],
+  icon: 'lesson',
+  tone: 'teal',
+};
+
+/** Turns a built-in teacher off for one test, and back on after it. */
+async function withTeacherOff(
+  slug: string,
+  test: () => Promise<void>,
+): Promise<void> {
+  const db = await getDb();
+  const { user: admin } = await makeUser(
+    db,
+    `off-${slug}@example.com`,
+    'admin',
+  );
+  const record = (await listTeacherRecords(db)).find(
+    (one) => one.slug === slug,
+  );
+  if (!record) {
+    throw new Error(`no teacher ${slug}`);
+  }
+  const { id: _id, slug: _slug, status: _status, ...rest } = record;
+  const fields = teacherFieldsSchema.parse(rest);
+  await updateTeacher(db, record.id, fields, 'disabled', admin.id);
+  try {
+    await test();
+  } finally {
+    await updateTeacher(db, record.id, fields, 'active', admin.id);
+  }
+}
 
 function post(
   body: unknown,
@@ -330,7 +382,7 @@ describe('POST /api/sessions', () => {
       teacher: 'language',
     });
     const invalid = await post(
-      { ...body, teacher: 'x'.repeat(21) },
+      { ...body, teacher: 'x'.repeat(41) },
       { cookie },
     );
     expect(invalid.status).toBe(400);
@@ -351,6 +403,36 @@ describe('POST /api/sessions', () => {
         code: 'teacher_changed',
       });
     }
+  });
+
+  it('tells a page that offers a teacher an admin turned off to reload', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'off-teacher@example.com');
+    await withTeacherOff('science', async () => {
+      const response = await post(
+        { type: 'lesson', subject: 'Tides', teacher: 'science' },
+        { cookie },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'teacher_changed' });
+    });
+  });
+
+  it('saves a lesson with a teacher that is only in the database', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'new-teacher@example.com');
+    const music = await createTeacher(db, MUSIC, {
+      origin: 'admin',
+      status: 'active',
+    });
+    const response = await post(
+      { type: 'lesson', subject: 'Beats', teacher: music.slug },
+      { cookie },
+    );
+    expect(response.status).toBe(201);
+    const { slug } = (await response.json()) as { slug: string };
+    const saved = await getSession(db, slug, { kind: 'user', userId: user.id });
+    expect(saved?.source).toEqual({ kind: 'lesson', teacher: music.slug });
   });
 
   it('refuses a lesson from a visitor, and from an account on a temporary password', async () => {

@@ -15,6 +15,13 @@ import {
   listTurns,
 } from '@/lib/sources/sessions';
 import { makeUser } from '@/test/server';
+import {
+  createTeacher,
+  listTeacherRecords,
+  updateTeacher,
+} from '@/lib/teachers/store';
+import { teacherFieldsSchema } from '@/lib/teachers/validate';
+import type { TeacherFields } from '@/lib/teachers/validate';
 
 import { DELETE, GET, PATCH } from './route';
 
@@ -26,6 +33,51 @@ const DOCUMENT = {
 };
 
 let ip = 0;
+
+const MUSIC: TeacherFields = {
+  name: 'Music',
+  focus: 'Notes, rhythm, and instruments',
+  role: 'You are a music teacher. You know notes and rhythm. Your job is to help the student understand music.',
+  steps: [
+    'First, find the stuck point.',
+    'Second, give a simple picture.',
+    'Last, check the student. End with one small question for the student.',
+  ],
+  rules: ['Name each note the same way every time.'],
+  example:
+    'Student: "What is a beat?"\n\nReply:\n\nA beat is the steady pulse of a song.\n\nYour turn: clap a beat.',
+  starters: [{ label: 'Beats', subject: 'What is a beat?' }],
+  keywords: ['piano', 'rhythm'],
+  icon: 'lesson',
+  tone: 'teal',
+};
+
+/** Turns a built-in teacher off for one test, and back on after it. */
+async function withTeacherOff(
+  slug: string,
+  test: () => Promise<void>,
+): Promise<void> {
+  const db = await getDb();
+  const { user: admin } = await makeUser(
+    db,
+    `off-${slug}@example.com`,
+    'admin',
+  );
+  const record = (await listTeacherRecords(db)).find(
+    (one) => one.slug === slug,
+  );
+  if (!record) {
+    throw new Error(`no teacher ${slug}`);
+  }
+  const { id: _id, slug: _slug, status: _status, ...rest } = record;
+  const fields = teacherFieldsSchema.parse(rest);
+  await updateTeacher(db, record.id, fields, 'disabled', admin.id);
+  try {
+    await test();
+  } finally {
+    await updateTeacher(db, record.id, fields, 'active', admin.id);
+  }
+}
 
 function call(
   method: 'PATCH' | 'DELETE',
@@ -286,6 +338,61 @@ describe('/api/sessions/[slug]', () => {
     expect(
       (await getSession(db, lesson.article.slug, owner))?.source,
     ).toMatchObject({ teacher: 'general' });
+  });
+
+  it('tells a page that offers a teacher an admin turned off to reload', async () => {
+    const db = await getDb();
+    const visitorId = randomUUID();
+    const owner: Owner = { kind: 'visitor', visitorId };
+    const lesson = await createLesson(db, owner, 'Tides');
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    await withTeacherOff('science', async () => {
+      const response = await call(
+        'PATCH',
+        lesson.article.slug,
+        `ahc_visitor=${visitorId}`,
+        { body: { teacher: 'science' } },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: 'teacher_changed' });
+    });
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+  });
+
+  it('switches a General AI lesson to a teacher that is only in the database', async () => {
+    const db = await getDb();
+    const music = await createTeacher(db, MUSIC, {
+      origin: 'admin',
+      status: 'active',
+    });
+    const visitorId = randomUUID();
+    const owner: Owner = { kind: 'visitor', visitorId };
+    const lesson = await createLesson(db, owner, 'Piano rhythm');
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'A rhythm is a pattern of beats.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    const response = await call(
+      'PATCH',
+      lesson.article.slug,
+      `ahc_visitor=${visitorId}`,
+      { body: { teacher: music.slug } },
+    );
+    expect(response.status).toBe(200);
+    expect(
+      (await getSession(db, lesson.article.slug, owner))?.source,
+    ).toMatchObject({ teacher: music.slug });
   });
 
   it('answers 404 to a teacher switch on a page session or someone else’s lesson', async () => {

@@ -11,6 +11,7 @@ import {
   MAX_LESSON_QUESTIONS,
   QUIZ_ME_MESSAGE,
 } from '@/lib/ai/prompts';
+import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
 import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { AiOutcome, AiStreamEvent } from '@/lib/ai/types';
 
@@ -75,6 +76,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -108,6 +110,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[
           lessonTurn,
           {
@@ -138,6 +141,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[
           lessonTurn,
           {
@@ -170,6 +174,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -194,6 +199,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -228,6 +234,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -257,6 +264,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -277,6 +285,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -293,6 +302,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -320,6 +330,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn, ...asked]}
       />,
     );
@@ -349,6 +360,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn, ...asked]}
         isAdmin
       />,
@@ -397,6 +409,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn, ...asked]}
       />,
     );
@@ -433,6 +446,7 @@ describe('LessonReader', () => {
           slug='volcanoes-abc'
           subject='Volcanoes'
           teacher='general'
+          teachers={BUILT_IN_TEACHERS}
         />
       </StrictMode>,
     );
@@ -463,6 +477,7 @@ describe('LessonReader', () => {
         slug='files-abc'
         subject='Files'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[{ ...lessonTurn, answer }]}
       />,
     );
@@ -477,6 +492,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='writing'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -490,6 +506,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -514,6 +531,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[lessonTurn]}
       />,
     );
@@ -552,6 +570,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[{ ...lessonTurn, answer: 'A volcano is', truncated: true }]}
       />,
     );
@@ -572,6 +591,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[{ ...lessonTurn, answer: 'Placeholder.', fallback: true }]}
       />,
     );
@@ -605,6 +625,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
       />,
     );
 
@@ -620,6 +641,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
       />,
     );
     const retry = await screen.findByRole('button', { name: 'Try again' });
@@ -646,6 +668,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
       />,
     );
 
@@ -677,6 +700,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
       />,
     );
 
@@ -690,6 +714,7 @@ describe('LessonReader', () => {
         slug='x-abc'
         subject='Something'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
         history={[{ ...lessonTurn, refused: true }]}
       />,
     );
@@ -710,6 +735,7 @@ describe('LessonReader', () => {
         slug='volcanoes-abc'
         subject='Volcanoes'
         teacher='general'
+        teachers={BUILT_IN_TEACHERS}
       />,
     );
     await screen.findByText('Written by AI in 2100 ms for $0.0036.');
@@ -736,6 +762,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='general'
+          teachers={BUILT_IN_TEACHERS}
           history={[lessonTurn]}
         />,
       );
@@ -775,6 +802,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='science'
+          teachers={BUILT_IN_TEACHERS}
           history={[lessonTurn]}
         />,
       );
@@ -791,6 +819,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='general'
+          teachers={BUILT_IN_TEACHERS}
           history={[
             lessonTurn,
             {
@@ -814,6 +843,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='general'
+          teachers={BUILT_IN_TEACHERS}
           history={[lessonTurn]}
         />,
       );
@@ -1008,6 +1038,7 @@ describe('LessonReader', () => {
           slug='dns-abc'
           subject='How does DNS work?'
           teacher='general'
+          teachers={BUILT_IN_TEACHERS}
           history={[lessonTurn]}
         />,
       );
@@ -1023,6 +1054,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='science'
+          teachers={BUILT_IN_TEACHERS}
           history={[lessonTurn]}
         />,
       );
@@ -1045,6 +1077,7 @@ describe('LessonReader', () => {
           slug='tides-abc'
           subject='How do tides work?'
           teacher='science'
+          teachers={BUILT_IN_TEACHERS}
           history={[
             lessonTurn,
             {

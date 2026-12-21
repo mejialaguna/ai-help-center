@@ -11,6 +11,12 @@ import {
 } from '@/lib/sources/sessions';
 import { summarizeMetrics } from '@/lib/metrics';
 import { utcDay } from '@/lib/usage';
+import {
+  createTeacher,
+  listTeacherRecords,
+  updateTeacher,
+} from '@/lib/teachers/store';
+import { teacherFieldsSchema } from '@/lib/teachers/validate';
 import { makeUser } from '@/test/server';
 import { DEMO_QUIZ } from '@/lib/ai/mock-provider';
 import {
@@ -756,6 +762,93 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(onSubject?.type === 'done' ? onSubject.outcome.text : '').not.toBe(
       OTHER_SUBJECT_REPLY,
     );
+  });
+
+  it('teaches with the teacher as the database holds it: one made there, and one an admin turned off', async () => {
+    const db = await getDb();
+    const music = await createTeacher(
+      db,
+      {
+        name: 'Music',
+        focus: 'Notes, rhythm, and instruments',
+        role: 'You are a music teacher. You know notes and rhythm. Your job is to help the student understand music.',
+        steps: [
+          'First, find the stuck point.',
+          'Second, give a simple picture.',
+          'Last, check the student. End with one small question for the student.',
+        ],
+        rules: ['Name each note the same way every time.'],
+        example:
+          'Student: "What is a beat?"\n\nReply:\n\nA beat is the steady pulse of a song.\n\nYour turn: clap a beat.',
+        starters: [{ label: 'Beats', subject: 'What is a beat?' }],
+        keywords: ['piano', 'rhythm'],
+        icon: 'lesson',
+        tone: 'teal',
+      },
+      { origin: 'admin', status: 'active' },
+    );
+    const { user: admin } = await makeUser(
+      db,
+      'ai-route-admin@example.com',
+      'admin',
+    );
+    const science = (await listTeacherRecords(db)).find(
+      (one) => one.slug === 'science',
+    );
+    const { id: _id, slug: _slug, status: _status, ...rest } = science ?? {};
+    const scienceFields = teacherFieldsSchema.parse(rest);
+    await updateTeacher(
+      db,
+      science?.id ?? '',
+      scienceFields,
+      'disabled',
+      admin.id,
+    );
+
+    try {
+      for (const [index, teacher] of [music.slug, 'science'].entries()) {
+        const owner = `a8b8c8d8-888${index}-4888-8888-888888888888`;
+        const lesson = await createLesson(
+          db,
+          { kind: 'visitor', visitorId: owner },
+          'A lesson',
+          { teacher },
+        );
+        await addTurn(db, lesson.id, {
+          kind: 'lesson',
+          question: null,
+          answer: 'A first lesson.',
+          citedParagraphs: [],
+          status: 'ok',
+          fallback: false,
+        });
+        const events = await readEvents(
+          await postAs(
+            {
+              kind: 'followup',
+              slug: lesson.article.slug,
+              question: 'How do I solve 2x + 3 = 7?',
+            },
+            owner,
+            `10.0.8.5${index}`,
+          ),
+        );
+        // A subject teacher turns away a math question; General AI, the
+        // fallback for a teacher the route could not find, would answer it.
+        expect(events.at(-1)).toMatchObject({
+          type: 'done',
+          outcome: { text: OTHER_SUBJECT_REPLY },
+        });
+      }
+    } finally {
+      await updateTeacher(
+        db,
+        science?.id ?? '',
+        scienceFields,
+        'active',
+        admin.id,
+      );
+    }
   });
 
   it('writes one lesson when two tabs ask at the same moment', async () => {

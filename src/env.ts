@@ -33,7 +33,22 @@ const schema = z.object({
   // Learn lessons have no document to lean on: the model's own knowledge is
   // the source, so they get the strongest model.
   AI_LEARN_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  // "Request a teacher": a small model checks each request against the
+  // teachers the site has, and the strongest model writes a new teacher.
+  AI_TEACHER_REVIEW_MODEL: z.string().min(1).default('claude-haiku-5-5'),
+  AI_TEACHER_BUILD_MODEL: z.string().min(1).default('claude-fable-5-2'),
+  // New teachers a day, for the whole site and for one learner's requests.
+  TEACHER_BUILDS_PER_DAY: z.coerce.number().int().nonnegative().default(10),
+  TEACHER_REQUESTS_PER_USER_PER_DAY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(3),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
+  // Notices to the admins a day, for the whole site: a seat or password
+  // request, a teacher request to approve. Past it the request still waits
+  // on the admin page, with no email.
+  ADMIN_EMAILS_PER_DAY: z.coerce.number().int().nonnegative().default(10),
 
   // Usage caps. A day is a UTC calendar day. Each person has two caps, a
   // count of requests and a dollar allowance; the first one reached stops
@@ -45,6 +60,9 @@ const schema = z.object({
   USER_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
   // Above this spend in one day, the whole site answers in demo mode.
   DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
+  // "Request a teacher" has its own daily budget, apart from the one above:
+  // making teachers never uses up the learners' AI for the day.
+  TEACHER_DAILY_BUDGET_USD: z.coerce.number().nonnegative().default(2),
 
   // Postgres (Neon). Unset: a local PGlite database in .data/. Production
   // needs it; the database module refuses to start without it there.

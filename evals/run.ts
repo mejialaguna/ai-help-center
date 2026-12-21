@@ -18,6 +18,7 @@ import path from 'node:path';
 import { getArticle } from '@/content/articles';
 import { env } from '@/env';
 import { anthropicProvider } from '@/lib/ai/anthropic-provider';
+import { builtInTeacher } from '@/lib/ai/built-in-teachers';
 import { baseModelId } from '@/lib/ai/cost';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
@@ -137,7 +138,9 @@ function lessonJob(lessonCase: LessonCase): Job {
       kind: 'lesson',
       subject: lessonCase.subject,
       // The route always sends the stored teacher: General AI by default.
-      teacher: lessonCase.teacher ?? 'general',
+      // The evals use the built-in teachers as the code holds them, with no
+      // database: an admin's edit in the teachers table is not measured here.
+      teacher: builtInTeacher(lessonCase.teacher),
     },
     model: LESSON_MODEL,
     grade: (outcome) => gradeLesson(lessonCase, outcome),
@@ -149,7 +152,7 @@ function followupJob(followupCase: FollowupCase): Job {
     id: followupCase.id,
     task: {
       kind: 'followup',
-      teacher: followupCase.teacher ?? 'general',
+      teacher: builtInTeacher(followupCase.teacher),
       subject: followupCase.subject,
       lesson: followupCase.lesson,
       history: followupCase.history,

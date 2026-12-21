@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/icons';
 import { PRIMARY, SECONDARY } from '@/components/modal';
 import type { IconName } from '@/components/icons';
+import type { TeacherCard } from '@/lib/ai/teachers';
 
 import {
   domainOf,
@@ -71,8 +72,11 @@ export function SessionLibrary({
   items: serverItems,
   savedFirst = false,
   canLearn = false,
+  teachers = [],
 }: {
   items: LibraryItem[];
+  /** The teachers a learner can pick, for a new lesson. */
+  teachers?: TeacherCard[];
   /** Open on the Saved filter, e.g. from the account menu. */
   savedFirst?: boolean;
   /** A signed-in account: New session offers a lesson. */
@@ -412,7 +416,11 @@ export function SessionLibrary({
       )}
 
       {dialog?.type === 'new' && (
-        <NewSessionDialog canLearn={canLearn} onClose={() => setDialog(null)} />
+        <NewSessionDialog
+          canLearn={canLearn}
+          teachers={teachers}
+          onClose={() => setDialog(null)}
+        />
       )}
       {open && dialog?.type === 'preview' && (
         <PreviewDialog
@@ -568,7 +576,7 @@ function Row({
               </a>
             ) : (
               <span className='overflow-hidden text-ellipsis whitespace-nowrap'>
-                {sourceLabel(source)}
+                {sourceLabel(item)}
               </span>
             )}
           </div>

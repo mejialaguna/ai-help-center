@@ -17,6 +17,9 @@ interface Price {
  * request, and cost must follow the model that ran.
  */
 const PRICES: Record<string, Price> = {
+  // Builds new teachers (AI_TEACHER_BUILD_MODEL). A cache read is 2.5% of
+  // input on Fable, not 10% (Fable 5.2 model page, checked 2026-12-21).
+  'claude-fable-5-2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },

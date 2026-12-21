@@ -5,13 +5,19 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
 
 import { StartLessonForm } from './start-lesson-form';
 
 const push = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const refresh = jest.fn();
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push, refresh }),
+}));
 
 const fetchMock = jest.fn();
 
@@ -25,13 +31,15 @@ function reply(status: number, body: unknown): Promise<Response> {
 
 beforeEach(() => {
   push.mockReset();
+  refresh.mockReset();
   fetchMock.mockReset();
+  window.localStorage.clear();
   global.fetch = fetchMock;
 });
 
 describe('StartLessonForm', () => {
   it('shows the six teachers and keeps General AI selected while typing', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const group = screen.getByRole('group', { name: 'Choose a teacher' });
     expect(group).toHaveAccessibleDescription('General AI answers by default.');
     expect(
@@ -47,7 +55,7 @@ describe('StartLessonForm', () => {
   });
 
   it('lets the learner change the teacher with the keyboard', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     await userEvent.tab();
     expect(screen.getByRole('radio', { name: 'General AI' })).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}');
@@ -58,7 +66,7 @@ describe('StartLessonForm', () => {
 
   // Every lesson reads the same way, in small words.
   it('has no level to pick', () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     expect(screen.queryByText('Level')).not.toBeInTheDocument();
     for (const name of ['Kid', 'Teen', 'Adult']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
@@ -66,7 +74,7 @@ describe('StartLessonForm', () => {
   });
 
   it('keeps the Start lesson button in the box of the subject, next after it for the keyboard', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const field = screen.getByLabelText('What would you like to learn?');
     const button = screen.getByRole('button', { name: 'Start lesson' });
     expect(field.parentElement).toContainElement(button);
@@ -77,7 +85,7 @@ describe('StartLessonForm', () => {
 
   it('sends the subject and the teacher, then opens the lesson', async () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'volcanoes-abc123' }));
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
 
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
@@ -103,7 +111,7 @@ describe('StartLessonForm', () => {
     fetchMock.mockReturnValue(
       reply(429, { error: 'Too many new sessions. Try again in a minute.' }),
     );
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
 
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
@@ -120,7 +128,7 @@ describe('StartLessonForm', () => {
 
   it('says so when the request fails', async () => {
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
 
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
@@ -134,14 +142,14 @@ describe('StartLessonForm', () => {
   });
 
   it('limits the subject length', () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     expect(
       screen.getByLabelText('What would you like to learn?'),
     ).toHaveAttribute('maxLength', '120');
   });
 
   it('fills the subject from a topic chip', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     await userEvent.click(screen.getByRole('button', { name: 'Rainbows' }));
     expect(screen.getByLabelText('What would you like to learn?')).toHaveValue(
       'How do rainbows form?',
@@ -150,7 +158,7 @@ describe('StartLessonForm', () => {
 
   it('keeps the selected teacher when the topic changes and sends it with the lesson', async () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'rainbows-abc' }));
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const teacher = screen.getByRole('radio', { name: 'Language' });
     await userEvent.click(screen.getByRole('button', { name: 'Fractions' }));
     await userEvent.click(teacher);
@@ -166,7 +174,7 @@ describe('StartLessonForm', () => {
   });
 
   it('shows the topic chips of the teacher picked', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const chips = (): string[] =>
       Array.from(
         screen
@@ -190,7 +198,7 @@ describe('StartLessonForm', () => {
   });
 
   it('suggests a teacher for the subject typed, and changes nothing until asked', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const general = screen.getByRole('radio', { name: 'General AI' });
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
@@ -208,7 +216,7 @@ describe('StartLessonForm', () => {
   });
 
   it('keeps keyboard focus, and says which teacher is picked, after a suggestion is used', async () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const field = screen.getByLabelText('What would you like to learn?');
     await userEvent.type(field, 'what is the iron sign in the periodic table');
     screen.getByRole('button', { name: 'Use the Science teacher' }).focus();
@@ -221,7 +229,7 @@ describe('StartLessonForm', () => {
   });
 
   it('describes each teacher, and says when the teacher is fixed', () => {
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     expect(
       screen.getByRole('radio', { name: 'Math' }),
     ).toHaveAccessibleDescription(
@@ -254,7 +262,7 @@ describe('StartLessonForm', () => {
     };
 
     it('gives every teacher one, closed at the start', () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       for (const name of [
         'General AI',
         'Math',
@@ -269,7 +277,7 @@ describe('StartLessonForm', () => {
     });
 
     it('shows what the teacher covers on a press, and does not pick the teacher', async () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       await tap(infoButton('Math'));
       expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'true');
       expect(infoButton('Math')).toHaveAttribute(
@@ -285,7 +293,7 @@ describe('StartLessonForm', () => {
     });
 
     it('closes on a second press, on Escape, and on a press elsewhere', async () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       await tap(infoButton('Math'));
       await tap(infoButton('Math'));
       expect(box('math')).toBeEmptyDOMElement();
@@ -308,7 +316,7 @@ describe('StartLessonForm', () => {
     });
 
     it('shows one box at a time, and closes it when a teacher is picked', async () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       await tap(infoButton('Math'));
       await tap(infoButton('Language'));
       expect(box('math')).toBeEmptyDOMElement();
@@ -322,7 +330,7 @@ describe('StartLessonForm', () => {
     });
 
     it('opens and closes with the keyboard', async () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       infoButton('Reading').focus();
       await userEvent.keyboard('{Enter}');
       expect(box('reading')).toHaveTextContent(
@@ -333,7 +341,7 @@ describe('StartLessonForm', () => {
     });
 
     it('closes when the page scrolls, or a box in it scrolls', async () => {
-      render(<StartLessonForm />);
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
       await tap(infoButton('Math'));
       fireEvent.scroll(window);
       expect(box('math')).toBeEmptyDOMElement();
@@ -357,7 +365,7 @@ describe('StartLessonForm', () => {
         );
 
       it('opens when the mouse points at the button, with no click', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.hover(infoButton('Math'));
         expect(box('math')).toHaveTextContent(`Math${MATH}`);
         expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'true');
@@ -365,14 +373,14 @@ describe('StartLessonForm', () => {
       });
 
       it('closes soon after the mouse leaves the button', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.hover(infoButton('Math'));
         await userEvent.unhover(infoButton('Math'));
         await waitFor(() => expect(box('math')).toBeEmptyDOMElement());
       });
 
       it('stays open while the mouse is on the box, and closes when it leaves', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.hover(infoButton('Math'));
         await userEvent.unhover(infoButton('Math'));
         const text = screen.getByText(MATH, { selector: 'p' });
@@ -384,7 +392,7 @@ describe('StartLessonForm', () => {
       });
 
       it('moves to the teacher the mouse points at next', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.hover(infoButton('Math'));
         await userEvent.unhover(infoButton('Math'));
         await userEvent.hover(infoButton('Science'));
@@ -394,7 +402,7 @@ describe('StartLessonForm', () => {
       });
 
       it('keeps the box on a click, since pointing already opened it', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.click(infoButton('Math'));
         expect(box('math')).toHaveTextContent(MATH);
         await userEvent.click(infoButton('Math'));
@@ -405,7 +413,7 @@ describe('StartLessonForm', () => {
       // A screen reader can send its click as a mouse press with no
       // pointing first. That click must open and close the box.
       it('opens and closes on a mouse click that did not point first', () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         const click = (): void => {
           // jsdom has no PointerEvent, so the pointer type is set by hand.
           const press = createEvent.pointerDown(infoButton('Math'));
@@ -420,7 +428,7 @@ describe('StartLessonForm', () => {
       });
 
       it('closes on a scroll, and on Escape', async () => {
-        render(<StartLessonForm />);
+        render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
         await userEvent.hover(infoButton('Math'));
         fireEvent.scroll(window);
         expect(box('math')).toBeEmptyDOMElement();
@@ -436,7 +444,7 @@ describe('StartLessonForm', () => {
 
   it('starts the lesson with Enter', async () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'tides-abc' }));
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
       'Tides{Enter}',
@@ -449,7 +457,7 @@ describe('StartLessonForm while starting', () => {
   it('starts one lesson when Enter is pressed again during Starting…', async () => {
     // The first request never finishes.
     fetchMock.mockReturnValue(new Promise(() => undefined));
-    render(<StartLessonForm />);
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     const box = screen.getByLabelText('What would you like to learn?');
     await userEvent.type(box, 'Volcanoes{Enter}');
     expect(
@@ -457,5 +465,356 @@ describe('StartLessonForm while starting', () => {
     ).toBeInTheDocument();
     await userEvent.type(box, '{Enter}');
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Request a teacher', () => {
+  it('asks for a subject, shows the answer, and picks a teacher that fits', async () => {
+    fetchMock.mockReturnValue(
+      reply(201, {
+        status: 'redirected',
+        message: 'We have reviewed your request.',
+        teacher: { slug: 'math', name: 'Math' },
+      }),
+    );
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request a teacher' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Request a teacher' });
+    // The lesson form is not around the pop-up's own form.
+    expect(dialog.closest('form')).toBeNull();
+    expect(screen.getByLabelText('Teacher or subject')).toHaveFocus();
+    await userEvent.type(
+      screen.getByLabelText('Teacher or subject'),
+      'Algebra',
+    );
+    await userEvent.type(
+      screen.getByLabelText(/What do you want to learn/),
+      'Solve for x',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/teacher-requests',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ type: 'Algebra', details: 'Solve for x' }),
+      }),
+    );
+    expect(
+      await within(dialog).findByText('We have reviewed your request.'),
+    ).toHaveAttribute('role', 'status');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Use the Math teacher' }),
+    );
+    expect(screen.getByRole('radio', { name: 'Math' })).toBeChecked();
+    expect(
+      screen.queryByRole('dialog', { name: 'Request a teacher' }),
+    ).not.toBeInTheDocument();
+    // Focus lands in the subject field, not back on 'Request a teacher'.
+    expect(
+      screen.getByLabelText('What would you like to learn?'),
+    ).toHaveFocus();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the server's refusal in the pop-up", async () => {
+    fetchMock.mockReturnValue(
+      reply(429, { error: 'You can ask for 3 teachers a day.' }),
+    );
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request a teacher' }),
+    );
+    await userEvent.type(screen.getByLabelText('Teacher or subject'), 'Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You can ask for 3 teachers a day.',
+    );
+  });
+
+  it("lists the learner's requests, and picks a teacher that is ready", async () => {
+    const teachers = [
+      ...BUILT_IN_TEACHERS,
+      {
+        ...BUILT_IN_TEACHERS[0],
+        slug: 'music',
+        name: 'Music',
+        focus: 'Notes and rhythm',
+        icon: 'lesson' as const,
+        tone: 'teal' as const,
+        starters: [],
+        keywords: ['piano'],
+      },
+    ];
+    render(
+      <StartLessonForm
+        teachers={teachers}
+        requests={[
+          {
+            id: 'r1',
+            type: 'Music',
+            status: 'live',
+            teacherSlug: 'music',
+            createdAt: 0,
+          },
+          {
+            id: 'r2',
+            type: 'Pottery',
+            status: 'building',
+            teacherSlug: null,
+            createdAt: 0,
+          },
+          {
+            id: 'r3',
+            type: 'History',
+            status: 'needs_approval',
+            teacherSlug: null,
+            createdAt: 0,
+          },
+        ]}
+      />,
+    );
+    const list = screen.getByRole('region', { name: 'Your teacher requests' });
+    expect(list).toHaveTextContent('Music:The Music teacher is ready.');
+    expect(list).toHaveTextContent('Pottery:Your teacher is being made.');
+    expect(list).toHaveTextContent('History:A person is reviewing it.');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Use the Music teacher' }),
+    );
+    expect(screen.getByRole('radio', { name: 'Music' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps focus, and announces the news, when a teacher is ready after Check again', async () => {
+    const music = {
+      ...BUILT_IN_TEACHERS[0],
+      slug: 'music',
+      name: 'Music',
+      focus: 'Notes and rhythm',
+      icon: 'lesson' as const,
+      tone: 'teal' as const,
+      starters: [],
+      keywords: ['piano'],
+    };
+    const request = {
+      id: 'r1',
+      type: 'Music',
+      teacherSlug: null,
+      createdAt: 0,
+    };
+    const { rerender } = render(
+      <StartLessonForm
+        teachers={BUILT_IN_TEACHERS}
+        requests={[{ ...request, status: 'building' }]}
+      />,
+    );
+    const list = screen.getByRole('region', { name: 'Your teacher requests' });
+    expect(within(list).getByRole('list')).toHaveAttribute(
+      'aria-live',
+      'polite',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    // The refreshed page: the teacher is ready, and 'Check again' is gone.
+    rerender(
+      <StartLessonForm
+        teachers={[...BUILT_IN_TEACHERS, music]}
+        requests={[{ ...request, status: 'live', teacherSlug: 'music' }]}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Check again' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Use the Music teacher' }),
+    ).toHaveFocus();
+  });
+
+  describe('news of a request', () => {
+    const music = {
+      ...BUILT_IN_TEACHERS[0],
+      slug: 'music',
+      name: 'Music',
+      focus: 'Notes and rhythm',
+      icon: 'lesson' as const,
+      tone: 'teal' as const,
+      starters: [],
+      keywords: ['piano'],
+    };
+    const teachers = [...BUILT_IN_TEACHERS, music];
+    const requests = [
+      {
+        id: 'ready',
+        type: 'Music',
+        status: 'live' as const,
+        teacherSlug: 'music',
+        createdAt: 0,
+      },
+      {
+        id: 'fits',
+        type: 'Fractions',
+        status: 'redirected' as const,
+        teacherSlug: 'math',
+        createdAt: 0,
+      },
+      {
+        id: 'waits',
+        type: 'History',
+        status: 'needs_approval' as const,
+        teacherSlug: null,
+        createdAt: 0,
+      },
+    ];
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('shows "ready" and "can already help" once, for 5 seconds', () => {
+      const { unmount } = render(
+        <StartLessonForm teachers={teachers} requests={requests} />,
+      );
+      const list = screen.getByRole('region', {
+        name: 'Your teacher requests',
+      });
+      expect(list).toHaveTextContent('The Music teacher is ready.');
+      expect(list).toHaveTextContent('The Math teacher can already help.');
+      act(() => {
+        jest.advanceTimersByTime(4900);
+      });
+      expect(list).toHaveTextContent('The Music teacher is ready.');
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(list).not.toHaveTextContent('is ready');
+      expect(list).not.toHaveTextContent('can already help');
+      // A request that still waits stays.
+      expect(list).toHaveTextContent('History:A person is reviewing it.');
+
+      // Seen once: a new visit does not show it again.
+      unmount();
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/can already help/)).not.toBeInTheDocument();
+    });
+
+    it('goes away at once when the learner uses the teacher', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Use the Music teacher' }),
+      );
+      expect(screen.getByRole('radio', { name: 'Music' })).toBeChecked();
+      expect(
+        screen.queryByRole('button', { name: 'Use the Music teacher' }),
+      ).not.toBeInTheDocument();
+      // The other line keeps its own 5 seconds.
+      expect(
+        screen.getByRole('button', { name: 'Use the Math teacher' }),
+      ).toBeInTheDocument();
+    });
+
+    it('waits while focus is on the line', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      const use = screen.getByRole('button', { name: 'Use the Math teacher' });
+      act(() => {
+        use.focus();
+        jest.advanceTimersByTime(6000);
+      });
+      expect(use).toBeInTheDocument();
+      // The 5 seconds start again only when focus leaves.
+      act(() => {
+        use.blur();
+        jest.advanceTimersByTime(4900);
+      });
+      expect(use).toBeInTheDocument();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(use).not.toBeInTheDocument();
+    });
+
+    it('waits while the mouse is on the line', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      const use = screen.getByRole('button', { name: 'Use the Math teacher' });
+      const line = use.closest('li');
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      act(() => {
+        if (line) {
+          fireEvent.mouseEnter(line);
+        }
+        jest.advanceTimersByTime(10_000);
+      });
+      expect(use).toBeInTheDocument();
+      // 2 of the 5 seconds were left.
+      act(() => {
+        if (line) {
+          fireEvent.mouseLeave(line);
+        }
+        jest.advanceTimersByTime(1900);
+      });
+      expect(use).toBeInTheDocument();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(use).not.toBeInTheDocument();
+    });
+
+    it('waits while the tab is in the background', () => {
+      let hidden = true;
+      const spy = jest
+        .spyOn(document, 'hidden', 'get')
+        .mockImplementation(() => hidden);
+      try {
+        render(<StartLessonForm teachers={teachers} requests={requests} />);
+        act(() => {
+          jest.advanceTimersByTime(60_000);
+        });
+        expect(screen.getByText(/is ready/)).toBeInTheDocument();
+        act(() => {
+          hidden = false;
+          document.dispatchEvent(new Event('visibilitychange'));
+          jest.advanceTimersByTime(5100);
+        });
+        expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('goes away even when the browser cannot save that it was seen', () => {
+      const spy = jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('quota');
+        });
+      try {
+        render(<StartLessonForm teachers={teachers} requests={requests} />);
+        act(() => {
+          jest.advanceTimersByTime(5100);
+        });
+        expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('hides the list when only seen news is left', () => {
+      window.localStorage.setItem(
+        'teacher-requests-seen',
+        JSON.stringify(['ready', 'fits']),
+      );
+      render(
+        <StartLessonForm teachers={teachers} requests={requests.slice(0, 2)} />,
+      );
+      expect(
+        screen.queryByRole('region', { name: 'Your teacher requests' }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

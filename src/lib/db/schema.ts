@@ -14,8 +14,8 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-import { TEACHERS } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
+import type { TeacherStarter } from '@/lib/ai/teachers';
 
 /**
  * The database tables. `npm run db:generate` turns a change here into a SQL
@@ -168,8 +168,10 @@ export const helpSessions = pgTable(
     // The owner's own name for it, from Rename. Null: show the title.
     name: text('name'),
     section: text('section').notNull(),
-    // Null for documents and lessons created before subject teachers.
-    teacher: text('teacher', { enum: TEACHERS }),
+    // A teacher's slug (the teachers table). Null for documents and lessons
+    // created before subject teachers. Not a foreign key: an old lesson may
+    // name a teacher that was retired ('history'); toTeacher reads it.
+    teacher: text('teacher'),
     sourceKind: text('source_kind', {
       enum: ['url', 'text', 'lesson'],
     }).notNull(),
@@ -234,5 +236,138 @@ export const helpSessionTurns = pgTable(
       table.sessionId,
       table.createdAt,
     ),
+  ],
+);
+
+/**
+ * The Learn teachers. The six the site started with are added by
+ * ensureBuiltInTeachers (src/lib/teachers/store.ts); "Request a teacher"
+ * adds more, and an admin edits any of them. The shared rules every teacher
+ * follows are in code (src/lib/ai/teacher-prompts.ts), not here.
+ */
+export const teachers = pgTable(
+  'teachers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // What help_sessions.teacher holds. Never changes.
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    focus: text('focus').notNull(),
+    role: text('role').notNull(),
+    steps: jsonb('steps').$type<string[]>().notNull(),
+    rules: jsonb('rules').$type<string[]>().notNull(),
+    example: text('example').notNull(),
+    starters: jsonb('starters').$type<TeacherStarter[]>().notNull(),
+    keywords: jsonb('keywords').$type<string[]>().notNull(),
+    icon: text('icon').notNull(),
+    tone: text('tone').notNull(),
+    // 'disabled': not offered for new lessons; its old lessons still work.
+    status: text('status', { enum: ['active', 'disabled'] })
+      .notNull()
+      .default('active'),
+    // Who made it: the code ('built_in'), the AI from a request, or an admin.
+    origin: text('origin', { enum: ['built_in', 'ai', 'admin'] }).notNull(),
+    // Goes up with each edit. The lesson cache keys on it.
+    version: integer('version').notNull().default(1),
+    // Cards on /learn come in this order.
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // The admin who made the last edit. Null: the code or the AI.
+    updatedBy: uuid('updated_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (table) => [uniqueIndex('teachers_slug_idx').on(table.slug)],
+);
+
+/** Each version of a teacher, so an admin can see and bring back an old one. */
+export const teacherVersions = pgTable(
+  'teacher_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    teacherId: uuid('teacher_id')
+      .notNull()
+      .references(() => teachers.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    // The teacher's fields as they were: name, focus, role, steps, rules,
+    // example, starters, keywords, icon, tone, status.
+    fields: jsonb('fields').$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // Null: the code or the AI made this version.
+    createdBy: uuid('created_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (table) => [
+    uniqueIndex('teacher_versions_teacher_idx').on(
+      table.teacherId,
+      table.version,
+    ),
+  ],
+);
+
+/**
+ * A learner's "Request a teacher". The AI review decides: a teacher the site
+ * has fits ('redirected'), the request is not a subject ('declined'), a new
+ * teacher is built at once ('building', then 'live' or 'failed'), or an admin
+ * must approve it first ('needs_approval', then 'building' or 'denied').
+ */
+export const teacherRequests = pgTable(
+  'teacher_requests',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    // The learner's words, as sent. Shown to admins; never put in a prompt
+    // of the build.
+    type: text('type').notNull(),
+    details: text('details').notNull(),
+    status: text('status', {
+      enum: [
+        'reviewing',
+        'redirected',
+        'declined',
+        'needs_approval',
+        'denied',
+        'building',
+        'live',
+        'failed',
+      ],
+    }).notNull(),
+    // The review's answer: its decision, the plan, and why. Null until the
+    // review is done.
+    review: jsonb('review').$type<Record<string, unknown>>(),
+    // The teacher that fits ('redirected'), or the one built.
+    teacherSlug: text('teacher_slug'),
+    // Why a build failed, in a few words for the admin.
+    error: text('error'),
+    // Who decided: the AI, or an admin (decided_by).
+    decidedByKind: text('decided_by_kind', { enum: ['ai', 'admin'] }),
+    decidedBy: uuid('decided_by').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    // What the review and the build cost, in millionths of a dollar.
+    costMicroUsd: bigint('cost_micro_usd', { mode: 'number' })
+      .notNull()
+      .default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('teacher_requests_created_idx').on(table.createdAt),
+    index('teacher_requests_user_idx').on(table.userId, table.createdAt),
   ],
 );

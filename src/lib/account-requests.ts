@@ -4,7 +4,7 @@ import { env } from '@/env';
 import { cleanupIfDue } from '@/lib/cleanup';
 import type { Db } from '@/lib/db/client';
 import { accountRequests } from '@/lib/db/schema';
-import { sendEmail } from '@/lib/email';
+import { emailAdmins } from '@/lib/admin-email';
 import { logEvent } from '@/lib/events';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,20 +67,15 @@ export async function storeRequest(
     '/admin/requests',
     env.NEXT_PUBLIC_APP_URL,
   ).toString();
-  await Promise.all(
-    env.ADMIN_EMAILS.map((admin) =>
-      sendEmail({
-        to: admin,
-        subject:
-          kind === 'reset' ? 'New password reset request' : 'New seat request',
-        // The requester's address goes in the body as plain text only.
-        text: `${
-          kind === 'reset'
-            ? 'Someone asked for a new password for'
-            : 'Someone asked for an account'
-        }: ${email}\n\nApprove or deny it at ${adminUrl}`,
-      }),
-    ),
-  );
+  await emailAdmins(db, {
+    subject:
+      kind === 'reset' ? 'New password reset request' : 'New seat request',
+    // The requester's address goes in the body as plain text only.
+    text: `${
+      kind === 'reset'
+        ? 'Someone asked for a new password for'
+        : 'Someone asked for an account'
+    }: ${email}\n\nApprove or deny it at ${adminUrl}`,
+  });
   await cleanupIfDue(db).catch(() => false);
 }

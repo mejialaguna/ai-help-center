@@ -8,6 +8,9 @@ import {
   StartLessonForm,
 } from '@/components/start-lesson-form';
 import { requireUser } from '@/lib/current-user';
+import { getDb } from '@/lib/db/client';
+import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
+import { listActiveCards } from '@/lib/teachers/store';
 
 import type { Metadata } from 'next';
 
@@ -19,7 +22,12 @@ export const metadata: Metadata = {
 
 export default async function LearnPage(): Promise<ReactNode> {
   // Learn is for signed-in accounts only.
-  await requireUser('/learn');
+  const user = await requireUser('/learn');
+  const db = await getDb();
+  const [teachers, requests] = await Promise.all([
+    listActiveCards(db),
+    listMyTeacherRequests(db, user.id),
+  ]);
   return (
     <main className='mx-auto max-w-[1080px] pb-[50px] font-ui text-base text-night sm:max-lg:-mx-[15px]'>
       <section className='flex items-center justify-between gap-6 pt-2 pb-6 max-[700px]:relative max-[700px]:block max-[700px]:pt-6'>
@@ -41,7 +49,13 @@ export default async function LearnPage(): Promise<ReactNode> {
         />
       </section>
       <div>
-        <StartLessonForm />
+        <StartLessonForm
+          teachers={teachers}
+          requests={requests.map((request) => ({
+            ...request,
+            createdAt: request.createdAt.getTime(),
+          }))}
+        />
         <div className='mt-[26px] border-t border-line pt-[19px] text-sm leading-[1.7] text-dim'>
           <p>
             Find your lessons in{' '}

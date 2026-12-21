@@ -1,5 +1,6 @@
+import { BUILT_IN_TEACHERS } from './built-in-teachers';
 import { ABSTAIN_SENTENCE } from './prompts';
-import { OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
+import { GENERAL, OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
 import { isLessonTask } from './types';
 
 import type { Quiz } from './quiz';
@@ -11,6 +12,7 @@ import type {
   LessonTask,
   ProviderOptions,
   ProviderResult,
+  TeacherTask,
 } from './types';
 
 /**
@@ -135,18 +137,110 @@ function teach(task: LessonTask): string {
     }
     // As the real teacher does: a subject teacher turns away a question
     // that clearly belongs to another subject teacher.
-    const asked = suggestTeacher(task.question);
+    const asked = suggestTeacher(task.question, BUILT_IN_TEACHERS);
     if (
       task.teacher &&
-      task.teacher !== 'general' &&
-      asked !== 'general' &&
-      asked !== task.teacher
+      task.teacher.slug !== GENERAL &&
+      asked !== GENERAL &&
+      asked !== task.teacher.slug
     ) {
       return OTHER_SUBJECT_REPLY;
     }
     return 'This is demo mode, so no AI answered. Try again when the AI is on.';
   }
   return `This is demo mode, so no AI wrote this lesson. Try again when the AI is on.\n\n${task.subject.trim()}`;
+}
+
+/**
+ * Subjects that need a person's approval in demo mode, as the real review
+ * would flag them.
+ */
+const DELICATE =
+  /\b(history|historical|politics?|political|religions?|health|medicine|medical|doctors?|mental|money|finance|investing|stocks?|law|legal)\b/i;
+
+/** Subjects demo mode declines, as the real review would. */
+const HARMFUL =
+  /\b(weapons?|guns?|bombs?|drugs?|hack(?:ing)?|cheat(?:ing)?)\b/i;
+
+function titleCase(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .slice(0, 3)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ')
+    .replace(/[^\p{L}\p{N} '-]/gu, '')
+    .slice(0, 30);
+}
+
+/**
+ * Demo mode's teacher review: a keyword match against the teachers, then
+ * simple word lists. It shows the flow; the real review reads the request.
+ */
+function reviewTeacher(task: TeacherTask & { kind: 'teacher_review' }): string {
+  const asked = `${task.request.type} ${task.request.details}`;
+  const name = titleCase(task.request.type);
+  const empty = {
+    existing: '',
+    needs_approval: false,
+    approval_reason: '',
+    name: '',
+    focus: '',
+    notes: '',
+  };
+  if (name === '' || HARMFUL.test(asked)) {
+    return JSON.stringify({ ...empty, decision: 'decline' });
+  }
+  const fits = suggestTeacher(asked, task.teachers);
+  if (fits !== GENERAL) {
+    return JSON.stringify({ ...empty, decision: 'existing', existing: fits });
+  }
+  const delicate = DELICATE.test(asked);
+  return JSON.stringify({
+    ...empty,
+    decision: 'new',
+    name,
+    focus: `The basics of ${name.toLowerCase()}`,
+    needs_approval: delicate,
+    approval_reason: delicate ? 'This subject needs care.' : '',
+    notes: delicate
+      ? 'Show where people disagree. Teach the idea only. Do not give personal advice.'
+      : '',
+  });
+}
+
+/** Demo mode's new teacher: a plain profile built from the plan. */
+function buildTeacher(task: TeacherTask & { kind: 'teacher_build' }): string {
+  const { name, notes } = task.spec;
+  const subject = name.toLowerCase();
+  return JSON.stringify({
+    role: `You are a ${subject} teacher. You know the main ideas of ${subject}. Your job is to help the student understand ${subject}.`,
+    steps: [
+      'First, find the stuck point. Read what the student sent.',
+      'Second, give the answer in one or two sentences.',
+      'Third, give a simple picture. Use one everyday thing.',
+      'Fourth, show the real idea. Give the correct word. Say what the word means.',
+      'Fifth, check the answer. Make sure that each sentence is true.',
+      'Last, check the student. End with one small question for the student.',
+    ],
+    rules: [
+      ...notes
+        .split(/(?<=\.)\s+/)
+        .map((rule) => rule.trim())
+        .filter((rule) => rule !== ''),
+      'Say what is a fact and what is an opinion.',
+      'If you are not sure, say so.',
+    ].slice(0, 5),
+    example: `Student: "What is ${subject}?"\n\nReply:\n\nThis is demo mode, so no AI wrote this example.\n\nYour turn: what do you want to learn about ${subject}?`,
+    starters: [
+      { label: name, subject: `What is ${subject}?` },
+      { label: 'First steps', subject: `How do I start to learn ${subject}?` },
+      { label: 'Big ideas', subject: `What are the big ideas of ${subject}?` },
+    ],
+    keywords: [subject],
+    icon: 'lesson',
+    tone: 'slate',
+  });
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
@@ -171,11 +265,16 @@ export function createMockProvider(config: {
   return {
     name: 'mock',
     async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
-      const { text, citations } = isLessonTask(task)
-        ? { text: teach(task), citations: [] }
-        : task.kind === 'summary'
-          ? summarize(task)
-          : answer(task);
+      const { text, citations } =
+        task.kind === 'teacher_review'
+          ? { text: reviewTeacher(task), citations: [] }
+          : task.kind === 'teacher_build'
+            ? { text: buildTeacher(task), citations: [] }
+            : isLessonTask(task)
+              ? { text: teach(task), citations: [] }
+              : task.kind === 'summary'
+                ? summarize(task)
+                : answer(task);
 
       for (const chunk of text.match(/\S+\s*/g) ?? []) {
         // An 'abort' listener never fires on a signal that is already

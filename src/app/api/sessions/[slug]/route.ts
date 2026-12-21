@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { SUBJECT_TEACHERS } from '@/lib/ai/teachers';
+import { GENERAL } from '@/lib/ai/teachers';
 import { ADMIN_BUDGET_MULTIPLE, budgetReached, usageStatus } from '@/lib/caps';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
@@ -23,6 +23,7 @@ import {
   toPreview,
 } from '@/lib/sources/sessions';
 import type { Db } from '@/lib/db/client';
+import { findActiveTeacher } from '@/lib/teachers/store';
 import { utcDay } from '@/lib/usage';
 
 interface RouteContext {
@@ -37,7 +38,7 @@ interface RouteContext {
 const patchSchema = z.union([
   z.object({ name: z.string().max(MAX_NAME_CHARS) }).strict(),
   z.object({ favorite: z.boolean() }).strict(),
-  z.object({ teacher: z.string().max(20) }).strict(),
+  z.object({ teacher: z.string().max(40) }).strict(),
 ]);
 
 const GONE = { error: 'That session does not exist.' };
@@ -151,7 +152,7 @@ export async function PATCH(
   }
   const change = body.data;
   // General AI is a teacher, but not one to switch to.
-  if ('teacher' in change && change.teacher === 'general') {
+  if ('teacher' in change && change.teacher === GENERAL) {
     return Response.json(
       {
         error: `Send a name of up to ${MAX_NAME_CHARS} characters, favorite true or false, or a subject teacher.`,
@@ -163,7 +164,7 @@ export async function PATCH(
     if ('teacher' in change) {
       // A name the site does not have comes from a page loaded before the
       // teachers changed.
-      const teacher = SUBJECT_TEACHERS.find((name) => name === change.teacher);
+      const teacher = (await findActiveTeacher(db, change.teacher))?.slug;
       if (teacher === undefined) {
         return Response.json(
           {

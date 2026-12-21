@@ -1,7 +1,7 @@
 import type { Article } from '@/content/articles';
 
 import type { Quiz } from './quiz';
-import type { Teacher } from './teachers';
+import type { TeacherCard, TeacherProfile } from './teachers';
 
 export type ProviderName = 'mock' | 'anthropic';
 
@@ -20,9 +20,10 @@ export interface LessonExchange {
 
 /**
  * Learn tasks. There is no document: the lesson comes from the model's own
- * knowledge, so it has no citations.
+ * knowledge, so it has no citations. `teacher` is the whole teacher, read
+ * from the teachers table; unset is General AI.
  */
-export type LessonTask = { teacher?: Teacher } & (
+export type LessonTask = { teacher?: TeacherProfile } & (
   | { kind: 'lesson'; subject: string }
   | {
       kind: 'followup';
@@ -34,10 +35,52 @@ export type LessonTask = { teacher?: Teacher } & (
     }
 );
 
-export type AiTask = ArticleTask | LessonTask;
+/** What a learner sent with "Request a teacher". Untrusted input. */
+export interface TeacherRequestInput {
+  /** The kind of teacher or the subject, such as "Music". */
+  type: string;
+  /** What they want to learn. Can be empty. */
+  details: string;
+}
+
+/**
+ * The plan for a new teacher, from the review. The build gets only this, not
+ * the learner's words.
+ */
+export interface TeacherSpec {
+  name: string;
+  focus: string;
+  /** Extra rules for a subject that needs care. Can be empty. */
+  notes: string;
+}
+
+/**
+ * Teacher requests. The review decides whether a teacher the site has fits
+ * the request, or a new one is needed; the build writes the new teacher.
+ * Each answers with JSON in `text`, which src/lib/teachers checks.
+ */
+export type TeacherTask =
+  | {
+      kind: 'teacher_review';
+      request: TeacherRequestInput;
+      /** The teachers a learner can pick now. */
+      teachers: Pick<TeacherCard, 'slug' | 'name' | 'focus' | 'keywords'>[];
+    }
+  | {
+      kind: 'teacher_build';
+      spec: TeacherSpec;
+      /** The teachers the site has, as examples of the pattern to follow. */
+      patterns: TeacherProfile[];
+    };
+
+export type AiTask = ArticleTask | LessonTask | TeacherTask;
 
 export function isLessonTask(task: AiTask): task is LessonTask {
   return task.kind === 'lesson' || task.kind === 'followup';
+}
+
+export function isTeacherTask(task: AiTask): task is TeacherTask {
+  return task.kind === 'teacher_review' || task.kind === 'teacher_build';
 }
 
 /** A quote from the article that supports part of the answer. */
