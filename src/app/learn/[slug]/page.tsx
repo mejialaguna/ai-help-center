@@ -12,6 +12,7 @@ import { currentUser, requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
 import { getSession, listTurns } from '@/lib/sources/sessions';
+import { getTeacherProfile, lessonCards } from '@/lib/teachers/store';
 import type { HelpSession } from '@/lib/sources/sessions';
 
 import type { Metadata } from 'next';
@@ -97,7 +98,13 @@ export default async function LessonPage({
     notFound();
   }
   const { session } = found;
-  const turns = await listTurns(await getDb(), session.id);
+  const db = await getDb();
+  const [turns, own] = await Promise.all([
+    listTurns(db, session.id),
+    getTeacherProfile(db, found.teacher),
+  ]);
+  // The session's own teacher, even if an admin turned it off since.
+  const teachers = await lessonCards(db, own);
   const history: LessonTurn[] = turns.flatMap((turn) =>
     turn.kind === 'summary'
       ? []
@@ -117,7 +124,10 @@ export default async function LessonPage({
     <LessonReader
       slug={session.article.slug}
       subject={session.article.title}
+      // The stored name, which the server compares; an unknown one shows
+      // and teaches as General AI.
       teacher={found.teacher}
+      teachers={teachers}
       history={history}
       notice={<SourceLine {...found} />}
       favorite={session.favorite}

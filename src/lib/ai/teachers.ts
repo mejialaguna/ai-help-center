@@ -1,24 +1,101 @@
-export const TEACHERS = [
-  'general',
-  'math',
-  'science',
-  'reading',
-  'writing',
-  'language',
-] as const;
-export type Teacher = (typeof TEACHERS)[number];
+/**
+ * Teachers: what the pages and the prompts need to know about them. The
+ * teachers live in the `teachers` table (src/lib/teachers/store.ts), so this
+ * module holds only their shape and the rules that use it. It has no
+ * database code: the browser uses it too.
+ */
 
-/** The subject teachers: every teacher but General AI. */
-export type SubjectTeacher = Exclude<Teacher, 'general'>;
-export const SUBJECT_TEACHERS = TEACHERS.filter(
-  (teacher): teacher is SubjectTeacher => teacher !== 'general',
-);
+/** A teacher's slug, such as 'math'. */
+export type Teacher = string;
+
+/** The teacher of a session with none: it takes every subject. */
+export const GENERAL = 'general';
+
+/**
+ * The icons a teacher may have. A teacher made by the AI picks one, so the
+ * list is fixed: the page draws only icons it knows.
+ */
+export const TEACHER_ICONS = [
+  'sparkle',
+  'geometry',
+  'integral',
+  'calculator',
+  'flask',
+  'book',
+  'edit',
+  'web',
+  'landmark',
+  'lesson',
+  'question',
+  'summary',
+  'pulse',
+  'coin',
+  'layers',
+  'branch',
+  'chain',
+  'team',
+  'person',
+  'clock',
+  'home',
+] as const;
+export type TeacherIcon = (typeof TEACHER_ICONS)[number];
+
+/** The colour pairs of the teacher emblems (src/components/teacher-emblem). */
+export const TEACHER_TONES = [
+  'rose',
+  'violet',
+  'green',
+  'amber',
+  'clay',
+  'blue',
+  'teal',
+  'slate',
+  'plum',
+  'olive',
+] as const;
+export type TeacherTone = (typeof TEACHER_TONES)[number];
+
+/** A topic chip on /learn: its label, and the subject it fills in. */
+export interface TeacherStarter {
+  label: string;
+  subject: string;
+}
+
+/** What a page shows of a teacher, and what picks it for a subject. */
+export interface TeacherCard {
+  slug: Teacher;
+  name: string;
+  /** One line: what the teacher covers. */
+  focus: string;
+  icon: TeacherIcon;
+  tone: TeacherTone;
+  starters: TeacherStarter[];
+  /**
+   * Words or short phrases that mean this teacher's subject. A subject with
+   * one of them is suggested to this teacher (`suggestTeacher`).
+   */
+  keywords: string[];
+}
+
+/** A whole teacher: its card and its part of the system prompt. */
+export interface TeacherProfile extends TeacherCard {
+  role: string;
+  /** What the teacher does, in order. */
+  steps: string[];
+  /** This teacher's own rules. The shared rules are in teacher-prompts.ts. */
+  rules: string[];
+  /** One worked reply in plain text. */
+  example: string;
+  /** Goes up with each edit, so the lesson cache does not serve an old one. */
+  version: number;
+}
 
 /**
  * A stored teacher name, read back. Arithmetic and Advanced Math were folded
- * into Math. English, which taught grammar and writing, is now Writing. An
- * unknown or missing name is General AI: so is History, which has no teacher
- * now.
+ * into Math. English, which taught grammar and writing, is now Writing.
+ * History has no teacher of its own any more: its lessons are General AI.
+ * A missing name is General AI. Any other name is kept: the teachers table
+ * says whether it still exists.
  */
 export function toTeacher(value: string | null | undefined): Teacher {
   if (value === 'arithmetic' || value === 'advanced-math') {
@@ -27,70 +104,71 @@ export function toTeacher(value: string | null | undefined): Teacher {
   if (value === 'english') {
     return 'writing';
   }
-  return TEACHERS.find((teacher) => teacher === value) ?? 'general';
+  if (value === null || value === undefined || value === 'history') {
+    return GENERAL;
+  }
+  return value;
 }
 
-export const TEACHER_NAMES: Record<Teacher, string> = {
-  general: 'General AI',
-  math: 'Math',
-  science: 'Science',
-  reading: 'Reading',
-  writing: 'Writing',
-  language: 'Language',
-};
+/**
+ * Old names that `toTeacher` reads as another teacher. A new teacher never
+ * gets one of these slugs, or old lessons would change teacher.
+ */
+export const RETIRED_TEACHER_SLUGS = [
+  'arithmetic',
+  'advanced-math',
+  'english',
+  'history',
+];
 
-/** What each teacher covers, shown with its card on /learn. */
-export const TEACHER_FOCUS: Record<Teacher, string> = {
-  general: 'Everyday questions and mixed subjects',
-  math: 'Numbers, fractions, algebra, geometry, calculus, and statistics',
-  science: 'Physics, chemistry, biology, earth and space',
-  reading: 'Understand a story, a poem, an article, or a textbook page',
-  writing: 'Essays, stories, reports, emails, and letters',
-  language: 'Learn English, Spanish, French, or another language',
-};
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-/** Topic chips for each teacher on /learn: the label, and the subject. */
-export const TEACHER_STARTERS: Record<
-  Teacher,
-  { label: string; subject: string }[]
-> = {
-  general: [
-    { label: 'Rainbows', subject: 'How do rainbows form?' },
-    { label: 'Fractions', subject: 'How do fractions work?' },
-    { label: 'Photosynthesis', subject: 'How does photosynthesis work?' },
-  ],
-  math: [
-    { label: 'Long division', subject: 'How does long division work?' },
-    { label: 'Fractions', subject: 'How do fractions work?' },
-    { label: 'Derivatives', subject: 'What is a derivative?' },
-  ],
-  science: [
-    { label: 'Photosynthesis', subject: 'How does photosynthesis work?' },
-    { label: 'Gravity', subject: 'How does gravity work?' },
-    { label: 'Rainbows', subject: 'How do rainbows form?' },
-  ],
-  reading: [
-    { label: 'Metaphors', subject: 'What is a metaphor?' },
-    { label: 'Main idea', subject: 'How do I find the main idea of a text?' },
-    { label: 'Poems', subject: 'How do I understand a poem?' },
-  ],
-  writing: [
-    { label: 'Essays', subject: 'How do I write a strong essay?' },
-    {
-      label: 'Parts of speech',
-      subject: 'What are nouns, verbs and adjectives?',
-    },
-    { label: 'Commas', subject: 'When should I use commas in a sentence?' },
-  ],
-  language: [
-    { label: 'Spanish hello', subject: 'How do I say hello in Spanish?' },
-    { label: 'French verbs', subject: 'How do French verbs change?' },
-    {
-      label: 'Learn English',
-      subject: 'How do I learn English as a second language?',
-    },
-  ],
-};
+/** The teacher whose keyword is in the subject, as a whole word. */
+function keywordMatch(
+  subject: string,
+  teachers: readonly Pick<TeacherCard, 'slug' | 'keywords'>[],
+): Teacher | undefined {
+  for (const teacher of teachers) {
+    if (teacher.slug === GENERAL) {
+      continue;
+    }
+    for (const keyword of teacher.keywords) {
+      const word = keyword.trim();
+      if (
+        word !== '' &&
+        new RegExp(
+          `(?<![\\p{L}\\p{N}])${escaped(word)}(?![\\p{L}\\p{N}])`,
+          'iu',
+        ).test(subject)
+      ) {
+        return teacher.slug;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The teacher that fits a subject, among `teachers` (the ones a learner can
+ * pick now). First a teacher's own keywords, then the rules for the six
+ * built-in teachers. No fit: General AI. A wrong suggestion is worse than
+ * none: General AI may switch to it, and the session then keeps it.
+ */
+export function suggestTeacher(
+  subject: string,
+  teachers: readonly Pick<TeacherCard, 'slug' | 'keywords'>[],
+): Teacher {
+  const byKeyword = keywordMatch(subject, teachers);
+  if (byKeyword !== undefined) {
+    return byKeyword;
+  }
+  const builtIn = builtInSuggestion(subject);
+  return teachers.some((teacher) => teacher.slug === builtIn)
+    ? builtIn
+    : GENERAL;
+}
 
 /**
  * A subject teacher's whole reply to a follow-up on another subject. The
@@ -165,7 +243,7 @@ function asksAboutLanguage(subject: string): boolean {
 // last the math words that everyday questions also use ("the area of a
 // cell", "cells divide"). A wrong suggestion is worse than none: General AI
 // may switch to it, and the session then keeps that teacher.
-export function suggestTeacher(subject: string): Teacher {
+function builtInSuggestion(subject: string): string {
   if (asksAboutLanguage(subject)) {
     return 'language';
   }

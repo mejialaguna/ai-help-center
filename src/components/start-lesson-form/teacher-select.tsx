@@ -3,8 +3,8 @@
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
 
-import { TEACHERS, TEACHER_NAMES } from '@/lib/ai/teachers';
-import type { Teacher } from '@/lib/ai/teachers';
+import { GENERAL } from '@/lib/ai/teachers';
+import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 
 import { TeacherSuggestion } from './teacher-suggestion';
 
@@ -14,10 +14,13 @@ import { TeacherSuggestion } from './teacher-suggestion';
  * picks another.
  */
 export function TeacherSelect({
+  teachers,
   subject,
   value,
   onChange,
 }: {
+  /** The teachers a learner can pick, in order. */
+  teachers: TeacherCard[];
   subject: string;
   value: Teacher;
   onChange: (teacher: Teacher) => void;
@@ -32,19 +35,21 @@ export function TeacherSelect({
           value={value}
           onChange={(event) =>
             onChange(
-              TEACHERS.find((id) => id === event.target.value) ?? 'general',
+              teachers.find((card) => card.slug === event.target.value)?.slug ??
+                GENERAL,
             )
           }
           className='min-h-11 min-w-0 cursor-pointer rounded-[9px] border border-[#d6d5db] bg-white px-3 text-base font-medium text-night focus:outline-2 focus:outline-offset-1 focus:outline-rose'
         >
-          {TEACHERS.map((id) => (
-            <option key={id} value={id}>
-              {TEACHER_NAMES[id]}
+          {teachers.map((card) => (
+            <option key={card.slug} value={card.slug}>
+              {card.name}
             </option>
           ))}
         </select>
       </label>
       <TeacherSuggestion
+        teachers={teachers}
         subject={subject}
         teacher={value}
         onUse={(next) => {

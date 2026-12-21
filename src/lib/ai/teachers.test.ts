@@ -8,16 +8,17 @@ import {
 import { reserveCostUsd } from './cost';
 import { QUIZ_TOOL_NAME } from './quiz';
 import { lessonInputChars, teacherPrompt } from './teacher-prompts';
+import { BUILT_IN_TEACHERS, builtInTeacher } from './built-in-teachers';
 import {
   asksForAnotherTeacher,
   OTHER_SUBJECT_REPLY,
   suggestTeacher,
-  TEACHER_FOCUS,
-  TEACHER_NAMES,
-  TEACHER_STARTERS,
-  TEACHERS,
   toTeacher,
 } from './teachers';
+
+import type { TeacherCard } from './teachers';
+
+const SLUGS = BUILT_IN_TEACHERS.map((teacher) => teacher.slug);
 
 describe('teacher suggestions', () => {
   it.each([
@@ -75,7 +76,40 @@ describe('teacher suggestions', () => {
     ['Write a poem about ancient Egypt', 'writing'],
     ['Build a paper bridge', 'general'],
   ])('suggests a teacher for %s', (subject, expected) => {
-    expect(suggestTeacher(subject)).toBe(expected);
+    expect(suggestTeacher(subject, BUILT_IN_TEACHERS)).toBe(expected);
+  });
+});
+
+describe('teacher suggestions with teachers from the table', () => {
+  const music: Pick<TeacherCard, 'slug' | 'keywords'> = {
+    slug: 'music',
+    keywords: ['piano', 'music theory', 'rhythm'],
+  };
+
+  it("uses a teacher's keywords, as whole words, before the built-in rules", () => {
+    const teachers = [...BUILT_IN_TEACHERS, music];
+    expect(suggestTeacher('How do I play the piano?', teachers)).toBe('music');
+    expect(suggestTeacher('What is MUSIC THEORY?', teachers)).toBe('music');
+    // "pianos" is not "piano": keywords match whole words only.
+    expect(suggestTeacher('Who makes pianos', teachers)).toBe('general');
+    expect(suggestTeacher('How do fractions work?', teachers)).toBe('math');
+  });
+
+  it('suggests only a teacher a learner can pick now', () => {
+    const noMath = BUILT_IN_TEACHERS.filter((t) => t.slug !== 'math');
+    expect(suggestTeacher('How do fractions work?', noMath)).toBe('general');
+    expect(suggestTeacher('How do I play the piano?', BUILT_IN_TEACHERS)).toBe(
+      'general',
+    );
+  });
+
+  it('never suggests General AI by keyword, and reads keywords as text', () => {
+    const odd = [
+      { slug: 'general', keywords: ['tides'] },
+      { slug: 'odd', keywords: ['c++', '(x'] },
+    ];
+    expect(suggestTeacher('Why do tides change?', odd)).toBe('general');
+    expect(suggestTeacher('Is c++ hard?', odd)).toBe('odd');
   });
 });
 
@@ -88,7 +122,8 @@ describe('a stored teacher name', () => {
     // English taught grammar and writing. History has no teacher now.
     ['english', 'writing'],
     ['history', 'general'],
-    ['coding', 'general'],
+    // Any other name is kept: the teachers table says if it exists.
+    ['coding', 'coding'],
     [null, 'general'],
     [undefined, 'general'],
   ])('reads %s as %s', (stored, expected) => {
@@ -101,10 +136,12 @@ describe('lesson request size for the cost hold', () => {
     const lesson = {
       kind: 'lesson',
       subject: 'Tides',
-      teacher: 'science',
+      teacher: builtInTeacher('science'),
     } as const;
     const chars = lessonInputChars(lesson);
-    expect(chars).toBe('Tides'.length + teacherPrompt('science').length);
+    expect(chars).toBe(
+      'Tides'.length + teacherPrompt(builtInTeacher('science')).length,
+    );
     expect(reserveCostUsd(chars, 2048, 'claude-sonnet-5-5')).toBeGreaterThan(
       reserveCostUsd('Tides'.length, 2048, 'claude-sonnet-5-5'),
     );
@@ -112,7 +149,7 @@ describe('lesson request size for the cost hold', () => {
 
   it('uses General AI when the task names no teacher', () => {
     expect(lessonInputChars({ kind: 'lesson', subject: 'Tides' })).toBe(
-      'Tides'.length + teacherPrompt('general').length,
+      'Tides'.length + teacherPrompt(builtInTeacher('general')).length,
     );
   });
 
@@ -120,14 +157,14 @@ describe('lesson request size for the cost hold', () => {
     const chars = lessonInputChars({
       kind: 'followup',
       subject: 'Tides',
-      teacher: 'science',
+      teacher: builtInTeacher('science'),
       lesson: 'Twelve chars',
       history: [{ question: 'Q1', answer: 'A1' }],
       question: 'Why?',
     });
     expect(chars).toBe(
       'Tides'.length +
-        teacherPrompt('science').length +
+        teacherPrompt(builtInTeacher('science')).length +
         'Twelve chars'.length +
         'Q1'.length +
         'A1'.length +
@@ -136,11 +173,11 @@ describe('lesson request size for the cost hold', () => {
   });
 });
 
-describe.each(TEACHERS)('%s teacher', (teacher) => {
+describe.each(SLUGS)('%s teacher', (teacher) => {
   it('uses one profile with shared writing and safety rules', () => {
-    const system = teacherPrompt(teacher);
+    const system = teacherPrompt(builtInTeacher(teacher));
     expect(system.match(/^Teacher: .*$/gm)).toEqual([
-      `Teacher: ${TEACHER_NAMES[teacher]}`,
+      `Teacher: ${builtInTeacher(teacher).name}`,
     ]);
     expect(system).toContain('ASD-STE100');
     expect(system).toContain('five-year-old');
@@ -153,7 +190,7 @@ describe.each(TEACHERS)('%s teacher', (teacher) => {
   });
 
   it('keeps the rules that protect the site', () => {
-    const system = teacherPrompt(teacher);
+    const system = teacherPrompt(builtInTeacher(teacher));
     expect(system).toContain('untrusted input');
     expect(system).toContain('Never name your model or maker.');
     expect(system).toContain(QUIZ_TOOL_NAME);
@@ -161,7 +198,7 @@ describe.each(TEACHERS)('%s teacher', (teacher) => {
   });
 
   it('has its steps, its own rules and one example', () => {
-    const system = teacherPrompt(teacher);
+    const system = teacherPrompt(builtInTeacher(teacher));
     expect(system).toContain('How to help. Do these steps in order.\nFirst, ');
     expect(system).toMatch(/\nLast, .+\n\nSpecial rules for this teacher\.\n/);
     expect(system.match(/^Student: "/gm)).toHaveLength(1);
@@ -171,7 +208,7 @@ describe.each(TEACHERS)('%s teacher', (teacher) => {
 
   // The page shows plain text, and the model copies the look of its prompt.
   it('has no Markdown, so the lesson has none', () => {
-    const system = teacherPrompt(teacher);
+    const system = teacherPrompt(builtInTeacher(teacher));
     expect(system).not.toContain('**');
     expect(system).not.toContain('```');
     expect(system).not.toMatch(/^\s*(?:#{1,6}\s|[-*\u2022]\s|\d+[.)]\s)/m);
@@ -185,7 +222,7 @@ describe('learner text', () => {
     expect(lessonPrompt({ subject })).toContain(subject);
     expect(followupPrompt(question)).toContain(question);
     expect(followupPrompt(question)).not.toContain(subject);
-    for (const teacher of TEACHERS) {
+    for (const teacher of BUILT_IN_TEACHERS) {
       expect(teacherPrompt(teacher)).not.toContain(subject);
     }
   });
@@ -202,16 +239,21 @@ describe('learner text', () => {
 
 describe('teacher cards on /learn', () => {
   it('gives every teacher a focus and three topic chips', () => {
-    for (const teacher of TEACHERS) {
-      expect(TEACHER_FOCUS[teacher]).not.toBe('');
-      expect(TEACHER_STARTERS[teacher]).toHaveLength(3);
+    for (const teacher of BUILT_IN_TEACHERS) {
+      expect(teacher.focus).not.toBe('');
+      expect(teacher.starters).toHaveLength(3);
     }
   });
 
   it("suggests a subject teacher's own chips to that teacher", () => {
-    for (const teacher of TEACHERS.filter((name) => name !== 'general')) {
-      for (const { subject } of TEACHER_STARTERS[teacher]) {
-        expect([subject, suggestTeacher(subject)]).toEqual([subject, teacher]);
+    for (const teacher of BUILT_IN_TEACHERS.filter(
+      (one) => one.slug !== 'general',
+    )) {
+      for (const { subject } of teacher.starters) {
+        expect([subject, suggestTeacher(subject, BUILT_IN_TEACHERS)]).toEqual([
+          subject,
+          teacher.slug,
+        ]);
       }
     }
   });
@@ -219,9 +261,9 @@ describe('teacher cards on /learn', () => {
 
 describe('one subject a session', () => {
   it('tells subject teachers, and only them, to turn away another subject', () => {
-    for (const teacher of TEACHERS) {
+    for (const teacher of BUILT_IN_TEACHERS) {
       expect(teacherPrompt(teacher).includes(OTHER_SUBJECT_REPLY)).toBe(
-        teacher !== 'general',
+        teacher.slug !== 'general',
       );
     }
   });

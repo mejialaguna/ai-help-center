@@ -16,11 +16,12 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
-import { suggestTeacher, toTeacher } from '@/lib/ai/teachers';
-import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
+import { GENERAL, suggestTeacher, toTeacher } from '@/lib/ai/teachers';
+import type { Teacher } from '@/lib/ai/teachers';
 import type { Db } from '@/lib/db/client';
 import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
+import { listActiveCards } from '@/lib/teachers/store';
 
 import type { ExtractedDocument } from './extract';
 
@@ -246,7 +247,7 @@ export async function createLesson(
       title,
       section: LESSON_SECTION,
       // No pick means General AI. It may switch once, after the lesson.
-      teacher: options.teacher ?? 'general',
+      teacher: options.teacher ?? GENERAL,
       sourceKind: 'lesson',
       sourceUrl: null,
       paragraphs: [],
@@ -450,7 +451,7 @@ export async function switchLessonTeacher(
   db: Db,
   slug: string,
   owner: Owner,
-  teacher: SubjectTeacher,
+  teacher: Teacher,
 ): Promise<'switched' | 'locked' | 'not_suggested' | 'not_found'> {
   const [session] = await db
     .select({
@@ -470,12 +471,14 @@ export async function switchLessonTeacher(
   if (!session) {
     return 'not_found';
   }
-  if (toTeacher(session.teacher) !== 'general') {
+  if (toTeacher(session.teacher) !== GENERAL) {
     return 'locked';
   }
-  // The page offers only the teacher that fits the subject; so does the
-  // server. A subject with no fitting teacher stays with General AI.
-  if (suggestTeacher(session.title) !== teacher) {
+  // The page offers only the teacher that fits the subject, among the ones
+  // a learner can pick now; so does the server. A subject with no fitting
+  // teacher stays with General AI.
+  const suggested = suggestTeacher(session.title, await listActiveCards(db));
+  if (suggested === GENERAL || suggested !== teacher) {
     return 'not_suggested';
   }
   // One statement checks, sets the teacher and removes the General AI turns,

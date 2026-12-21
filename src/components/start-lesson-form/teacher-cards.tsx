@@ -5,8 +5,10 @@ import type { ReactNode } from 'react';
 
 import { Icon } from '@/components/icons';
 import { TeacherEmblem } from '@/components/teacher-emblem';
-import { TEACHERS, TEACHER_FOCUS, TEACHER_NAMES } from '@/lib/ai/teachers';
-import type { Teacher } from '@/lib/ai/teachers';
+import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
+
+/** The cards a row holds: grid-cols-6. */
+const WIDE_COLUMNS = 6;
 
 /** The cards a row holds on a narrow screen: max-[560px]:grid-cols-3. */
 const NARROW_COLUMNS = 3;
@@ -16,7 +18,7 @@ const HOVER_CLOSE_MS = 150;
 
 /**
  * Where a card's info box opens, so it stays inside the row of cards. On a
- * wide screen the cards are one row: the left half opens to the right, the
+ * wide screen a row has six cards: the left half opens to the right, the
  * right half to the left. On a narrow screen each row has three cards: the
  * first opens to the right, the middle one is centered, the last opens to
  * the left. Whole class names, so Tailwind finds them.
@@ -32,15 +34,21 @@ const BOX_SIDE = {
 };
 
 function boxSide(index: number): string {
-  const wide = index < TEACHERS.length / 2 ? 'left' : 'right';
+  const wide = index % WIDE_COLUMNS < WIDE_COLUMNS / 2 ? 'left' : 'right';
   const narrow = (index % NARROW_COLUMNS) as 0 | 1 | 2;
   return BOX_SIDE[`${wide}-${narrow}`];
 }
 
 export function TeacherCards({
+  teachers,
   value,
   onChange,
+  action,
 }: {
+  /** The teachers a learner can pick, in order. */
+  teachers: TeacherCard[];
+  /** Shown under the cards, such as "Request a teacher". */
+  action?: ReactNode;
   value: Teacher;
   onChange: (teacher: Teacher) => void;
 }): ReactNode {
@@ -133,14 +141,14 @@ export function TeacherCards({
         </p>
       </div>
       <div className='grid grid-cols-6 gap-2.5 max-[560px]:grid-cols-3 max-[560px]:gap-2'>
-        {TEACHERS.map((teacher, index) => (
+        {teachers.map((card, index) => (
           // The info button is beside the label, not in it: a press on it
           // must not pick the teacher. Below 1100px a card is too narrow for
           // the name and the button side by side, so the label keeps a strip
           // at its bottom (pb-9: the button's height, and a little room) for it.
-          <div key={teacher} className='relative'>
+          <div key={card.slug} className='relative'>
             <label
-              title={TEACHER_FOCUS[teacher]}
+              title={card.focus}
               className={`relative flex h-full min-h-[119px] cursor-pointer flex-col items-center justify-center gap-3 rounded-[13px] border border-[#dcdbe5] bg-white px-0.5 text-center text-sm leading-tight font-semibold transition-colors
                 hover:border-[#ec99c1] hover:bg-[#fffafd]
                 has-checked:border-rose has-checked:bg-[#fff6fa] has-checked:ring-1 has-checked:ring-rose has-checked:ring-inset
@@ -151,20 +159,24 @@ export function TeacherCards({
               <input
                 type='radio'
                 name='teacher'
-                value={teacher}
-                checked={value === teacher}
-                onChange={() => onChange(teacher)}
-                aria-describedby={`teacher-focus-${teacher}`}
+                value={card.slug}
+                checked={value === card.slug}
+                onChange={() => onChange(card.slug)}
+                aria-describedby={`teacher-focus-${card.slug}`}
                 className='sr-only'
               />
-              <TeacherEmblem teacher={teacher} size={47} />
-              {TEACHER_NAMES[teacher]}
+              <TeacherEmblem teacher={card} size={47} />
+              {/* A long one-word name (from the database) breaks inside
+                  the card in place of spilling over its border. */}
+              <span className='max-w-full [overflow-wrap:anywhere]'>
+                {card.name}
+              </span>
               {/* Hidden, so it stays out of the card's name; the radio still
                   reads it as its description. */}
-              <span id={`teacher-focus-${teacher}`} hidden>
-                {TEACHER_FOCUS[teacher]}
+              <span id={`teacher-focus-${card.slug}`} hidden>
+                {card.focus}
               </span>
-              {value === teacher && (
+              {value === card.slug && (
                 <span className='absolute top-1.5 right-1.5 grid size-[19px] place-items-center rounded-full bg-rose text-white ring-2 ring-white'>
                   <Icon name='check' size={15} />
                 </span>
@@ -173,13 +185,13 @@ export function TeacherCards({
             <button
               type='button'
               data-teacher-info
-              aria-label={`What the ${TEACHER_NAMES[teacher]} teacher covers`}
-              aria-expanded={info === teacher}
-              aria-controls={`teacher-info-${teacher}`}
+              aria-label={`What the ${card.name} teacher covers`}
+              aria-expanded={info === card.slug}
+              aria-controls={`teacher-info-${card.slug}`}
               onPointerEnter={(event) => {
                 if (event.pointerType === 'mouse') {
                   pointing.current = true;
-                  show(teacher);
+                  show(card.slug);
                 }
               }}
               onPointerLeave={(event) => {
@@ -198,8 +210,8 @@ export function TeacherCards({
                 // The mouse already opened the box by pointing: its click
                 // keeps the box. A finger, the keyboard or a screen reader
                 // opens and closes.
-                if (hovered || info !== teacher) {
-                  show(teacher);
+                if (hovered || info !== card.slug) {
+                  show(card.slug);
                 } else {
                   setLeaving(false);
                   setInfo(null);
@@ -212,7 +224,7 @@ export function TeacherCards({
             {/* Always here, and filled when open, so a screen reader says
                 the text when it appears. */}
             <div
-              id={`teacher-info-${teacher}`}
+              id={`teacher-info-${card.slug}`}
               role='status'
               data-teacher-info
               // The mouse may move onto the box to read it.
@@ -228,18 +240,19 @@ export function TeacherCards({
               }}
               className={`absolute top-full z-20 ${boxSide(index)}`}
             >
-              {info === teacher && (
+              {info === card.slug && (
                 <p className='mt-1.5 w-56 max-w-[calc(100vw-2.5rem)] rounded-[11px] border border-[#dcdbe5] bg-white px-3.5 py-3 text-left text-sm leading-normal font-normal text-[#46454f] shadow-[0_8px_24px_#1b15211f]'>
                   <strong className='block font-semibold text-night'>
-                    {TEACHER_NAMES[teacher]}
+                    {card.name}
                   </strong>
-                  {TEACHER_FOCUS[teacher]}
+                  {card.focus}
                 </p>
               )}
             </div>
           </div>
         ))}
       </div>
+      {action}
     </fieldset>
   );
 }

@@ -1,4 +1,4 @@
-import { TEACHER_NAMES } from '@/lib/ai/teachers';
+import { GENERAL } from '@/lib/ai/teachers';
 import type { IconName } from '@/components/icons';
 import type { SessionSource } from '@/lib/sources/sessions';
 
@@ -7,6 +7,8 @@ export interface LibraryItem {
   slug: string;
   name: string;
   source: SessionSource;
+  /** A lesson's teacher, by name, from the teachers table. */
+  teacherName?: string;
   /** Questions asked; a lesson's follow-ups. */
   questions: number;
   /** Saved to the owner's favorites. */
@@ -59,16 +61,19 @@ export function domainOf(url: string): string {
 }
 
 /** The second line of a row: the domain, "Pasted text" or the teacher. */
-export function sourceLabel(source: SessionSource): string {
+export function sourceLabel(
+  item: Pick<LibraryItem, 'source' | 'teacherName'>,
+): string {
+  const { source } = item;
   switch (source.kind) {
     case 'url':
       return domainOf(source.url);
     case 'text':
       return 'Pasted text';
     case 'lesson':
-      return source.teacher === 'general'
-        ? TEACHER_NAMES.general
-        : `${TEACHER_NAMES[source.teacher]} teacher`;
+      return source.teacher === GENERAL || item.teacherName === undefined
+        ? (item.teacherName ?? 'General AI')
+        : `${item.teacherName} teacher`;
   }
 }
 
@@ -142,7 +147,7 @@ export function filterItems(
       }
       const text = [
         item.name,
-        sourceLabel(item.source),
+        sourceLabel(item),
         item.source.kind === 'url' ? item.source.url : '',
         kindOf(item.source.kind).label,
       ]

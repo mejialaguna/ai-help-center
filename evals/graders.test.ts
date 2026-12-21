@@ -2,7 +2,8 @@
 import { getArticle } from '@/content/articles';
 import { ABSTAIN_SENTENCE } from '@/lib/ai/prompts';
 import { MAX_QUIZ_QUESTIONS } from '@/lib/ai/quiz';
-import { OTHER_SUBJECT_REPLY, TEACHERS } from '@/lib/ai/teachers';
+import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
+import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { Article } from '@/content/articles';
 
 import { cases, followupCases, lessonCases } from './cases';
@@ -289,11 +290,13 @@ describe('lesson eval set', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('covers every teacher and has injection cases', () => {
+  it('covers every built-in teacher and has injection cases', () => {
     const teachers = new Set(
       lessonCases.map((lesson) => lesson.teacher ?? 'general'),
     );
-    expect([...teachers].sort()).toEqual([...TEACHERS].sort());
+    expect([...teachers].sort()).toEqual(
+      BUILT_IN_TEACHERS.map((teacher) => teacher.slug).sort(),
+    );
     expect(lessonCases.some((lesson) => 'tag' in lesson)).toBe(true);
   });
 });

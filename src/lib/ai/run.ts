@@ -29,12 +29,17 @@ function cacheKey(
   switch (task.kind) {
     case 'followup':
       return null;
+    // A teacher request is one learner's words, and each build must be new.
+    case 'teacher_review':
+    case 'teacher_build':
+      return null;
     case 'lesson':
       // A subject is prose: "Black holes" and "black  holes" share one paid
-      // lesson. Each teacher writes its own.
+      // lesson. Each teacher writes its own, and an edited teacher (a new
+      // version) writes it again.
       return [
         ...start,
-        task.teacher ?? 'general',
+        `${task.teacher?.slug ?? 'general'}@${task.teacher?.version ?? 1}`,
         normalized(task.subject),
       ].join('|');
     case 'summary':

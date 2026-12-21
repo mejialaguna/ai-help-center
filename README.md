@@ -134,30 +134,34 @@ URL does not work. Leave it unset for the local database.
 
 ### Every setting
 
-| Variable                         | Default             | What it does                                 |
-| -------------------------------- | ------------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_APP_URL`            | localhost:3000      | Public site address, used in emails          |
-| `AI_PROVIDER`                    | `mock`              | `mock` (free, no key) or `anthropic`         |
-| `AI_MODEL`                       | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
-| `AI_DEMO_MODEL`                  | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
-| `AI_LEARN_MODEL`                 | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
-| `AI_RATE_LIMIT_PER_MINUTE`       | `10`                | AI requests allowed per visitor per minute   |
-| `ANTHROPIC_API_KEY`              | none                | Read by the SDK. Needed only for `anthropic` |
-| `ANON_DAILY_LIMIT`               | `10`                | AI requests per day for a visitor            |
-| `USER_DAILY_LIMIT`               | `100`               | AI requests per day for a signed-in user     |
-| `ANON_DAILY_BUDGET_USD`          | `1`                 | AI spend per day for a visitor               |
-| `USER_DAILY_BUDGET_USD`          | `2`                 | Default AI spend per day for a user          |
-| `DAILY_BUDGET_USD`               | `2`                 | Site-wide AI spend per day before demo mode  |
-| `DATABASE_URL`                   | none                | Postgres (Neon). Unset: local PGlite         |
-| `IP_HASH_SECRET`                 | none                | Key for IP hashes. Required in production    |
-| `ADMIN_EMAILS`                   | none                | Who gets an email about a new request        |
-| `SMTP_HOST`                      | none                | Mail server for emails. Optional             |
-| `SMTP_PORT`                      | `465`               | `465` (TLS) or `587` (STARTTLS)              |
-| `SMTP_USER`                      | none                | Mailbox address that sends the emails        |
-| `SMTP_PASSWORD`                  | none                | App password for that mailbox                |
-| `EMAIL_FROM`                     | `SMTP_USER`         | From line for emails. Optional               |
-| `TURNSTILE_SECRET_KEY`           | none                | Bot check on the request form. Optional      |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | none                | The bot check's public key. Optional         |
+| Variable                            | Default             | What it does                                 |
+| ----------------------------------- | ------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`               | localhost:3000      | Public site address, used in emails          |
+| `AI_PROVIDER`                       | `mock`              | `mock` (free, no key) or `anthropic`         |
+| `AI_MODEL`                          | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
+| `AI_DEMO_MODEL`                     | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
+| `AI_LEARN_MODEL`                    | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
+| `AI_TEACHER_REVIEW_MODEL`           | `claude-haiku-5-5`  | Reviews a "Request a teacher" request        |
+| `AI_TEACHER_BUILD_MODEL`            | `claude-fable-5-2`  | Writes a new teacher                         |
+| `TEACHER_BUILDS_PER_DAY`            | `10`                | New teachers a day for the whole site        |
+| `TEACHER_REQUESTS_PER_USER_PER_DAY` | `3`                 | Teacher requests a day for one learner       |
+| `AI_RATE_LIMIT_PER_MINUTE`          | `10`                | AI requests allowed per visitor per minute   |
+| `ANTHROPIC_API_KEY`                 | none                | Read by the SDK. Needed only for `anthropic` |
+| `ANON_DAILY_LIMIT`                  | `10`                | AI requests per day for a visitor            |
+| `USER_DAILY_LIMIT`                  | `100`               | AI requests per day for a signed-in user     |
+| `ANON_DAILY_BUDGET_USD`             | `1`                 | AI spend per day for a visitor               |
+| `USER_DAILY_BUDGET_USD`             | `2`                 | Default AI spend per day for a user          |
+| `DAILY_BUDGET_USD`                  | `2`                 | Site-wide AI spend per day before demo mode  |
+| `DATABASE_URL`                      | none                | Postgres (Neon). Unset: local PGlite         |
+| `IP_HASH_SECRET`                    | none                | Key for IP hashes. Required in production    |
+| `ADMIN_EMAILS`                      | none                | Who gets an email about a request to approve |
+| `SMTP_HOST`                         | none                | Mail server for emails. Optional             |
+| `SMTP_PORT`                         | `465`               | `465` (TLS) or `587` (STARTTLS)              |
+| `SMTP_USER`                         | none                | Mailbox address that sends the emails        |
+| `SMTP_PASSWORD`                     | none                | App password for that mailbox                |
+| `EMAIL_FROM`                        | `SMTP_USER`         | From line for emails. Optional               |
+| `TURNSTILE_SECRET_KEY`              | none                | Bot check on the request form. Optional      |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`    | none                | The bot check's public key. Optional         |
 
 `.env.example` lists them all with notes.
 
@@ -379,9 +383,14 @@ fixed answer on the page, with no AI request. A subject teacher answers a
 question on another subject with one sentence (`OTHER_SUBJECT_REPLY`), and
 the page offers a new session. General AI takes mixed subjects.
 
-Each request uses the shared rules and one profile in
-`src/lib/ai/teacher-prompts.ts`. Each profile has its steps in order, its
-own rules and one worked example. The Math teacher finds the stuck point,
+Each request uses the shared rules in `src/lib/ai/teacher-prompts.ts` and
+one teacher profile from the `teachers` table (migration `0013`). The six
+teachers above are added to the table the first time it is read, from
+`src/lib/ai/built-in-teachers.ts`. An admin can edit any teacher or turn it
+off; each save keeps the old version in `teacher_versions`. The shared
+rules (safety, plain text, word limits, the quiz) stay in code: no admin
+edit and no AI-built teacher can change them. Each profile has its steps in
+order, its own rules and one worked example. The Math teacher finds the stuck point,
 gives one everyday picture, shows the real math one step on a line, checks
 the answer and ends with one problem to try. The page shows plain text, so
 the prompt and its examples have no Markdown. A lesson is about 200 words,
@@ -440,6 +449,27 @@ sentences, no markdown, and honesty when experts disagree.
 **The subject is untrusted.** It is limited to 120 characters, it goes in the
 user turn, never the system prompt, and the prompt says to treat it only as
 something to learn about. The eval set has injection cases.
+
+**Request a teacher.** A signed-in learner who does not see their subject
+can ask for a teacher (`POST /api/teacher-requests`). A small model
+(`AI_TEACHER_REVIEW_MODEL`) compares the request with the teachers the site
+has. If one fits, the learner is sent to it. If the request is harmful or
+not a subject, it is declined. A new, ordinary subject is built at once,
+after the response: the strongest model (`AI_TEACHER_BUILD_MODEL`) writes
+the teacher from the review's plan only, never from the learner's own
+words. A test lesson must then pass the lesson rules (`lessonProblem`), or
+the teacher is saved turned off. A delicate or advanced subject (history,
+health, money) waits for an admin, and everyone in `ADMIN_EMAILS` gets an
+email. Limits: `TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a
+day, one open request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for
+the whole site, and all of it is paid from the daily budget.
+
+**Admin tabs.** `/admin/requests` has three tabs. **Accounts** holds the
+account requests. **Teacher requests** shows who asked and when, what the
+AI decided, who decided (AI or an admin), and the AI cost; an admin can
+approve, deny, or build a failed one again. **Agents** lists every
+teacher, with an Update pop-up for all its fields, on/off, and old
+versions.
 
 **Demo mode.** With no AI, or past the daily budget, the lesson says that no
 AI wrote it. Such a lesson can be written again later; a follow-up needs a

@@ -33,6 +33,17 @@ const schema = z.object({
   // Learn lessons have no document to lean on: the model's own knowledge is
   // the source, so they get the strongest model.
   AI_LEARN_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  // "Request a teacher": a small model checks each request against the
+  // teachers the site has, and the strongest model writes a new teacher.
+  AI_TEACHER_REVIEW_MODEL: z.string().min(1).default('claude-haiku-5-5'),
+  AI_TEACHER_BUILD_MODEL: z.string().min(1).default('claude-fable-5-2'),
+  // New teachers a day, for the whole site and for one learner's requests.
+  TEACHER_BUILDS_PER_DAY: z.coerce.number().int().nonnegative().default(10),
+  TEACHER_REQUESTS_PER_USER_PER_DAY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(3),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
 
   // Usage caps. A day is a UTC calendar day. Each person has two caps, a

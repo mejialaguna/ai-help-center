@@ -19,7 +19,8 @@ import {
   send,
 } from '@/components/modal';
 import { TeacherSelect } from '@/components/start-lesson-form';
-import type { Teacher } from '@/lib/ai/teachers';
+import { GENERAL } from '@/lib/ai/teachers';
+import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
 import type { SessionPreview } from '@/lib/sources/sessions';
 
@@ -109,7 +110,7 @@ export function PreviewDialog({
             <span className='sr-only'>(opens in a new tab)</span>
           </a>
         ) : (
-          sourceLabel(source)
+          sourceLabel(item)
         )}
       </p>
       <p className='mt-3 text-sm leading-relaxed text-[#53515d]'>
@@ -287,10 +288,13 @@ export function DeleteDialog({
  */
 export function NewSessionDialog({
   canLearn,
+  teachers,
   onClose,
 }: {
   /** Lessons are for signed-in accounts; a visitor is not offered one. */
   canLearn: boolean;
+  /** The teachers a learner can pick, in order. */
+  teachers: TeacherCard[];
   onClose: () => void;
 }): ReactNode {
   const router = useRouter();
@@ -299,7 +303,7 @@ export function NewSessionDialog({
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [subject, setSubject] = useState('');
-  const [teacher, setTeacher] = useState<Teacher>('general');
+  const [teacher, setTeacher] = useState<Teacher>(GENERAL);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -430,6 +434,7 @@ export function NewSessionDialog({
             />
             <div className='mt-4'>
               <TeacherSelect
+                teachers={teachers}
                 subject={subject}
                 value={teacher}
                 onChange={setTeacher}

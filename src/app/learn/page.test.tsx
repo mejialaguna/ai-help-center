@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 
 import { requireUser } from '@/lib/current-user';
+import type * as BuiltInsModule from '@/lib/ai/built-in-teachers';
 
 import LearnPage from './page';
 
@@ -13,10 +14,24 @@ jest.mock('@/lib/current-user', () => ({
   requireUser: jest.fn(),
 }));
 const mockedRequireUser = jest.mocked(requireUser);
+type BuiltIns = typeof BuiltInsModule;
+// The page reads the teachers and the reader's own teacher requests. The
+// teacher store and the request list have their own tests with a database.
+jest.mock('@/lib/db/client', () => ({ getDb: jest.fn() }));
+jest.mock('@/lib/teachers/store', () => ({
+  listActiveCards: jest.fn(
+    async () =>
+      jest.requireActual<BuiltIns>('@/lib/ai/built-in-teachers')
+        .BUILT_IN_TEACHERS,
+  ),
+}));
+jest.mock('@/lib/teachers/request-queries', () => ({
+  listMyTeacherRequests: jest.fn(async () => []),
+}));
 
 beforeEach(() => {
   mockedRequireUser.mockReset();
-  mockedRequireUser.mockResolvedValue({ role: 'user' } as Awaited<
+  mockedRequireUser.mockResolvedValue({ id: 'u1', role: 'user' } as Awaited<
     ReturnType<typeof requireUser>
   >);
 });

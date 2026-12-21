@@ -3,6 +3,8 @@ import { useRouter } from 'next/navigation';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
+
 import { SessionLibrary } from './session-library';
 
 import type { LibraryItem } from './library-item';
@@ -42,7 +44,10 @@ const ITEMS = [
     2,
   ),
   item('Newsletter draft', { kind: 'text' }, 1, 4),
-  item('Stronger headlines', { kind: 'lesson', teacher: 'writing' }, 2, 3),
+  {
+    ...item('Stronger headlines', { kind: 'lesson', teacher: 'writing' }, 2, 3),
+    teacherName: 'Writing',
+  },
 ];
 
 function respond(status: number, body: unknown): Response {
@@ -104,7 +109,12 @@ describe('SessionLibrary', () => {
   it('names General AI on a General AI lesson, with no "teacher" after it', () => {
     render(
       <SessionLibrary
-        items={[item('Tides', { kind: 'lesson', teacher: 'general' }, 1, 1)]}
+        items={[
+          {
+            ...item('Tides', { kind: 'lesson', teacher: 'general' }, 1, 1),
+            teacherName: 'General AI',
+          },
+        ]}
       />,
     );
     expect(screen.getByText('General AI')).toBeInTheDocument();
@@ -183,7 +193,15 @@ describe('SessionLibrary', () => {
         5,
       ),
       item('Newsletter draft', { kind: 'text' }, 1, 4),
-      item('Stronger headlines', { kind: 'lesson', teacher: 'writing' }, 2, 3),
+      {
+        ...item(
+          'Stronger headlines',
+          { kind: 'lesson', teacher: 'writing' },
+          2,
+          3,
+        ),
+        teacherName: 'Writing',
+      },
     ];
     render(<SessionLibrary items={items} />);
     const sort = screen.getByRole('combobox', { name: 'Sort sessions' });
@@ -423,7 +441,9 @@ describe('SessionLibrary', () => {
 
   it('suggests a subject teacher for the lesson, and sends the one picked', async () => {
     fetchMock.mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }));
-    render(<SessionLibrary items={ITEMS} canLearn />);
+    render(
+      <SessionLibrary items={ITEMS} canLearn teachers={BUILT_IN_TEACHERS} />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     const dialog = screen.getByRole('dialog', { name: 'New session' });
     await userEvent.selectOptions(
@@ -469,7 +489,9 @@ describe('SessionLibrary', () => {
     fetchMock
       .mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }))
       .mockResolvedValueOnce(respond(200, { ok: true }));
-    render(<SessionLibrary items={ITEMS} canLearn />);
+    render(
+      <SessionLibrary items={ITEMS} canLearn teachers={BUILT_IN_TEACHERS} />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     const dialog = screen.getByRole('dialog', { name: 'New session' });
     await userEvent.type(
@@ -511,7 +533,9 @@ describe('SessionLibrary', () => {
 
   it('sends no rename for a session started with no name', async () => {
     fetchMock.mockResolvedValueOnce(respond(201, { slug: 'tides-abc' }));
-    render(<SessionLibrary items={ITEMS} canLearn />);
+    render(
+      <SessionLibrary items={ITEMS} canLearn teachers={BUILT_IN_TEACHERS} />,
+    );
     await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     const dialog = screen.getByRole('dialog', { name: 'New session' });
     await userEvent.selectOptions(

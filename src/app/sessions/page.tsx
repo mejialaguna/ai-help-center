@@ -6,6 +6,7 @@ import { SessionLibrary } from '@/components/session-library';
 import { getDb } from '@/lib/db/client';
 import { currentOwner } from '@/lib/owner';
 import { listSessions } from '@/lib/sources/sessions';
+import { listTeacherRecords, teacherNames, toCard } from '@/lib/teachers/store';
 
 import type { Metadata } from 'next';
 
@@ -24,7 +25,11 @@ export default async function MySessionsPage({
   const savedFirst = (await searchParams).saved === '1';
   const db = await getDb();
   const owner = await currentOwner(db);
-  const sessions = await listSessions(db, owner);
+  const [sessions, teachers] = await Promise.all([
+    listSessions(db, owner),
+    listTeacherRecords(db),
+  ]);
+  const names = teacherNames(teachers);
 
   return (
     <main className='mx-auto max-w-[1080px] pb-[50px] font-ui text-base text-night'>
@@ -63,10 +68,16 @@ export default async function MySessionsPage({
         key={savedFirst ? 'saved' : 'all'}
         savedFirst={savedFirst}
         canLearn={owner?.kind === 'user'}
+        teachers={teachers
+          .filter((teacher) => teacher.status === 'active')
+          .map(toCard)}
         items={sessions.map((session) => ({
           slug: session.slug,
           name: session.name,
           source: session.source,
+          ...(session.source.kind === 'lesson'
+            ? { teacherName: names.get(session.source.teacher) ?? 'General AI' }
+            : {}),
           questions: session.questions,
           favorite: session.favorite,
           createdAt: session.createdAt.getTime(),

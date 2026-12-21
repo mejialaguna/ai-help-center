@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { TEACHERS } from '@/lib/ai/teachers';
 import type { Teacher } from '@/lib/ai/teachers';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
@@ -30,6 +29,7 @@ import {
   searchSessions,
 } from '@/lib/sources/sessions';
 import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
+import { findActiveTeacher } from '@/lib/teachers/store';
 import { increment, utcDay } from '@/lib/usage';
 
 const bodySchema = z.discriminatedUnion('type', [
@@ -48,7 +48,7 @@ const bodySchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('lesson'),
     subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
-    teacher: z.string().max(20).optional(),
+    teacher: z.string().max(40).optional(),
   }),
 ]);
 
@@ -208,24 +208,6 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   const body = parsed.data;
-  // A teacher name the site does not have comes from a page loaded before
-  // the teachers changed. Checked before the rate limit, so the reload the
-  // reader is asked for does not count against them.
-  let teacher: Teacher | undefined;
-  if (body.type === 'lesson' && body.teacher !== undefined) {
-    teacher = TEACHERS.find((name) => name === body.teacher);
-    if (teacher === undefined) {
-      await log('invalid', { reason: 'teacher' });
-      return Response.json(
-        {
-          error:
-            'This page is out of date. Reload it to see the teachers you can choose.',
-          code: 'teacher_changed',
-        },
-        { status: 409 },
-      );
-    }
-  }
 
   const limit = limiter.check(clientKey(request));
   if (!limit.allowed) {
@@ -251,6 +233,24 @@ export async function POST(request: Request): Promise<Response> {
     ) {
       return error(401, 'Sign in to start a lesson.');
     }
+    // A teacher a learner cannot pick now (removed or turned off) comes
+    // from a page loaded before that change. Checked before the count, so
+    // the reload the reader is asked for uses none of the day's sessions.
+    if (
+      body.type === 'lesson' &&
+      body.teacher !== undefined &&
+      !(await findActiveTeacher(db, body.teacher))
+    ) {
+      await log('invalid', { reason: 'teacher' });
+      return Response.json(
+        {
+          error:
+            'This page is out of date. Reload it to see the teachers you can choose.',
+          code: 'teacher_changed',
+        },
+        { status: 409 },
+      );
+    }
     const today = await increment(db, 'sessions-total', utcDay());
     if (today > MAX_NEW_SESSIONS_PER_DAY) {
       await log('cap_reached', { source: body.type });
@@ -266,7 +266,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    return saveLesson(request, body.subject, teacher);
+    return saveLesson(request, body.subject, body.teacher);
   }
 
   let result: Created;

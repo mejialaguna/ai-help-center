@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { articleText } from '@/content/articles';
 import { env } from '@/env';
 
+import { GENERAL_PROFILE } from './built-in-teachers';
 import { locateParagraph } from './citations';
 import {
   followupPrompt,
@@ -12,7 +13,15 @@ import {
 } from './prompts';
 import { MAX_QUIZ_QUESTIONS, parseQuiz, QUIZ_TOOL_NAME } from './quiz';
 import { teacherPrompt } from './teacher-prompts';
-import { isLessonTask } from './types';
+import {
+  BUILD_SCHEMA,
+  BUILD_SYSTEM_PROMPT,
+  buildUserPrompt,
+  REVIEW_SCHEMA,
+  REVIEW_SYSTEM_PROMPT,
+  reviewUserPrompt,
+} from './teacher-request-prompts';
+import { isLessonTask, isTeacherTask } from './types';
 
 import type {
   AiProvider,
@@ -23,6 +32,7 @@ import type {
   LessonTask,
   ProviderOptions,
   ProviderResult,
+  TeacherTask,
 } from './types';
 import type { Quiz } from './quiz';
 
@@ -39,11 +49,31 @@ export const MAX_TOKENS = 4096;
  */
 export const LESSON_MAX_TOKENS = 2048;
 
+/**
+ * Writing a whole teacher, with high-effort thinking first, is the longest
+ * reply the site asks for. Most of the cap is room to think.
+ */
+export const TEACHER_BUILD_MAX_TOKENS = 16_000;
+
 /** The output cap for a task, also used to hold its cost before the call. */
 export function maxTokensFor(task: AiTask): number {
+  if (task.kind === 'teacher_build') {
+    return TEACHER_BUILD_MAX_TOKENS;
+  }
   return isLessonTask(task) ? LESSON_MAX_TOKENS : MAX_TOKENS;
 }
 const TIMEOUT_MS = 30_000;
+
+/**
+ * A teacher request waits on the model, not a reader: the review thinks at
+ * high effort, and the build runs after the response is sent.
+ */
+function timeoutFor(task: AiTask): number {
+  if (task.kind === 'teacher_build') {
+    return 200_000;
+  }
+  return task.kind === 'teacher_review' ? 60_000 : TIMEOUT_MS;
+}
 
 let client: Anthropic | undefined;
 
@@ -241,7 +271,7 @@ function lessonRequest(task: LessonTask): MessageParams {
     // fact has no document to catch it. Medium effort buys more care.
     output_config: { effort: 'medium' },
     // A session with no stored teacher is General AI, as on the site.
-    system: teacherPrompt(task.teacher ?? 'general'),
+    system: teacherPrompt(task.teacher ?? GENERAL_PROFILE),
     // A lesson must be text. Only a follow-up can call the quiz tool.
     tools: [QUIZ_TOOL],
     // At most one quiz per reply: the page shows and saves one.
@@ -257,6 +287,47 @@ function lessonRequest(task: LessonTask): MessageParams {
   };
 }
 
+/**
+ * A teacher request: a fixed system prompt, the input in the user turn, and
+ * JSON that must fit the schema. High effort on both steps: the review
+ * guards what the site teaches, and the build writes a prompt that every
+ * learner of that subject gets.
+ */
+function teacherRequest(task: TeacherTask): MessageParams {
+  if (task.kind === 'teacher_review') {
+    return {
+      output_config: {
+        effort: 'high',
+        format: { type: 'json_schema', schema: REVIEW_SCHEMA },
+      },
+      system: REVIEW_SYSTEM_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: reviewUserPrompt(task.request, task.teachers),
+        },
+      ],
+    };
+  }
+  return {
+    output_config: {
+      effort: 'high',
+      format: { type: 'json_schema', schema: BUILD_SCHEMA },
+    },
+    system: BUILD_SYSTEM_PROMPT,
+    messages: [
+      { role: 'user', content: buildUserPrompt(task.spec, task.patterns) },
+    ],
+  };
+}
+
+function requestFor(task: AiTask): MessageParams {
+  if (isTeacherTask(task)) {
+    return teacherRequest(task);
+  }
+  return isLessonTask(task) ? lessonRequest(task) : articleRequest(task);
+}
+
 export const anthropicProvider: AiProvider = {
   name: 'anthropic',
   async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
@@ -266,16 +337,17 @@ export const anthropicProvider: AiProvider = {
         model,
         max_tokens: maxTokensFor(task),
         // If the model declines, the API retries on the model Anthropic
-        // recommends, inside the same call.
-        ...(hasServerFallback(model)
+        // recommends, inside the same call. A teacher request has no
+        // fallback: another model's JSON would not be checked by this one.
+        ...(hasServerFallback(model) && !isTeacherTask(task)
           ? {
               betas: ['server-side-fallback-2026-07-01'],
               fallbacks: 'default' as const,
             }
           : {}),
-        ...(isLessonTask(task) ? lessonRequest(task) : articleRequest(task)),
+        ...requestFor(task),
       },
-      { signal: options.signal },
+      { signal: options.signal, timeout: timeoutFor(task) },
     );
 
     stream.on('text', (delta) => {
@@ -300,7 +372,10 @@ export const anthropicProvider: AiProvider = {
       }
       text += block.text;
       for (const citation of block.citations ?? []) {
-        if (citation.type === 'char_location' && !isLessonTask(task)) {
+        if (
+          citation.type === 'char_location' &&
+          (task.kind === 'summary' || task.kind === 'ask')
+        ) {
           citations.push({
             citedText: citation.cited_text,
             paragraph: locateParagraph(

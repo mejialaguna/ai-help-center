@@ -436,9 +436,14 @@ describe('help sessions', () => {
     ]);
   });
 
-  it.each([null, 'engineering'])(
-    'uses General AI for a missing or unknown teacher (%s)',
-    async (teacher) => {
+  it.each([
+    [null, 'general'],
+    // Kept: the teachers table says whether it exists. The lesson page and
+    // the AI route teach an unknown one as General AI.
+    ['engineering', 'engineering'],
+  ])(
+    'reads a missing or unknown teacher (%s) as %s',
+    async (teacher, expected) => {
       const db = await getDb();
       const owner = visitor();
       const lesson = await createLesson(db, owner, 'Fractions');
@@ -449,7 +454,7 @@ describe('help sessions', () => {
       const saved = await getSession(db, lesson.article.slug, owner);
       expect(saved?.source).toEqual({
         kind: 'lesson',
-        teacher: 'general',
+        teacher: expected,
       });
     },
   );

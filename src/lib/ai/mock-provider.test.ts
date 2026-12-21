@@ -119,3 +119,56 @@ describe('mock provider', () => {
     expect(result.text).toContain('no AI wrote this quiz');
   });
 });
+
+describe('mock provider teacher requests', () => {
+  const teachers = [
+    { slug: 'math', name: 'Math', focus: 'Numbers', keywords: [] },
+    { slug: 'music', name: 'Music', focus: 'Notes', keywords: ['piano'] },
+  ];
+
+  async function review(type: string): Promise<Record<string, unknown>> {
+    const result = await provider.run(
+      { kind: 'teacher_review', request: { type, details: '' }, teachers },
+      { onText: () => {} },
+    );
+    return JSON.parse(result.text) as Record<string, unknown>;
+  }
+
+  it('reviews a request: a teacher that fits, a new one, one that needs a person, or no', async () => {
+    expect(await review('Fractions')).toMatchObject({
+      decision: 'existing',
+      existing: 'math',
+    });
+    expect(await review('Piano lessons')).toMatchObject({
+      decision: 'existing',
+      existing: 'music',
+    });
+    expect(await review('cooking')).toMatchObject({
+      decision: 'new',
+      name: 'Cooking',
+      needs_approval: false,
+    });
+    expect(await review('Health')).toMatchObject({
+      decision: 'new',
+      needs_approval: true,
+    });
+    expect(await review('weapons')).toMatchObject({ decision: 'decline' });
+  });
+
+  it('builds a plain teacher from the plan, with the notes as rules', async () => {
+    const result = await provider.run(
+      {
+        kind: 'teacher_build',
+        spec: { name: 'Music', focus: 'Notes', notes: 'Name notes one way.' },
+        patterns: [],
+      },
+      { onText: () => {} },
+    );
+    expect(JSON.parse(result.text)).toMatchObject({
+      rules: expect.arrayContaining(['Name notes one way.']) as unknown,
+      keywords: ['music'],
+      icon: 'lesson',
+      tone: 'slate',
+    });
+  });
+});

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { articles } from '@/content/articles';
 
+import { builtInTeacher } from './built-in-teachers';
 import { createMockProvider } from './mock-provider';
 import { ABSTAIN_SENTENCE } from './prompts';
 import { runAi } from './run';
@@ -166,18 +167,27 @@ describe('runAi', () => {
     const provider = fakeProvider(async () => result());
     const lesson = {
       kind: 'lesson',
-      teacher: 'general',
+      teacher: builtInTeacher('general'),
       subject: 'Neutron  Stars',
     } as const;
     await runAi(lesson, { provider });
-    await runAi({ ...lesson, teacher: 'science' }, { provider });
+    await runAi(
+      { ...lesson, teacher: builtInTeacher('science') },
+      { provider },
+    );
     expect(provider.run).toHaveBeenCalledTimes(2);
+    // An edited teacher (a new version) writes the lesson again.
+    await runAi(
+      { ...lesson, teacher: { ...builtInTeacher('science'), version: 2 } },
+      { provider },
+    );
+    expect(provider.run).toHaveBeenCalledTimes(3);
     // Same words, other case and spacing: served from the cache.
     const again = await runAi(
       { ...lesson, subject: '  neutron   STARS ' },
       { provider },
     );
-    expect(provider.run).toHaveBeenCalledTimes(2);
+    expect(provider.run).toHaveBeenCalledTimes(3);
     expect(again.cached).toBe(true);
   });
 

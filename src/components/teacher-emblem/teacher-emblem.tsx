@@ -1,44 +1,50 @@
 import type { ReactNode } from 'react';
 
 import { Icon } from '@/components/icons';
-import type { IconName } from '@/components/icons';
-import { TEACHER_NAMES } from '@/lib/ai/teachers';
-import type { Teacher } from '@/lib/ai/teachers';
+import type { TeacherCard, TeacherTone } from '@/lib/ai/teachers';
 
-const EMBLEMS: Record<Teacher, { icon: IconName; colors: string }> = {
-  general: { icon: 'sparkle', colors: 'bg-[#ffe0ef] text-[#c0005d]' },
-  math: { icon: 'geometry', colors: 'bg-[#eae6ff] text-[#6842e7]' },
-  science: { icon: 'flask', colors: 'bg-[#d9f5ec] text-[#008064]' },
-  reading: { icon: 'book', colors: 'bg-[#fff1bf] text-[#915900]' },
-  writing: { icon: 'edit', colors: 'bg-[#f6e4dc] text-[#99482e]' },
-  language: { icon: 'web', colors: 'bg-[#dcecfb] text-[#0b5fa5]' },
+/** Whole class names, so Tailwind finds them. */
+const TONES: Record<TeacherTone, string> = {
+  rose: 'bg-[#ffe0ef] text-[#c0005d]',
+  violet: 'bg-[#eae6ff] text-[#6842e7]',
+  green: 'bg-[#d9f5ec] text-[#008064]',
+  amber: 'bg-[#fff1bf] text-[#915900]',
+  clay: 'bg-[#f6e4dc] text-[#99482e]',
+  blue: 'bg-[#dcecfb] text-[#0b5fa5]',
+  teal: 'bg-[#d5f3f6] text-[#00707a]',
+  slate: 'bg-[#e6e8ee] text-[#3f4a5e]',
+  plum: 'bg-[#f3e2f7] text-[#7d2f94]',
+  olive: 'bg-[#e9f2d4] text-[#4c6b00]',
 };
 
 export function TeacherEmblem({
   teacher,
   size = 39,
 }: {
-  teacher: Teacher;
+  teacher: Pick<TeacherCard, 'icon' | 'tone'>;
   size?: number;
 }): ReactNode {
-  const { icon, colors } = EMBLEMS[teacher];
   return (
     <span
       aria-hidden='true'
       style={{ width: size, height: size }}
-      className={`inline-grid flex-none place-items-center rounded-full ${colors}`}
+      className={`inline-grid flex-none place-items-center rounded-full ${TONES[teacher.tone]}`}
     >
-      <Icon name={icon} size={Math.round(size * 0.53)} />
+      <Icon name={teacher.icon} size={Math.round(size * 0.53)} />
     </span>
   );
 }
 
 /** The emblem and the name, as at the top of a lesson and each answer. */
-export function Speaker({ teacher }: { teacher: Teacher }): ReactNode {
+export function Speaker({
+  teacher,
+}: {
+  teacher: Pick<TeacherCard, 'icon' | 'tone' | 'name'>;
+}): ReactNode {
   return (
     <span className='flex items-center gap-2.5 font-[650] max-[700px]:text-[0.9375rem]'>
       <TeacherEmblem teacher={teacher} />
-      {TEACHER_NAMES[teacher]}
+      {teacher.name}
     </span>
   );
 }
