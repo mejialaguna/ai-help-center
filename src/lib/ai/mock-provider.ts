@@ -1,4 +1,4 @@
-import { ABSTAIN_SENTENCE, LEVELS } from './prompts';
+import { ABSTAIN_SENTENCE } from './prompts';
 import { OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
 import { isLessonTask } from './types';
 
@@ -146,7 +146,7 @@ function teach(task: LessonTask): string {
     }
     return 'This is demo mode, so no AI answered. Try again when the AI is on.';
   }
-  return `This is demo mode, so no AI wrote this lesson. You chose the ${LEVELS[task.level].label} level. Try again when the AI is on.\n\n${task.subject.trim()}`;
+  return `This is demo mode, so no AI wrote this lesson. Try again when the AI is on.\n\n${task.subject.trim()}`;
 }
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {

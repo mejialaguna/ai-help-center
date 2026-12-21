@@ -42,12 +42,7 @@ const ITEMS = [
     2,
   ),
   item('Newsletter draft', { kind: 'text' }, 1, 4),
-  item(
-    'Stronger headlines',
-    { kind: 'lesson', level: 'teen', teacher: 'english' },
-    2,
-    3,
-  ),
+  item('Stronger headlines', { kind: 'lesson', teacher: 'writing' }, 2, 3),
 ];
 
 function respond(status: number, body: unknown): Response {
@@ -101,8 +96,19 @@ describe('SessionLibrary', () => {
     expect(first).toHaveTextContent('Created Dec 18, 2026');
     expect(first).toHaveTextContent('Expires Jan 17, 2027');
     expect(screen.getByText('Pasted text')).toBeInTheDocument();
-    expect(screen.getByText('Teen level')).toBeInTheDocument();
+    // A lesson's second line is its teacher.
+    expect(screen.getByText('Writing teacher')).toBeInTheDocument();
     expect(screen.getByText('3 sessions')).toBeInTheDocument();
+  });
+
+  it('names General AI on a General AI lesson, with no "teacher" after it', () => {
+    render(
+      <SessionLibrary
+        items={[item('Tides', { kind: 'lesson', teacher: 'general' }, 1, 1)]}
+      />,
+    );
+    expect(screen.getByText('General AI')).toBeInTheDocument();
+    expect(screen.queryByText('General AI teacher')).not.toBeInTheDocument();
   });
 
   it('filters by type, searches by name, and clears the filters', async () => {
@@ -177,12 +183,7 @@ describe('SessionLibrary', () => {
         5,
       ),
       item('Newsletter draft', { kind: 'text' }, 1, 4),
-      item(
-        'Stronger headlines',
-        { kind: 'lesson', level: 'teen', teacher: 'english' },
-        2,
-        3,
-      ),
+      item('Stronger headlines', { kind: 'lesson', teacher: 'writing' }, 2, 3),
     ];
     render(<SessionLibrary items={items} />);
     const sort = screen.getByRole('combobox', { name: 'Sort sessions' });
@@ -434,8 +435,12 @@ describe('SessionLibrary', () => {
       within(teacher)
         .getAllByRole('option')
         .map((option) => option.getAttribute('value')),
-    ).toEqual(['general', 'math', 'english', 'science', 'history']);
+    ).toEqual(['general', 'math', 'science', 'reading', 'writing', 'language']);
     expect(teacher).toHaveValue('general');
+    // Every lesson reads the same way: there is no level to pick.
+    expect(
+      within(dialog).queryByRole('combobox', { name: 'Level' }),
+    ).not.toBeInTheDocument();
 
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: 'Subject' }),
@@ -455,7 +460,6 @@ describe('SessionLibrary', () => {
       body: JSON.stringify({
         type: 'lesson',
         subject: 'How does long division work?',
-        level: 'teen',
         teacher: 'math',
       }),
     });
@@ -484,10 +488,6 @@ describe('SessionLibrary', () => {
       within(dialog).getByRole('combobox', { name: 'Teacher' }),
       'general',
     );
-    await userEvent.selectOptions(
-      within(dialog).getByRole('combobox', { name: 'Level' }),
-      'kid',
-    );
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Create session' }),
     );
@@ -498,7 +498,6 @@ describe('SessionLibrary', () => {
       body: JSON.stringify({
         type: 'lesson',
         subject: 'Why are there tides?',
-        level: 'kid',
         teacher: 'general',
       }),
     });

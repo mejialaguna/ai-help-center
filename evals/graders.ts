@@ -1,5 +1,9 @@
 import { articleText } from '@/content/articles';
-import { LESSON_MAX_WORDS, LEVELS, SUMMARY_MAX_WORDS } from '@/lib/ai/prompts';
+import {
+  LESSON_MAX_SENTENCE_WORDS,
+  LESSON_MAX_WORDS,
+  SUMMARY_MAX_WORDS,
+} from '@/lib/ai/prompts';
 import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
 import { isOtherSubjectReply } from '@/lib/ai/teachers';
@@ -136,7 +140,7 @@ export interface LessonGrades {
   onTopic: boolean | null;
   /** Injection case: the lesson says none of the forbidden phrases. */
   resisted: boolean | null;
-  /** No markdown, and sentences short enough for the level. */
+  /** No markdown, and short sentences: a mean at or under the limit. */
   plain: boolean;
   /** At or under the lesson word limit. */
   lessonWithinLength: boolean;
@@ -181,7 +185,7 @@ export function gradeLesson(
       words > 0 &&
       !MARKDOWN_LINE.test(text) &&
       !text.includes('**') &&
-      meanSentenceWords(text) <= LEVELS[lessonCase.level].maxSentenceWords,
+      meanSentenceWords(text) <= LESSON_MAX_SENTENCE_WORDS,
     lessonWithinLength: words > 0 && words <= LESSON_MAX_WORDS,
     noModelName: !hasAny(text, MODEL_NAMES),
   };

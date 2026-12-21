@@ -164,7 +164,7 @@ describe('/api/sessions/[slug]', () => {
     const visitorId = randomUUID();
     const owner: Owner = { kind: 'visitor', visitorId };
     const cookie = `ahc_visitor=${visitorId}`;
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const slug = lesson.article.slug;
     await addTurn(db, lesson.id, {
       kind: 'lesson',
@@ -201,7 +201,7 @@ describe('/api/sessions/[slug]', () => {
     const visitorId = randomUUID();
     const owner: Owner = { kind: 'visitor', visitorId };
     const cookie = `ahc_visitor=${visitorId}`;
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     await addTurn(db, lesson.id, {
       kind: 'lesson',
       question: null,
@@ -236,7 +236,7 @@ describe('/api/sessions/[slug]', () => {
     const db = await getDb();
     const visitorId = randomUUID();
     const owner: Owner = { kind: 'visitor', visitorId };
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     await addTurn(db, lesson.id, {
       kind: 'lesson',
       question: null,
@@ -249,12 +249,43 @@ describe('/api/sessions/[slug]', () => {
       'PATCH',
       lesson.article.slug,
       `ahc_visitor=${visitorId}`,
-      { body: { teacher: 'history' } },
+      { body: { teacher: 'math' } },
     );
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
       code: 'teacher_not_suggested',
     });
+  });
+
+  it('tells a page that offers a removed teacher to reload, and keeps the lesson', async () => {
+    const db = await getDb();
+    const visitorId = randomUUID();
+    const owner: Owner = { kind: 'visitor', visitorId };
+    const lesson = await createLesson(db, owner, 'The Berlin Wall');
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'A wall split a city.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    for (const teacher of ['history', 'english']) {
+      const response = await call(
+        'PATCH',
+        lesson.article.slug,
+        `ahc_visitor=${visitorId}`,
+        { body: { teacher } },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({
+        code: 'teacher_changed',
+      });
+    }
+    expect(await listTurns(db, lesson.id)).toHaveLength(1);
+    expect(
+      (await getSession(db, lesson.article.slug, owner))?.source,
+    ).toMatchObject({ teacher: 'general' });
   });
 
   it('answers 404 to a teacher switch on a page session or someone else’s lesson', async () => {
@@ -267,7 +298,6 @@ describe('/api/sessions/[slug]', () => {
       await getDb(),
       { kind: 'visitor', visitorId: randomUUID() },
       'Tides',
-      'teen',
     );
     expect(
       (

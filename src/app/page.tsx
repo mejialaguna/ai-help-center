@@ -145,7 +145,7 @@ export default function Home(): ReactNode {
         <div className='mt-9 mb-[42px] grid grid-cols-2 gap-5 max-[1000px]:gap-3.5 max-[640px]:mt-[26px] max-[640px]:mb-[34px] max-[640px]:grid-cols-1'>
           <Choice
             title='Learn something new'
-            text='Pick a topic and a level, from Kid to Adult, for a short lesson you can ask about.'
+            text='Pick a topic and a teacher for a short lesson in small words. Then ask about it.'
             href='/learn'
             action='Start a lesson'
             image='/home-learn.svg'

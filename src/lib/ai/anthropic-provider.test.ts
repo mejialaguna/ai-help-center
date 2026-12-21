@@ -2,6 +2,7 @@
 import { getArticle } from '@/content/articles';
 
 import { anthropicProvider, QUIZ_SHOWN, QUIZ_TOOL } from './anthropic-provider';
+import { lessonPrompt } from './prompts';
 import { teacherPrompt } from './teacher-prompts';
 
 import type { Quiz } from './quiz';
@@ -43,7 +44,6 @@ const quiz: Quiz = {
 const tides = {
   kind: 'followup',
   subject: 'Tides',
-  level: 'adult',
   lesson: 'The moon pulls the sea.',
 } as const;
 
@@ -193,7 +193,7 @@ describe('anthropicProvider', () => {
     reply({ content: [{ type: 'text', text: 'Plants eat light.' }] });
 
     const result = await anthropicProvider.run(
-      { kind: 'lesson', subject: 'Photosynthesis', level: 'kid' },
+      { kind: 'lesson', subject: 'Photosynthesis' },
       { onText: () => {}, model: 'claude-opus-5-5' },
     );
 
@@ -212,9 +212,11 @@ describe('anthropicProvider', () => {
     expect(request.messages[0]?.content).toEqual(
       expect.stringContaining('Subject: Photosynthesis'),
     );
-    expect(request.messages[0]?.content).toEqual(
-      expect.stringContaining('child of about 5'),
+    // Every learner gets the same words: the level is gone from the request.
+    expect(request.messages[0]?.content).toBe(
+      lessonPrompt({ subject: 'Photosynthesis' }),
     );
+    expect(request.system).toContain('five-year-old');
     expect(result).toMatchObject({ text: 'Plants eat light.', citations: [] });
   });
 
@@ -223,14 +225,14 @@ describe('anthropicProvider', () => {
     await anthropicProvider.run(
       {
         ...tides,
-        teacher: 'english',
+        teacher: 'writing',
         history: [],
         question: 'Quiz me on the grammar.',
       },
       { onText: () => {} },
     );
     expect(stream.mock.lastCall?.[0]).toMatchObject({
-      system: teacherPrompt('english'),
+      system: teacherPrompt('writing'),
     });
   });
 
@@ -241,7 +243,6 @@ describe('anthropicProvider', () => {
       {
         kind: 'followup',
         subject: 'Tides',
-        level: 'adult',
         lesson: 'The moon pulls the sea.',
         history: [{ question: 'Why twice a day?', answer: 'Two bulges.' }],
         question: 'What is a spring tide?',
@@ -270,7 +271,7 @@ describe('anthropicProvider', () => {
   it('sends the quiz tool on every Learn request, lets only a follow-up use it, and caches the chat', async () => {
     reply({ content: [] });
     await anthropicProvider.run(
-      { kind: 'lesson', subject: 'Tides', level: 'adult' },
+      { kind: 'lesson', subject: 'Tides' },
       { onText: () => {} },
     );
     expect(stream.mock.lastCall?.[0]).toMatchObject({

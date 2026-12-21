@@ -74,7 +74,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -108,7 +107,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[
           lessonTurn,
@@ -139,7 +137,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[
           lessonTurn,
@@ -172,7 +169,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -197,7 +193,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -232,7 +227,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -262,7 +256,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -283,7 +276,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -300,7 +292,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -328,7 +319,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn, ...asked]}
       />,
@@ -358,7 +348,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn, ...asked]}
         isAdmin
@@ -407,7 +396,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn, ...asked]}
       />,
@@ -444,7 +432,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='volcanoes-abc'
           subject='Volcanoes'
-          level='kid'
           teacher='general'
         />
       </StrictMode>,
@@ -454,7 +441,8 @@ describe('LessonReader', () => {
       await screen.findByText(/Hot rock comes out of it\./),
     ).toBeInTheDocument();
     expect(screen.getByText(/A volcano is a mountain\./)).toBeInTheDocument();
-    expect(screen.getByText('Lesson · Kid level')).toBeInTheDocument();
+    expect(screen.getByText('Lesson')).toBeInTheDocument();
+    expect(screen.queryByText(/level/i)).not.toBeInTheDocument();
     expect(
       screen.getByText('Written by AI in 2100 ms for $0.0036.'),
     ).toBeInTheDocument();
@@ -474,7 +462,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='files-abc'
         subject='Files'
-        level='teen'
         teacher='general'
         history={[{ ...lessonTurn, answer }]}
       />,
@@ -489,12 +476,11 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        teacher='english'
-        level='teen'
+        teacher='writing'
         history={[lessonTurn]}
       />,
     );
-    expect(screen.getAllByText('English')).toHaveLength(2);
+    expect(screen.getAllByText('Writing')).toHaveLength(2);
     expect(screen.queryByText('Science')).not.toBeInTheDocument();
   });
 
@@ -503,7 +489,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -528,7 +513,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='teen'
         teacher='general'
         history={[lessonTurn]}
       />,
@@ -567,7 +551,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='adult'
         teacher='general'
         history={[{ ...lessonTurn, answer: 'A volcano is', truncated: true }]}
       />,
@@ -588,7 +571,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='adult'
         teacher='general'
         history={[{ ...lessonTurn, answer: 'Placeholder.', fallback: true }]}
       />,
@@ -622,7 +604,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='kid'
         teacher='general'
       />,
     );
@@ -638,7 +619,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='kid'
         teacher='general'
       />,
     );
@@ -665,7 +645,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='kid'
         teacher='general'
       />,
     );
@@ -697,7 +676,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='kid'
         teacher='general'
       />,
     );
@@ -711,7 +689,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='x-abc'
         subject='Something'
-        level='adult'
         teacher='general'
         history={[{ ...lessonTurn, refused: true }]}
       />,
@@ -732,7 +709,6 @@ describe('LessonReader', () => {
       <LessonReader
         slug='volcanoes-abc'
         subject='Volcanoes'
-        level='kid'
         teacher='general'
       />,
     );
@@ -759,7 +735,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='general'
           history={[lessonTurn]}
         />,
@@ -799,7 +774,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='science'
           history={[lessonTurn]}
         />,
@@ -816,7 +790,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='general'
           history={[
             lessonTurn,
@@ -840,7 +813,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='general'
           history={[lessonTurn]}
         />,
@@ -1035,7 +1007,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='dns-abc'
           subject='How does DNS work?'
-          level='teen'
           teacher='general'
           history={[lessonTurn]}
         />,
@@ -1051,7 +1022,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='science'
           history={[lessonTurn]}
         />,
@@ -1074,7 +1044,6 @@ describe('LessonReader', () => {
         <LessonReader
           slug='tides-abc'
           subject='How do tides work?'
-          level='teen'
           teacher='science'
           history={[
             lessonTurn,

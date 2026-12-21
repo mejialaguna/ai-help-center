@@ -8,9 +8,10 @@ import type { Teacher } from '@/lib/ai/teachers';
 const EMBLEMS: Record<Teacher, { icon: IconName; colors: string }> = {
   general: { icon: 'sparkle', colors: 'bg-[#ffe0ef] text-[#c0005d]' },
   math: { icon: 'geometry', colors: 'bg-[#eae6ff] text-[#6842e7]' },
-  english: { icon: 'book', colors: 'bg-[#fff1bf] text-[#915900]' },
   science: { icon: 'flask', colors: 'bg-[#d9f5ec] text-[#008064]' },
-  history: { icon: 'landmark', colors: 'bg-[#f6e4dc] text-[#99482e]' },
+  reading: { icon: 'book', colors: 'bg-[#fff1bf] text-[#915900]' },
+  writing: { icon: 'edit', colors: 'bg-[#f6e4dc] text-[#99482e]' },
+  language: { icon: 'web', colors: 'bg-[#dcecfb] text-[#0b5fa5]' },
 };
 
 export function TeacherEmblem({

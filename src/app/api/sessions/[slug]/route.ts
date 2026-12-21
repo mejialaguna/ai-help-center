@@ -31,11 +31,13 @@ interface RouteContext {
 
 // One change per request: a new name (empty goes back to the document
 // title), saving to favorites and taking out, or a General AI lesson's one
-// switch to a subject teacher.
+// switch to a subject teacher. Any short teacher name is read, so a page
+// that still offers a teacher the site no longer has (English, History) is
+// told to reload.
 const patchSchema = z.union([
   z.object({ name: z.string().max(MAX_NAME_CHARS) }).strict(),
   z.object({ favorite: z.boolean() }).strict(),
-  z.object({ teacher: z.enum(SUBJECT_TEACHERS) }).strict(),
+  z.object({ teacher: z.string().max(20) }).strict(),
 ]);
 
 const GONE = { error: 'That session does not exist.' };
@@ -148,8 +150,30 @@ export async function PATCH(
     );
   }
   const change = body.data;
+  // General AI is a teacher, but not one to switch to.
+  if ('teacher' in change && change.teacher === 'general') {
+    return Response.json(
+      {
+        error: `Send a name of up to ${MAX_NAME_CHARS} characters, favorite true or false, or a subject teacher.`,
+      },
+      { status: 400 },
+    );
+  }
   return asOwner(request, context, async (db, owner, actor, slug, identity) => {
     if ('teacher' in change) {
+      // A name the site does not have comes from a page loaded before the
+      // teachers changed.
+      const teacher = SUBJECT_TEACHERS.find((name) => name === change.teacher);
+      if (teacher === undefined) {
+        return Response.json(
+          {
+            error:
+              'This page is out of date. Reload it to see the teachers you can choose.',
+            code: 'teacher_changed',
+          },
+          { status: 409 },
+        );
+      }
       // The switch removes the lesson, and the new teacher writes it again.
       // With no AI request left today, or the site's budget spent, that new
       // lesson cannot be written (or would be the demo placeholder), so the
@@ -177,7 +201,7 @@ export async function PATCH(
           { status: 409 },
         );
       }
-      const result = await switchLessonTeacher(db, slug, owner, change.teacher);
+      const result = await switchLessonTeacher(db, slug, owner, teacher);
       await logEvent(db, {
         type: 'session.teacher',
         status: result === 'switched' ? 'ok' : 'failed',

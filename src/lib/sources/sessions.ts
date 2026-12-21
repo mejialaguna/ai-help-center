@@ -18,8 +18,6 @@ import type { Article } from '@/content/articles';
 import type { Quiz } from '@/lib/ai/quiz';
 import { suggestTeacher, toTeacher } from '@/lib/ai/teachers';
 import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
-import { LESSON_LEVELS } from '@/lib/ai/types';
-import type { LessonLevel } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
@@ -29,7 +27,7 @@ import type { ExtractedDocument } from './extract';
 export type SessionSource =
   | { kind: 'url'; url: string }
   | { kind: 'text' }
-  | { kind: 'lesson'; level: LessonLevel; teacher: Teacher };
+  | { kind: 'lesson'; teacher: Teacher };
 
 /**
  * A page or a paste someone brought, ready for the AI features, or a Learn
@@ -145,19 +143,17 @@ function ownedBy(owner: Owner): ReturnType<typeof and> {
 
 type SessionRow = typeof helpSessions.$inferSelect;
 
-function isLevel(value: string): value is LessonLevel {
-  return (LESSON_LEVELS as readonly string[]).includes(value);
-}
+/**
+ * The section of a lesson row. A lesson made before 2026-12-21 holds its
+ * level here ('kid', 'teen' or 'adult'); nothing reads that now.
+ */
+const LESSON_SECTION = 'Lesson';
 
 function toSource(
-  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'section' | 'teacher'>,
+  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'teacher'>,
 ): SessionSource {
   if (row.sourceKind === 'lesson') {
-    return {
-      kind: 'lesson',
-      teacher: toTeacher(row.teacher),
-      level: isLevel(row.section) ? row.section : 'adult',
-    };
+    return { kind: 'lesson', teacher: toTeacher(row.teacher) };
   }
   return row.sourceKind === 'url' && row.sourceUrl
     ? { kind: 'url', url: row.sourceUrl }
@@ -235,7 +231,6 @@ export async function createLesson(
   db: Db,
   owner: Owner,
   subject: string,
-  level: LessonLevel,
   options: { now?: Date; teacher?: Teacher } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
@@ -249,7 +244,7 @@ export async function createLesson(
       userId: owner.kind === 'user' ? owner.userId : null,
       visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
       title,
-      section: level,
+      section: LESSON_SECTION,
       // No pick means General AI. It may switch once, after the lesson.
       teacher: options.teacher ?? 'general',
       sourceKind: 'lesson',
@@ -498,7 +493,13 @@ export async function switchLessonTeacher(
         ownedBy(owner),
         gt(helpSessions.expiresAt, new Date()),
         eq(helpSessions.sourceKind, 'lesson'),
-        or(isNull(helpSessions.teacher), eq(helpSessions.teacher, 'general')),
+        // Still General AI: no name, its own name, or a History lesson
+        // from before that teacher was removed (toTeacher reads it so).
+        or(
+          isNull(helpSessions.teacher),
+          eq(helpSessions.teacher, 'general'),
+          sql`${helpSessions.teacher} = 'history'`,
+        ),
         // After the lesson, before the first follow-up.
         sql`exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'lesson')`,
         sql`not exists (select 1 from ${helpSessionTurns} where ${helpSessionTurns.sessionId} = ${helpSessions.id} and ${helpSessionTurns.kind} = 'ask')`,

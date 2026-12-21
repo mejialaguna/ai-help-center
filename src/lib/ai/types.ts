@@ -10,9 +10,6 @@ export type ArticleTask =
   | { kind: 'summary'; article: Article }
   | { kind: 'ask'; article: Article; question: string };
 
-export const LESSON_LEVELS = ['kid', 'teen', 'adult'] as const;
-export type LessonLevel = (typeof LESSON_LEVELS)[number];
-
 /** An earlier message in a lesson chat, and its answer or quiz. */
 export interface LessonExchange {
   question: string;
@@ -26,11 +23,10 @@ export interface LessonExchange {
  * knowledge, so it has no citations.
  */
 export type LessonTask = { teacher?: Teacher } & (
-  | { kind: 'lesson'; subject: string; level: LessonLevel }
+  | { kind: 'lesson'; subject: string }
   | {
       kind: 'followup';
       subject: string;
-      level: LessonLevel;
       lesson: string;
       /** The whole lesson chat so far, oldest first. */
       history: LessonExchange[];

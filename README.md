@@ -352,20 +352,22 @@ toward the same daily caps and budget. The lesson, chat and quiz evals ask
 
 ## Learn
 
-`/learn` requires a signed-in account. Choose Kid, Teen or Adult for the
-depth of the lesson. Learn starts with General AI. Pick a teacher card
-before you start to change it. While you type a subject, the page suggests
-a subject teacher (a keyword match, `suggestTeacher`); nothing changes until
-you click it. The New session dialog on My sessions offers the same teachers
-and the same suggestion.
+`/learn` requires a signed-in account. Every lesson uses small words, as
+for a five-year-old, with sentences of at most 20 words; the subject stays
+at the level of the question. There is no level to pick. Learn starts with
+General AI. Pick a teacher card before you start to change it. While you
+type a subject, the page suggests a subject teacher (a keyword match,
+`suggestTeacher`); nothing changes until you click it. The New session
+dialog on My sessions offers the same teachers and the same suggestion.
 
-| Teacher    | Use it for                                 | Example                       |
-| ---------- | ------------------------------------------ | ----------------------------- |
-| General AI | Other subjects or mixed topics             | Why do prices go up?          |
-| Math       | Arithmetic, algebra, geometry and calculus | Why is 1/2 equal to 2/4?      |
-| English    | Reading, writing and grammar               | Write a poem about the moon.  |
-| Science    | Observations and evidence                  | How do rainbows form?         |
-| History    | Timelines, causes and evidence             | Why did the Berlin Wall fall? |
+| Teacher    | Use it for                                       | Example                        |
+| ---------- | ------------------------------------------------ | ------------------------------ |
+| General AI | Other subjects, the past, or mixed topics        | Why do prices go up?           |
+| Math       | Numbers, algebra, geometry, calculus, statistics | Why is 1/2 + 1/3 not 2/5?      |
+| Science    | Physics, chemistry, biology, earth and space     | Why does ice float?            |
+| Reading    | A story, a poem, an article, a textbook page     | What is a metaphor?            |
+| Writing    | Essays, stories, reports, emails, grammar        | Write a poem about the moon.   |
+| Language   | English, Spanish, French or another language     | How do I say hello in Spanish? |
 
 **One teacher a session.** Two teachers in one chat can confuse the model,
 so a session keeps its teacher. A subject teacher picked at the start is
@@ -378,9 +380,12 @@ question on another subject with one sentence (`OTHER_SUBJECT_REPLY`), and
 the page offers a new session. General AI takes mixed subjects.
 
 Each request uses the shared rules and one profile in
-`src/lib/ai/teacher-prompts.ts`. Each profile has four methods. The History teacher can put events in order,
-explain causes, check a source or compare two accounts of a U.S. event. The teacher can change methods if the learner gets
-stuck. A lesson is about 200 words, never over 250. A reply is at most 120
+`src/lib/ai/teacher-prompts.ts`. Each profile has its steps in order, its
+own rules and one worked example. The Math teacher finds the stuck point,
+gives one everyday picture, shows the real math one step on a line, checks
+the answer and ends with one problem to try. The page shows plain text, so
+the prompt and its examples have no Markdown. A lesson is about 200 words,
+never over 250. A reply is at most 120
 words, even when the learner asks for more. When the learner asks again, the
 teacher explains with a new example inside that limit. The app does not check
 words against an ASD-STE100 dictionary.
@@ -391,9 +396,13 @@ server refuses it (409 `switch_unavailable`) when the learner has no request
 or allowance left today, or the site's AI budget is spent: the switch removes
 the lesson, so a new one must be possible.
 
-`POST /api/sessions` saves the subject, level and teacher in `help_sessions`
-and returns a slug. The level uses `section`. Migration `0010` adds the
-`teacher` column. Lessons with a missing teacher use General AI; the retired Arithmetic and Advanced Math teachers read as Math. The app uses the saved
+`POST /api/sessions` saves the subject and teacher in `help_sessions`
+and returns a slug. Migration `0010` adds the `teacher` column. Lessons
+with a missing teacher use General AI. Retired teachers still open: the
+Arithmetic and Advanced Math teachers read as Math, English reads as
+Writing, and History reads as General AI (`toTeacher`). An old lesson
+holds its Kid, Teen or Adult level in `section`; nothing reads it now.
+The app uses the saved
 teacher for the lesson, chat and quizzes. The reader opens `/learn/<slug>`.
 The page asks `POST /api/ai` for the lesson and saves it as a `lesson` turn.
 

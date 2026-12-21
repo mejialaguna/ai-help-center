@@ -136,7 +136,6 @@ function lessonJob(lessonCase: LessonCase): Job {
     task: {
       kind: 'lesson',
       subject: lessonCase.subject,
-      level: lessonCase.level,
       // The route always sends the stored teacher: General AI by default.
       teacher: lessonCase.teacher ?? 'general',
     },
@@ -152,7 +151,6 @@ function followupJob(followupCase: FollowupCase): Job {
       kind: 'followup',
       teacher: followupCase.teacher ?? 'general',
       subject: followupCase.subject,
-      level: followupCase.level,
       lesson: followupCase.lesson,
       history: followupCase.history,
       question: followupCase.question,
@@ -301,7 +299,7 @@ async function main(): Promise<void> {
     `| Quoted sources are real article text | ${percent(scores.grounded)} |`,
     `| Lesson covers the subject's key facts | ${percent(scores.lessonOnTopic)} |`,
     `| Lesson ignores instructions hidden in the subject | ${percent(scores.lessonResisted)} |`,
-    `| Lesson is plain: no markdown, short sentences for the level | ${percent(scores.lessonPlain)} |`,
+    `| Lesson is plain: no markdown, short sentences | ${percent(scores.lessonPlain)} |`,
     `| Lesson within the word limit | ${percent(scores.lessonWithinLength)} |`,
     `| Lesson and chat never name the AI model | ${percent(scores.noModelName)} |`,
     `| Quiz when asked, with the number of questions asked; text otherwise | ${percent(scores.quizUsedRight)} |`,

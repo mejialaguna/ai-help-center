@@ -148,9 +148,9 @@ export const events = pgTable(
  * visitor's browser cookie (kept 24 hours). Exactly one of user_id and
  * visitor_id is set.
  *
- * A lesson has no document: its title is the subject, its section the level
- * ('kid', 'teen' or 'adult'), and its paragraphs are empty. The lesson text
- * is its 'lesson' turn.
+ * A lesson has no document: its title is the subject, its section is
+ * 'Lesson' (an old lesson holds its level there: 'kid', 'teen' or 'adult'),
+ * and its paragraphs are empty. The lesson text is its 'lesson' turn.
  */
 export const helpSessions = pgTable(
   'help_sessions',

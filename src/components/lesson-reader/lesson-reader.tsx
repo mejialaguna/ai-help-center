@@ -7,7 +7,7 @@ import Link from 'next/link';
 
 import { requestAi } from '@/lib/ai/client';
 import type { LessonRequest } from '@/lib/ai/client';
-import { LEVELS, QUIZ_ME_MESSAGE, lessonQuestionLimit } from '@/lib/ai/prompts';
+import { QUIZ_ME_MESSAGE, lessonQuestionLimit } from '@/lib/ai/prompts';
 import {
   asksForAnotherTeacher,
   isOtherSubjectReply,
@@ -16,7 +16,7 @@ import {
 } from '@/lib/ai/teachers';
 import type { SubjectTeacher, Teacher } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
-import type { AiOutcome, LessonLevel } from '@/lib/ai/types';
+import type { AiOutcome } from '@/lib/ai/types';
 import { CapDialog } from '@/components/cap-dialog';
 import { Icon } from '@/components/icons';
 import { PRIMARY, SECONDARY } from '@/components/modal';
@@ -101,7 +101,6 @@ function lastLessonIndex(turns: LessonTurn[]): number {
 export function LessonReader({
   slug,
   subject,
-  level,
   teacher: initialTeacher,
   history = [],
   notice,
@@ -112,7 +111,6 @@ export function LessonReader({
 }: {
   slug: string;
   subject: string;
-  level: LessonLevel;
   /**
    * The session's saved teacher. Required, so a page cannot drop it and show
    * a subject teacher's session as General AI. General AI may switch once
@@ -400,7 +398,7 @@ export function LessonReader({
         {subject}
       </h1>
       <div className='mt-2 mb-4 text-[0.9375rem] text-dim'>
-        <p>Lesson · {LEVELS[level].label} level</p>
+        <p>Lesson</p>
         {notice}
         {locked && (
           <p className='mt-1 flex items-start gap-2 text-sm'>

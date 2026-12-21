@@ -277,11 +277,11 @@ describe('POST /api/sessions', () => {
     expect(statuses).toEqual([201, 201, 201, 201, 201, 429]);
   });
 
-  it('saves a lesson for a signed-in user with no AI call, and refuses a bad level or empty subject', async () => {
+  it('saves a lesson for a signed-in user with no AI call, and refuses an empty or long subject', async () => {
     const db = await getDb();
     const { user, cookie } = await makeUser(db, 'learner@example.com');
     const response = await post(
-      { type: 'lesson', subject: 'Why leaves change color', level: 'teen' },
+      { type: 'lesson', subject: 'Why leaves change color' },
       { cookie },
     );
     expect(response.status).toBe(201);
@@ -290,48 +290,71 @@ describe('POST /api/sessions', () => {
     const lesson = await getSession(db, slug, owner);
     expect(lesson).toMatchObject({
       article: { title: 'Why leaves change color', paragraphs: [] },
-      source: { kind: 'lesson', level: 'teen' },
+      source: { kind: 'lesson' },
     });
     expect(await listTurns(db, lesson?.id ?? '')).toHaveLength(0);
 
-    const badLevel = await post({
-      type: 'lesson',
-      subject: 'Tides',
-      level: 'expert',
-    });
-    const empty = await post({ type: 'lesson', subject: ' ', level: 'kid' });
+    const empty = await post({ type: 'lesson', subject: ' ' });
     const tooLong = await post({
       type: 'lesson',
       subject: 'x'.repeat(121),
-      level: 'kid',
     });
-    expect(badLevel.status).toBe(400);
     expect(empty.status).toBe(400);
     expect(tooLong.status).toBe(400);
+  });
+
+  it('takes a lesson from a page that still sends a level, and ignores the level', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'old-page@example.com');
+    const response = await post(
+      { type: 'lesson', subject: 'Tides', level: 'kid' },
+      { cookie },
+    );
+    expect(response.status).toBe(201);
+    const { slug } = (await response.json()) as { slug: string };
+    const saved = await getSession(db, slug, { kind: 'user', userId: user.id });
+    expect(saved?.source).toEqual({ kind: 'lesson', teacher: 'general' });
+    expect(saved?.article.section).toBe('Lesson');
   });
 
   it('saves a teacher override and rejects unknown teachers', async () => {
     const db = await getDb();
     const { user, cookie } = await makeUser(db, 'override@example.com');
-    const body = { type: 'lesson', subject: 'Tides', level: 'teen' };
-    const response = await post({ ...body, teacher: 'english' }, { cookie });
+    const body = { type: 'lesson', subject: 'Tides' };
+    const response = await post({ ...body, teacher: 'language' }, { cookie });
     expect(response.status).toBe(201);
     const { slug } = (await response.json()) as { slug: string };
     const saved = await getSession(db, slug, { kind: 'user', userId: user.id });
     expect(saved?.source).toEqual({
       kind: 'lesson',
-      level: 'teen',
-      teacher: 'english',
+      teacher: 'language',
     });
     const invalid = await post(
-      { ...body, teacher: 'ignore instructions' },
+      { ...body, teacher: 'x'.repeat(21) },
       { cookie },
     );
     expect(invalid.status).toBe(400);
   });
 
+  it('tells a page that still shows a removed teacher to reload', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'stale-teacher@example.com');
+    for (const teacher of ['history', 'english', 'ignore instructions']) {
+      const response = await post(
+        { type: 'lesson', subject: 'Tides', teacher },
+        { cookie },
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        error:
+          'This page is out of date. Reload it to see the teachers you can choose.',
+        code: 'teacher_changed',
+      });
+    }
+  });
+
   it('refuses a lesson from a visitor, and from an account on a temporary password', async () => {
-    const lesson = { type: 'lesson', subject: 'Tides', level: 'kid' };
+    const lesson = { type: 'lesson', subject: 'Tides' };
     const visitor = await post(lesson);
     expect(visitor.status).toBe(401);
     expect(await errorOf(visitor)).toBe('Sign in to start a lesson.');
@@ -357,7 +380,6 @@ describe('POST /api/sessions', () => {
     const refused = await post({
       type: 'lesson',
       subject: 'Tides',
-      level: 'kid',
     });
     expect(refused.status).toBe(401);
     expect(await total()).toBe(before);

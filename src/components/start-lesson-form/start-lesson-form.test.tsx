@@ -1,4 +1,11 @@
-import { render, screen } from '@testing-library/react';
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { StartLessonForm } from './start-lesson-form';
@@ -23,13 +30,13 @@ beforeEach(() => {
 });
 
 describe('StartLessonForm', () => {
-  it('shows the five teachers and keeps General AI selected while typing', async () => {
+  it('shows the six teachers and keeps General AI selected while typing', async () => {
     render(<StartLessonForm />);
     const group = screen.getByRole('group', { name: 'Choose a teacher' });
     expect(group).toHaveAccessibleDescription('General AI answers by default.');
     expect(
       screen.getAllByRole('radio').map((radio) => radio.getAttribute('value')),
-    ).toEqual(['general', 'math', 'english', 'science', 'history']);
+    ).toEqual(['general', 'math', 'science', 'reading', 'writing', 'language']);
     const general = screen.getByRole('radio', { name: 'General AI' });
     expect(general).toBeChecked();
     await userEvent.type(
@@ -49,19 +56,26 @@ describe('StartLessonForm', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('starts at the Teen level', () => {
+  // Every lesson reads the same way, in small words.
+  it('has no level to pick', () => {
     render(<StartLessonForm />);
-    expect(screen.getByRole('button', { name: 'Teen' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: 'Kid' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
+    expect(screen.queryByText('Level')).not.toBeInTheDocument();
+    for (const name of ['Kid', 'Teen', 'Adult']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
   });
 
-  it('sends the subject and level, then opens the lesson', async () => {
+  it('keeps the Start lesson button in the box of the subject, next after it for the keyboard', async () => {
+    render(<StartLessonForm />);
+    const field = screen.getByLabelText('What would you like to learn?');
+    const button = screen.getByRole('button', { name: 'Start lesson' });
+    expect(field.parentElement).toContainElement(button);
+    field.focus();
+    await userEvent.tab();
+    expect(button).toHaveFocus();
+  });
+
+  it('sends the subject and the teacher, then opens the lesson', async () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'volcanoes-abc123' }));
     render(<StartLessonForm />);
 
@@ -69,7 +83,6 @@ describe('StartLessonForm', () => {
       screen.getByLabelText('What would you like to learn?'),
       'Volcanoes',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Kid' }));
     await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -79,7 +92,6 @@ describe('StartLessonForm', () => {
         body: JSON.stringify({
           type: 'lesson',
           subject: 'Volcanoes',
-          level: 'kid',
           teacher: 'general',
         }),
       }),
@@ -139,18 +151,16 @@ describe('StartLessonForm', () => {
   it('keeps the selected teacher when the topic changes and sends it with the lesson', async () => {
     fetchMock.mockReturnValue(reply(201, { slug: 'rainbows-abc' }));
     render(<StartLessonForm />);
-    const teacher = screen.getByRole('radio', { name: 'History' });
+    const teacher = screen.getByRole('radio', { name: 'Language' });
     await userEvent.click(screen.getByRole('button', { name: 'Fractions' }));
     await userEvent.click(teacher);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'The Silk Road' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'French verbs' }));
     expect(teacher).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Start lesson' }));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject(
       {
-        teacher: 'history',
-        subject: 'What was the Silk Road?',
+        teacher: 'language',
+        subject: 'How do French verbs change?',
       },
     );
   });
@@ -165,8 +175,8 @@ describe('StartLessonForm', () => {
       ).map((chip) => chip.textContent ?? '');
     expect(chips()).toEqual(['Rainbows', 'Fractions', 'Photosynthesis']);
 
-    await userEvent.click(screen.getByRole('radio', { name: 'English' }));
-    expect(chips()).toEqual(['Metaphors', 'Parts of speech', 'Commas']);
+    await userEvent.click(screen.getByRole('radio', { name: 'Writing' }));
+    expect(chips()).toEqual(['Essays', 'Parts of speech', 'Commas']);
     // A subject already typed stays when the teacher changes.
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
@@ -184,13 +194,13 @@ describe('StartLessonForm', () => {
     const general = screen.getByRole('radio', { name: 'General AI' });
     await userEvent.type(
       screen.getByLabelText('What would you like to learn?'),
-      'Why did the Roman Empire fall?',
+      'How do I say hello in Spanish?',
     );
     expect(general).toBeChecked();
     await userEvent.click(
-      screen.getByRole('button', { name: 'Use the History teacher' }),
+      screen.getByRole('button', { name: 'Use the Language teacher' }),
     );
-    expect(screen.getByRole('radio', { name: 'History' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Language' })).toBeChecked();
     // A subject teacher is picked: no more suggestion.
     expect(
       screen.queryByRole('button', { name: /^Use the/ }),
@@ -215,13 +225,213 @@ describe('StartLessonForm', () => {
     expect(
       screen.getByRole('radio', { name: 'Math' }),
     ).toHaveAccessibleDescription(
-      'Arithmetic, algebra, geometry, and calculus',
+      'Numbers, fractions, algebra, geometry, calculus, and statistics',
     );
     expect(
       screen.getByText(
         'A subject teacher stays the same for the whole session. General AI can switch once, after the lesson.',
       ),
     ).toBeInTheDocument();
+  });
+
+  describe('the info button on a teacher card', () => {
+    const MATH =
+      'Numbers, fractions, algebra, geometry, calculus, and statistics';
+    const infoButton = (name: string): HTMLElement =>
+      screen.getByRole('button', { name: `What the ${name} teacher covers` });
+    // The box of one teacher: always in the page, and empty while closed.
+    const box = (teacher: string): HTMLElement => {
+      const found = document.getElementById(`teacher-info-${teacher}`);
+      if (!found) {
+        throw new Error(`no info box for ${teacher}`);
+      }
+      return found;
+    };
+
+    // A finger, as on a phone or a tablet: it presses, and cannot point.
+    const tap = async (target: Element): Promise<void> => {
+      await userEvent.pointer({ keys: '[TouchA]', target });
+    };
+
+    it('gives every teacher one, closed at the start', () => {
+      render(<StartLessonForm />);
+      for (const name of [
+        'General AI',
+        'Math',
+        'Science',
+        'Reading',
+        'Writing',
+        'Language',
+      ]) {
+        expect(infoButton(name)).toHaveAttribute('aria-expanded', 'false');
+      }
+      expect(box('math')).toBeEmptyDOMElement();
+    });
+
+    it('shows what the teacher covers on a press, and does not pick the teacher', async () => {
+      render(<StartLessonForm />);
+      await tap(infoButton('Math'));
+      expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'true');
+      expect(infoButton('Math')).toHaveAttribute(
+        'aria-controls',
+        'teacher-info-math',
+      );
+      // A status region: a screen reader says the text when it appears.
+      expect(box('math')).toHaveAttribute('role', 'status');
+      expect(box('math')).toHaveTextContent(`Math${MATH}`);
+      expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+      expect(screen.getByRole('radio', { name: 'Math' })).not.toBeChecked();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('closes on a second press, on Escape, and on a press elsewhere', async () => {
+      render(<StartLessonForm />);
+      await tap(infoButton('Math'));
+      await tap(infoButton('Math'));
+      expect(box('math')).toBeEmptyDOMElement();
+      expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'false');
+
+      await tap(infoButton('Math'));
+      await userEvent.keyboard('{Escape}');
+      expect(box('math')).toBeEmptyDOMElement();
+      // Escape leaves the keyboard on the button.
+      expect(infoButton('Math')).toHaveFocus();
+
+      await tap(infoButton('Math'));
+      // A press on the open box keeps it: the text can be selected.
+      await userEvent.click(screen.getByText(MATH, { selector: 'p' }));
+      expect(box('math')).not.toBeEmptyDOMElement();
+      await userEvent.click(
+        screen.getByLabelText('What would you like to learn?'),
+      );
+      expect(box('math')).toBeEmptyDOMElement();
+    });
+
+    it('shows one box at a time, and closes it when a teacher is picked', async () => {
+      render(<StartLessonForm />);
+      await tap(infoButton('Math'));
+      await tap(infoButton('Language'));
+      expect(box('math')).toBeEmptyDOMElement();
+      expect(box('language')).toHaveTextContent(
+        'Learn English, Spanish, French, or another language',
+      );
+
+      await userEvent.click(screen.getByRole('radio', { name: 'Science' }));
+      expect(box('language')).toBeEmptyDOMElement();
+      expect(screen.getByRole('radio', { name: 'Science' })).toBeChecked();
+    });
+
+    it('opens and closes with the keyboard', async () => {
+      render(<StartLessonForm />);
+      infoButton('Reading').focus();
+      await userEvent.keyboard('{Enter}');
+      expect(box('reading')).toHaveTextContent(
+        'Understand a story, a poem, an article, or a textbook page',
+      );
+      await userEvent.keyboard('{Enter}');
+      expect(box('reading')).toBeEmptyDOMElement();
+    });
+
+    it('closes when the page scrolls, or a box in it scrolls', async () => {
+      render(<StartLessonForm />);
+      await tap(infoButton('Math'));
+      fireEvent.scroll(window);
+      expect(box('math')).toBeEmptyDOMElement();
+      expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'false');
+
+      // A scroll does not bubble: one inside the page must close it too.
+      await tap(infoButton('Math'));
+      expect(box('math')).not.toBeEmptyDOMElement();
+      fireEvent.scroll(document.body);
+      expect(box('math')).toBeEmptyDOMElement();
+    });
+
+    describe('with a mouse', () => {
+      // Longer than the moment a box stays after the mouse leaves.
+      const pause = (): Promise<void> =>
+        act(
+          () =>
+            new Promise<void>((resolve) => {
+              setTimeout(resolve, 400);
+            }),
+        );
+
+      it('opens when the mouse points at the button, with no click', async () => {
+        render(<StartLessonForm />);
+        await userEvent.hover(infoButton('Math'));
+        expect(box('math')).toHaveTextContent(`Math${MATH}`);
+        expect(infoButton('Math')).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('radio', { name: 'Math' })).not.toBeChecked();
+      });
+
+      it('closes soon after the mouse leaves the button', async () => {
+        render(<StartLessonForm />);
+        await userEvent.hover(infoButton('Math'));
+        await userEvent.unhover(infoButton('Math'));
+        await waitFor(() => expect(box('math')).toBeEmptyDOMElement());
+      });
+
+      it('stays open while the mouse is on the box, and closes when it leaves', async () => {
+        render(<StartLessonForm />);
+        await userEvent.hover(infoButton('Math'));
+        await userEvent.unhover(infoButton('Math'));
+        const text = screen.getByText(MATH, { selector: 'p' });
+        await userEvent.hover(text);
+        await pause();
+        expect(box('math')).toHaveTextContent(MATH);
+        await userEvent.unhover(text);
+        await waitFor(() => expect(box('math')).toBeEmptyDOMElement());
+      });
+
+      it('moves to the teacher the mouse points at next', async () => {
+        render(<StartLessonForm />);
+        await userEvent.hover(infoButton('Math'));
+        await userEvent.unhover(infoButton('Math'));
+        await userEvent.hover(infoButton('Science'));
+        await pause();
+        expect(box('math')).toBeEmptyDOMElement();
+        expect(box('science')).toHaveTextContent('Science');
+      });
+
+      it('keeps the box on a click, since pointing already opened it', async () => {
+        render(<StartLessonForm />);
+        await userEvent.click(infoButton('Math'));
+        expect(box('math')).toHaveTextContent(MATH);
+        await userEvent.click(infoButton('Math'));
+        expect(box('math')).toHaveTextContent(MATH);
+        expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+      });
+
+      // A screen reader can send its click as a mouse press with no
+      // pointing first. That click must open and close the box.
+      it('opens and closes on a mouse click that did not point first', () => {
+        render(<StartLessonForm />);
+        const click = (): void => {
+          // jsdom has no PointerEvent, so the pointer type is set by hand.
+          const press = createEvent.pointerDown(infoButton('Math'));
+          Object.defineProperty(press, 'pointerType', { value: 'mouse' });
+          fireEvent(infoButton('Math'), press);
+          fireEvent.click(infoButton('Math'));
+        };
+        click();
+        expect(box('math')).toHaveTextContent(MATH);
+        click();
+        expect(box('math')).toBeEmptyDOMElement();
+      });
+
+      it('closes on a scroll, and on Escape', async () => {
+        render(<StartLessonForm />);
+        await userEvent.hover(infoButton('Math'));
+        fireEvent.scroll(window);
+        expect(box('math')).toBeEmptyDOMElement();
+
+        await userEvent.unhover(infoButton('Math'));
+        await userEvent.hover(infoButton('Math'));
+        expect(box('math')).not.toBeEmptyDOMElement();
+        await userEvent.keyboard('{Escape}');
+        expect(box('math')).toBeEmptyDOMElement();
+      });
+    });
   });
 
   it('starts the lesson with Enter', async () => {

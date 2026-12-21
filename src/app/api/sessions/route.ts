@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { TEACHERS } from '@/lib/ai/teachers';
 import type { Teacher } from '@/lib/ai/teachers';
-import { LESSON_LEVELS } from '@/lib/ai/types';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
@@ -43,11 +42,13 @@ const bodySchema = z.discriminatedUnion('type', [
   }),
   // A Learn lesson. The AI writes it when its page asks, as a normal AI
   // request, so the cap and the budget apply there.
+  // Any short teacher name is read, so a page that still shows a teacher
+  // the site no longer has (English, History) is told to reload, as in
+  // /api/ai.
   z.object({
     type: z.literal('lesson'),
     subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
-    level: z.enum(LESSON_LEVELS),
-    teacher: z.enum(TEACHERS).optional(),
+    teacher: z.string().max(20).optional(),
   }),
 ]);
 
@@ -150,7 +151,6 @@ function withCookies(cookies: string[]): Headers {
 async function saveLesson(
   request: Request,
   subject: string,
-  level: (typeof LESSON_LEVELS)[number],
   teacher?: Teacher,
 ): Promise<Response> {
   let session: HelpSession;
@@ -163,14 +163,12 @@ async function saveLesson(
     if (identity.kind !== 'user') {
       return error(401, 'Sign in to start a lesson.');
     }
-    session = await createLesson(db, ownerOf(identity), subject, level, {
-      teacher,
-    });
+    session = await createLesson(db, ownerOf(identity), subject, { teacher });
     cookies = setCookies;
     await cleanupIfDue(db).catch(() => false);
     await log(
       'ok',
-      { source: 'lesson', level, chars: subject.length },
+      { source: 'lesson', chars: subject.length },
       actorOf(identity),
     );
   } catch (caught) {
@@ -210,6 +208,24 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
   const body = parsed.data;
+  // A teacher name the site does not have comes from a page loaded before
+  // the teachers changed. Checked before the rate limit, so the reload the
+  // reader is asked for does not count against them.
+  let teacher: Teacher | undefined;
+  if (body.type === 'lesson' && body.teacher !== undefined) {
+    teacher = TEACHERS.find((name) => name === body.teacher);
+    if (teacher === undefined) {
+      await log('invalid', { reason: 'teacher' });
+      return Response.json(
+        {
+          error:
+            'This page is out of date. Reload it to see the teachers you can choose.',
+          code: 'teacher_changed',
+        },
+        { status: 409 },
+      );
+    }
+  }
 
   const limit = limiter.check(clientKey(request));
   if (!limit.allowed) {
@@ -250,7 +266,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    return saveLesson(request, body.subject, body.level, body.teacher);
+    return saveLesson(request, body.subject, teacher);
   }
 
   let result: Created;

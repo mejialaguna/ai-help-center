@@ -19,14 +19,18 @@ import {
   send,
 } from '@/components/modal';
 import { TeacherSelect } from '@/components/start-lesson-form';
-import { LEVELS } from '@/lib/ai/prompts';
 import type { Teacher } from '@/lib/ai/teachers';
-import { LESSON_LEVELS } from '@/lib/ai/types';
-import type { LessonLevel } from '@/lib/ai/types';
 import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
 import type { SessionPreview } from '@/lib/sources/sessions';
 
-import { domainOf, fullDate, KINDS, kindOf, sessionHref } from './library-item';
+import {
+  domainOf,
+  fullDate,
+  KINDS,
+  kindOf,
+  sessionHref,
+  sourceLabel,
+} from './library-item';
 
 import type { Kind, LibraryItem } from './library-item';
 
@@ -104,10 +108,8 @@ export function PreviewDialog({
             <Icon name='link' size={15} />
             <span className='sr-only'>(opens in a new tab)</span>
           </a>
-        ) : source.kind === 'text' ? (
-          'Pasted text'
         ) : (
-          `${LEVELS[source.level].label} level`
+          sourceLabel(source)
         )}
       </p>
       <p className='mt-3 text-sm leading-relaxed text-[#53515d]'>
@@ -298,7 +300,6 @@ export function NewSessionDialog({
   const [text, setText] = useState('');
   const [subject, setSubject] = useState('');
   const [teacher, setTeacher] = useState<Teacher>('general');
-  const [level, setLevel] = useState<LessonLevel>('teen');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -311,7 +312,7 @@ export function NewSessionDialog({
         ? { type: 'url', url }
         : kind === 'text'
           ? { type: 'text', text }
-          : { type: 'lesson', subject, level, teacher };
+          : { type: 'lesson', subject, teacher };
     const created = await send('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -434,21 +435,6 @@ export function NewSessionDialog({
                 onChange={setTeacher}
               />
             </div>
-            <label htmlFor='new-level' className={LABEL}>
-              Level
-            </label>
-            <select
-              id='new-level'
-              value={level}
-              onChange={(event) => setLevel(event.target.value as LessonLevel)}
-              className={`${FIELD} cursor-pointer`}
-            >
-              {LESSON_LEVELS.map((value) => (
-                <option key={value} value={value}>
-                  {LEVELS[value].label}
-                </option>
-              ))}
-            </select>
           </>
         )}
 
