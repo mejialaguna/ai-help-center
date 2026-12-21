@@ -4,11 +4,13 @@ The site shows AI in a product. This page shows AI in the development loop:
 an issue goes in, Claude writes the change, checks run, Claude reviews it,
 and a person decides.
 
-**Status: set up, not run yet.** The workflow files are in the repo. They
-have not run, because the repo has not been pushed to GitHub. Everything on
-this page about the two Claude workflows is how they are configured, checked
-against the documentation of the action. No run has proved it. The numbers
-at the end of this page are empty until there are runs.
+**Status: the review runs, the implement job has not run yet.** The repo is
+on GitHub. The review workflow posts a review on each pull request that is
+ready for review (PR #19 got two). No `ai-task` issue has been labelled yet,
+so everything on this page about the implement workflow is how it is
+configured, checked against the documentation of the action. No run has
+proved it. The numbers at the end of this page are empty until there are
+runs.
 
 ## The loop
 
@@ -46,7 +48,7 @@ pull request whose author has no write access. CI runs on all of them.
   posts a link. In its default setup the action does not open a pull
   request, and it gives Claude no tool to approve one. Its push command can
   update only the branch it was set up on. Branch protection on `main` is a
-  second lock worth having. Turn it on when the repo is pushed.
+  second lock worth having. Turn it on in the repo settings.
 - **Both Claude jobs run with a strict allow list.** The implement job may
   edit files and run five named `npm run` commands. The review job may read
   the pull request, write one file (`claude-review.md`, the comment it
