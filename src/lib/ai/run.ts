@@ -34,7 +34,6 @@ function cacheKey(
       // lesson. Each teacher writes its own.
       return [
         ...start,
-        task.level,
         task.teacher ?? 'general',
         normalized(task.subject),
       ].join('|');

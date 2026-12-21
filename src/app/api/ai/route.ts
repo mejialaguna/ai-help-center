@@ -7,7 +7,6 @@ import { lessonQuestionLimit } from '@/lib/ai/prompts';
 import { lessonInputChars } from '@/lib/ai/teacher-prompts';
 import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
-import { TEACHERS } from '@/lib/ai/teachers';
 import { isLessonTask } from '@/lib/ai/types';
 import type {
   AiErrorCode,
@@ -51,19 +50,21 @@ const question = z.string().trim().min(3).max(300);
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
   z.object({ kind: z.literal('ask'), slug: z.string().max(80), question }),
-  // The subject and level were saved when the lesson was made. `teacher`,
-  // on a lesson and a follow-up, is the one the reader's page shows. A
-  // different one means another tab switched it, and the page is out of date.
+  // The subject was saved when the lesson was made. `teacher`, on a lesson
+  // and a follow-up, is the one the reader's page shows. A different one
+  // means another tab switched it, and the page is out of date. Any short
+  // name is read, so a page that still shows a teacher the site no longer
+  // has (English, History) is told to reload, as for a switch.
   z.object({
     kind: z.literal('lesson'),
     slug: z.string().max(80),
-    teacher: z.enum(TEACHERS).optional(),
+    teacher: z.string().max(20).optional(),
   }),
   z.object({
     kind: z.literal('followup'),
     slug: z.string().max(80),
     question,
-    teacher: z.enum(TEACHERS).optional(),
+    teacher: z.string().max(20).optional(),
   }),
 ]);
 
@@ -148,7 +149,7 @@ async function prepareLesson(
   if (body.kind !== 'lesson' && body.kind !== 'followup') {
     return NOT_FOUND;
   }
-  const { level, teacher } = document;
+  const { teacher } = document;
   // First, so a stale page learns why, even before the new lesson exists.
   // The page would otherwise show the new teacher's lesson or answer under
   // the old teacher's name.
@@ -188,7 +189,7 @@ async function prepareLesson(
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
-    const task: LessonTask = { kind: 'lesson', subject, level, teacher };
+    const task: LessonTask = { kind: 'lesson', subject, teacher };
     return {
       task,
       model,
@@ -227,7 +228,6 @@ async function prepareLesson(
   const task: LessonTask = {
     kind: 'followup',
     subject,
-    level,
     teacher,
     lesson: lesson.answer,
     history,

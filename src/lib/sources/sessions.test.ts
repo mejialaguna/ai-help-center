@@ -441,7 +441,7 @@ describe('help sessions', () => {
     async (teacher) => {
       const db = await getDb();
       const owner = visitor();
-      const lesson = await createLesson(db, owner, 'Fractions', 'kid');
+      const lesson = await createLesson(db, owner, 'Fractions');
       await db
         .update(helpSessions)
         .set({ teacher: sql`${teacher}` })
@@ -449,7 +449,6 @@ describe('help sessions', () => {
       const saved = await getSession(db, lesson.article.slug, owner);
       expect(saved?.source).toEqual({
         kind: 'lesson',
-        level: 'kid',
         teacher: 'general',
       });
     },
@@ -458,10 +457,12 @@ describe('help sessions', () => {
   it.each([
     ['arithmetic', 'math'],
     ['advanced-math', 'math'],
+    ['english', 'writing'],
+    ['history', 'general'],
   ])('reads the retired %s teacher as %s', async (stored, teacher) => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Fractions', 'kid');
+    const lesson = await createLesson(db, owner, 'Fractions');
     await db
       .update(helpSessions)
       .set({ teacher: sql`${stored}` })
@@ -473,7 +474,7 @@ describe('help sessions', () => {
   it('lets a General AI lesson switch teacher once, before its first follow-up', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const slug = lesson.article.slug;
     await addTurn(db, lesson.id, {
       kind: 'lesson',
@@ -499,10 +500,35 @@ describe('help sessions', () => {
     expect(await switchLessonTeacher(db, slug, owner, 'math')).toBe('locked');
   });
 
+  it('lets an old History lesson switch, as General AI now teaches it', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'Tides');
+    await db
+      .update(helpSessions)
+      .set({ teacher: sql`'history'` })
+      .where(eq(helpSessions.id, lesson.id));
+    await addTurn(db, lesson.id, {
+      kind: 'lesson',
+      question: null,
+      answer: 'The moon pulls the sea.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    });
+    const slug = lesson.article.slug;
+    expect(await switchLessonTeacher(db, slug, owner, 'science')).toBe(
+      'switched',
+    );
+    expect((await getSession(db, slug, owner))?.source).toMatchObject({
+      teacher: 'science',
+    });
+  });
+
   it('keeps the teacher once a General AI lesson has a follow-up', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const turn = {
       citedParagraphs: [],
       status: 'ok' as const,
@@ -529,7 +555,7 @@ describe('help sessions', () => {
   it('switches only to the teacher that fits the subject, and only after the lesson', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const slug = lesson.article.slug;
     // No lesson yet: nothing to switch.
     expect(await switchLessonTeacher(db, slug, owner, 'science')).toBe(
@@ -543,13 +569,13 @@ describe('help sessions', () => {
       status: 'ok',
       fallback: false,
     });
-    // Tides fit Science, not History.
-    expect(await switchLessonTeacher(db, slug, owner, 'history')).toBe(
+    // Tides fit Science, not Math.
+    expect(await switchLessonTeacher(db, slug, owner, 'math')).toBe(
       'not_suggested',
     );
     expect(await listTurns(db, lesson.id)).toHaveLength(1);
 
-    const dns = await createLesson(db, owner, 'How does DNS work?', 'adult');
+    const dns = await createLesson(db, owner, 'How does DNS work?');
     await addTurn(db, dns.id, {
       kind: 'lesson',
       question: null,
@@ -567,7 +593,7 @@ describe('help sessions', () => {
   it('drops a General AI answer that is saved after the teacher switched', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const turn = {
       citedParagraphs: [],
       status: 'ok' as const,
@@ -608,7 +634,7 @@ describe('help sessions', () => {
   it('removes questions with no lesson before them, the leftovers of a switch race', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(db, owner, 'Tides', 'teen');
+    const lesson = await createLesson(db, owner, 'Tides');
     const turn = {
       citedParagraphs: [],
       status: 'ok' as const,
@@ -644,15 +670,10 @@ describe('help sessions', () => {
     ]);
   });
 
-  it('saves a lesson with its subject and level, and lists it with the other sessions', async () => {
+  it('saves a lesson with its subject and teacher, and lists it with the other sessions', async () => {
     const db = await getDb();
     const owner = visitor();
-    const lesson = await createLesson(
-      db,
-      owner,
-      '  How   rainbows form ',
-      'kid',
-    );
+    const lesson = await createLesson(db, owner, '  How   rainbows form ');
 
     // Spaces are collapsed: one line, one lesson for the same words.
     expect(lesson.article).toMatchObject({
@@ -662,12 +683,11 @@ describe('help sessions', () => {
     // No teacher picked: General AI, which may switch once later.
     expect(lesson.source).toEqual({
       kind: 'lesson',
-      level: 'kid',
       teacher: 'general',
     });
     expect(lesson.article.slug).toMatch(/^how-rainbows-form-[0-9a-f]{12}$/);
     expect(await getSession(db, lesson.article.slug, owner)).toMatchObject({
-      source: { kind: 'lesson', level: 'kid', teacher: 'general' },
+      source: { kind: 'lesson', teacher: 'general' },
     });
 
     await addTurn(db, lesson.id, {
@@ -682,7 +702,7 @@ describe('help sessions', () => {
       expect.objectContaining({
         slug: lesson.article.slug,
         name: 'How rainbows form',
-        source: { kind: 'lesson', level: 'kid', teacher: 'general' },
+        source: { kind: 'lesson', teacher: 'general' },
         turns: 1,
         questions: 0,
       }),

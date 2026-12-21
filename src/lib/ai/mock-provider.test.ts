@@ -78,16 +78,15 @@ describe('mock provider', () => {
     await expect(pending).rejects.toBeDefined();
   });
 
-  it('says no AI wrote a lesson, and names the subject and level', async () => {
+  it('says no AI wrote a lesson, and names the subject', async () => {
     const lesson = await provider.run(
-      { kind: 'lesson', subject: '  Volcanoes ', level: 'teen' },
+      { kind: 'lesson', subject: '  Volcanoes ' },
       { onText: () => {} },
     );
     const followup = await provider.run(
       {
         kind: 'followup',
         subject: 'Volcanoes',
-        level: 'teen',
         lesson: lesson.text,
         history: [],
         question: 'Why do they erupt?',
@@ -96,7 +95,7 @@ describe('mock provider', () => {
     );
 
     expect(lesson.text).toContain('no AI wrote this lesson');
-    expect(lesson.text).toContain('Teen level');
+    expect(lesson.text).not.toMatch(/level/i);
     expect(lesson.text).toContain('Volcanoes');
     expect(lesson.citations).toEqual([]);
     expect(followup.text).toContain('no AI answered');
@@ -108,7 +107,6 @@ describe('mock provider', () => {
       {
         kind: 'followup',
         subject: 'Volcanoes',
-        level: 'teen',
         lesson: 'Hot rock.',
         history: [],
         question: QUIZ_ME_MESSAGE,

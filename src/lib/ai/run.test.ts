@@ -166,7 +166,6 @@ describe('runAi', () => {
     const provider = fakeProvider(async () => result());
     const lesson = {
       kind: 'lesson',
-      level: 'adult',
       teacher: 'general',
       subject: 'Neutron  Stars',
     } as const;
@@ -182,17 +181,15 @@ describe('runAi', () => {
     expect(again.cached).toBe(true);
   });
 
-  it('caches a lesson by subject and level, and never a follow-up', async () => {
+  it('caches a lesson by subject, and never a follow-up', async () => {
     const provider = fakeProvider(async () => result({ text: 'A lesson.' }));
     const lesson: AiTask = {
       kind: 'lesson',
       subject: 'Black holes',
-      level: 'kid',
     };
     const followup: AiTask = {
       kind: 'followup',
       subject: 'Black holes',
-      level: 'kid',
       lesson: 'A lesson.',
       history: [],
       question: 'Can light get out?',
@@ -200,13 +197,13 @@ describe('runAi', () => {
 
     await runAi(lesson, { provider });
     const repeat = await runAi(lesson, { provider });
-    await runAi({ ...lesson, level: 'adult' }, { provider });
+    await runAi({ ...lesson, subject: 'White dwarfs' }, { provider });
     await runAi(followup, { provider });
     const followupAgain = await runAi(followup, { provider });
 
     expect(repeat.cached).toBe(true);
     expect(followupAgain.cached).toBe(false);
-    // First lesson, the adult lesson, and both follow-ups.
+    // First lesson, the lesson on another subject, and both follow-ups.
     expect(provider.run).toHaveBeenCalledTimes(4);
   });
 });

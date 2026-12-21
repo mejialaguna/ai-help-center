@@ -358,7 +358,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Photosynthesis',
-      'kid',
     );
     const slug = lesson.article.slug;
 
@@ -393,7 +392,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Why the sky is blue',
-      'teen',
     );
     const slug = lesson.article.slug;
     const followup = {
@@ -426,7 +424,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Tides',
-      'teen',
     );
     const slug = lesson.article.slug;
     await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.3'));
@@ -462,7 +459,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Tides',
-      'teen',
     );
     const slug = lesson.article.slug;
     await readEvents(
@@ -492,6 +488,17 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(await stale.json()).toMatchObject({ code: 'teacher_changed' });
     expect(await listTurns(db, lesson.id)).toEqual([]);
 
+    // A page from before English and History were removed still shows one
+    // of them: it is told to reload too, not that its request is malformed.
+    const retired = await postAs(
+      { kind: 'lesson', slug, teacher: 'english' },
+      owner,
+      '10.0.8.7',
+    );
+    expect(retired.status).toBe(409);
+    expect(await retired.json()).toMatchObject({ code: 'teacher_changed' });
+    expect(await listTurns(db, lesson.id)).toEqual([]);
+
     // Tab A writes the Science lesson as usual.
     const fresh = (
       await readEvents(
@@ -515,7 +522,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Tides',
-      'teen',
     );
     const slug = lesson.article.slug;
     await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.6'));
@@ -576,7 +582,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Tides',
-      'adult',
     );
     const slug = lesson.article.slug;
     await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.9'));
@@ -608,7 +613,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Clouds',
-      'kid',
     );
     const turn = {
       citedParagraphs: [],
@@ -651,7 +655,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'user', userId: admin.id },
       'Rivers',
-      'adult',
     );
     const turn = { citedParagraphs: [], status: 'ok', fallback: false };
     await addTurn(db, lesson.id, {
@@ -723,7 +726,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'How do tides work?',
-      'teen',
       { teacher: 'science' },
     );
     await addTurn(db, lesson.id, {
@@ -745,7 +747,7 @@ describe('POST /api/ai with Learn lessons', () => {
         )
       ).at(-1);
 
-    expect(await ask('Why did the Roman Empire fall?')).toMatchObject({
+    expect(await ask('How do I solve 2x + 3 = 7?')).toMatchObject({
       type: 'done',
       outcome: { text: OTHER_SUBJECT_REPLY },
     });
@@ -763,7 +765,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Comets',
-      'teen',
     );
     const body = { kind: 'lesson', slug: lesson.article.slug };
 
@@ -795,7 +796,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Glaciers',
-      'adult',
     );
     await addTurn(db, lesson.id, {
       kind: 'lesson',
@@ -826,7 +826,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Volcanoes',
-      'adult',
     );
     await addTurn(db, lesson.id, {
       kind: 'lesson',
@@ -860,7 +859,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: owner },
       'Tides',
-      'teen',
     );
 
     const summary = await postAs(
@@ -884,7 +882,6 @@ describe('POST /api/ai with Learn lessons', () => {
       db,
       { kind: 'visitor', visitorId: 'a5a5a5a5-5555-4555-8555-555555555555' },
       'Gravity',
-      'kid',
     );
     const response = await postAs(
       { kind: 'lesson', slug: lesson.article.slug },

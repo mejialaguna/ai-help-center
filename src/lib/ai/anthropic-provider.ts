@@ -102,7 +102,7 @@ export const QUIZ_TOOL: Anthropic.Beta.BetaTool = {
             },
             question: {
               type: 'string',
-              description: 'The question, in plain words for the level.',
+              description: 'The question, in small, plain words.',
             },
             choices: {
               type: 'array',
@@ -229,14 +229,12 @@ function lessonRequest(task: LessonTask): MessageParams {
     let afterQuiz: number | null = null;
     task.history.forEach((exchange, index) => {
       messages.push(
-        userTurn(followupPrompt(task.level, exchange.question), afterQuiz),
+        userTurn(followupPrompt(exchange.question), afterQuiz),
         assistantTurn(exchange.answer, exchange.quiz, index),
       );
       afterQuiz = exchange.quiz ? index : null;
     });
-    messages.push(
-      userTurn(followupPrompt(task.level, task.question), afterQuiz),
-    );
+    messages.push(userTurn(followupPrompt(task.question), afterQuiz));
   }
   return {
     // Teaching from memory is harder than reading one article, and a wrong

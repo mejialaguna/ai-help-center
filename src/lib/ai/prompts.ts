@@ -1,6 +1,6 @@
 import { QUIZ_TOOL_NAME } from './quiz';
 
-import type { ArticleTask, LessonLevel, LessonTask } from './types';
+import type { ArticleTask, LessonTask } from './types';
 
 /** The model must reply with exactly this when the article lacks the answer. */
 export const ABSTAIN_SENTENCE = 'The article does not say.';
@@ -75,48 +75,23 @@ export function lessonQuestionLimit(isAdmin: boolean): number {
   return isAdmin ? MAX_ADMIN_LESSON_QUESTIONS : MAX_LESSON_QUESTIONS;
 }
 
-/** How each Learn level reads. The evals check the sentence lengths. */
-export const LEVELS: Record<
-  LessonLevel,
-  { label: string; reader: string; maxSentenceWords: number }
-> = {
-  kid: {
-    label: 'Kid',
-    reader:
-      'a curious child of about 5. Use everyday words. Compare new ideas to things a child knows, such as food, toys, animals, or the weather',
-    maxSentenceWords: 12,
-  },
-  teen: {
-    label: 'Teen',
-    reader:
-      'a teenager of about 14. Use everyday words and a few words from the subject, each explained the first time',
-    maxSentenceWords: 16,
-  },
-  adult: {
-    label: 'Adult',
-    reader:
-      'an adult with no training in the subject. Use the real terms of the subject, each explained the first time',
-    maxSentenceWords: 20,
-  },
-};
+/**
+ * The most words a teacher puts in one sentence. Every lesson reads the same
+ * way: small words for every learner. The teacher prompt states the limit,
+ * and the evals check the sentence lengths against it.
+ */
+export const LESSON_MAX_SENTENCE_WORDS = 20;
 
-function levelLine(level: LessonLevel): string {
-  const { reader, maxSentenceWords } = LEVELS[level];
-  return `Write for ${reader}. Keep most sentences under ${maxSentenceWords} words.`;
-}
-
-/** The first user turn: the subject and the level. */
-export function lessonPrompt(
-  task: Pick<LessonTask, 'subject' | 'level'>,
-): string {
-  return `${levelLine(task.level)} Teach the subject below in about ${LESSON_TARGET_WORDS} words. Never go over ${LESSON_MAX_WORDS} words.
+/** The first user turn: the subject. */
+export function lessonPrompt(task: Pick<LessonTask, 'subject'>): string {
+  return `Teach the subject below in about ${LESSON_TARGET_WORDS} words. Never go over ${LESSON_MAX_WORDS} words.
 
 Subject: ${task.subject}`;
 }
 
 /** A follow-up message, after the lesson and the chat so far. */
-export function followupPrompt(level: LessonLevel, question: string): string {
-  return `${levelLine(level)} For a quiz or test, use the ${QUIZ_TOOL_NAME} tool. Otherwise answer this message in at most ${FOLLOWUP_MAX_WORDS} words, even if it asks for more:
+export function followupPrompt(question: string): string {
+  return `For a quiz or test, use the ${QUIZ_TOOL_NAME} tool. Otherwise answer this message in at most ${FOLLOWUP_MAX_WORDS} words, even if it asks for more:
 
 ${question}`;
 }

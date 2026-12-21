@@ -1,4 +1,4 @@
-import { LEVELS } from '@/lib/ai/prompts';
+import { TEACHER_NAMES } from '@/lib/ai/teachers';
 import type { IconName } from '@/components/icons';
 import type { SessionSource } from '@/lib/sources/sessions';
 
@@ -58,7 +58,7 @@ export function domainOf(url: string): string {
   }
 }
 
-/** The second line of a row: the domain, "Pasted text" or the level. */
+/** The second line of a row: the domain, "Pasted text" or the teacher. */
 export function sourceLabel(source: SessionSource): string {
   switch (source.kind) {
     case 'url':
@@ -66,7 +66,9 @@ export function sourceLabel(source: SessionSource): string {
     case 'text':
       return 'Pasted text';
     case 'lesson':
-      return `${LEVELS[source.level].label} level`;
+      return source.teacher === 'general'
+        ? TEACHER_NAMES.general
+        : `${TEACHER_NAMES[source.teacher]} teacher`;
   }
 }
 
