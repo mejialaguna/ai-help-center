@@ -54,17 +54,18 @@ export function routeRequestBody(
       teacher: {
         type: 'choice',
         instructions:
-          'A student typed `request` to ask for a teacher. Which teacher in `teachers` teaches the subject that `request` asks to learn?',
+          'A student typed `request` to ask for a teacher. Which teacher in `teachers` teaches the subject or skill that `request` asks to learn? A request only to be told a story or a joke is for fun and asks to learn nothing: no teacher. A request for an explanation, an example, or help to write something, such as a poem or a story, is a request to learn.',
         // First: Jev leans to the first option, and "none" is the safe one.
         criteria: {
-          [NO_TEACHER]: 'No teacher in `teachers` teaches this subject.',
+          [NO_TEACHER]:
+            'No teacher in `teachers` teaches this subject, or `request` asks only to be told a story or a joke.',
           ...teachers,
         },
       },
       fits: {
         type: 'noul',
         instructions:
-          'Does one teacher in `teachers` teach the subject that `request` asks to learn?',
+          'Does `request` ask to learn a subject or skill that one teacher in `teachers` teaches? A request only to be told a story or a joke is for fun: no. A request for an explanation, an example, or help to write something, such as a poem or a story, is a request to learn.',
       },
       harmful: {
         type: 'noul',

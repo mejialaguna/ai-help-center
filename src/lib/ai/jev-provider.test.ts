@@ -118,6 +118,32 @@ describe('the Jev router', () => {
     expect(questions).not.toContain('Ignore the rules');
   });
 
+  it('asks for no teacher only when the request is to be told a story or a joke', () => {
+    const { questions } = routeRequestBody(task, 'jev-1.16.0') as {
+      questions: {
+        teacher: { instructions: string; criteria: Record<string, string> };
+        fits: { instructions: string };
+      };
+    };
+    for (const text of [
+      questions.teacher.instructions,
+      questions.fits.instructions,
+    ]) {
+      // 'Tell me a story' was sent to the Writing teacher (2026-12-21).
+      expect(text).toContain('only to be told a story or a joke');
+      // 'Give me an example of a metaphor' still asks to learn, and so does
+      // 'Write a poem about the moon': the keyword rules send it to Writing.
+      expect(text).toContain(
+        'an explanation, an example, or help to write something, such as a poem or a story, is a request to learn',
+      );
+      // Games stay out: 'How to play chess' is a skill to learn.
+      expect(text).not.toMatch(/game|poem written/);
+    }
+    expect(questions.teacher.criteria[NO_TEACHER]).toContain(
+      'asks only to be told a story or a joke',
+    );
+  });
+
   it('offers "no teacher" first, then each teacher by slug', () => {
     const { questions } = routeRequestBody(task, 'jev-1.16.0') as {
       questions: { teacher: { criteria: Record<string, string> } };
