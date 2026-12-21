@@ -34,7 +34,11 @@ import { sendEmail } from '@/lib/email';
 import { logEvent } from '@/lib/events';
 import { addSpend, increment, utcDay } from '@/lib/usage';
 
-import { createTeacher, listActiveTeachers } from './store';
+import {
+  findActiveTeacher,
+  listActiveTeachers,
+  saveBuiltTeacher,
+} from './store';
 import { fieldProblem, teacherFieldsSchema } from './validate';
 import { STUCK_AFTER_MS } from './request-queries';
 
@@ -251,14 +255,27 @@ async function review(
     focus: clean(answer.focus, TEACHER_FOCUS_MAX_CHARS),
     notes: clean(answer.notes, TEACHER_NOTES_MAX_CHARS),
   };
-  return {
-    decision: 'new',
-    spec,
-    needsApproval: answer.needs_approval,
-    ...(answer.needs_approval
-      ? { reason: clean(answer.approval_reason, 300) || 'Needs a person.' }
-      : {}),
-  };
+  if (answer.needs_approval) {
+    return {
+      decision: 'new',
+      spec,
+      needsApproval: true,
+      reason: clean(answer.approval_reason, 300) || 'Needs a person.',
+    };
+  }
+  // The notes become the first rules of the teacher's system prompt, and
+  // the review wrote them from the learner's own words. A person reads
+  // them before such a teacher goes live for every learner.
+  if (spec.notes !== '') {
+    return {
+      decision: 'new',
+      spec,
+      needsApproval: true,
+      reason:
+        'The review wrote extra rules for this teacher. Check them before it goes live.',
+    };
+  }
+  return { decision: 'new', spec, needsApproval: false };
 }
 
 async function emailAdmins(
@@ -492,6 +509,22 @@ export async function buildTeacherFor(
   if (row?.status !== 'building') {
     return;
   }
+  // An earlier build saved this teacher turned off, and an admin has fixed
+  // it and turned it on since: the request is done, with no new build.
+  if (
+    row.teacherSlug !== null &&
+    (await findActiveTeacher(db, row.teacherSlug))
+  ) {
+    await setRequest(db, requestId, { status: 'live', error: null }, [
+      'building',
+    ]);
+    await logEvent(db, {
+      type: 'teacher.build',
+      status: 'ok',
+      detail: { requestId, teacher: row.teacherSlug, rebuilt: false },
+    });
+    return;
+  }
   const fail = async (error: string): Promise<void> => {
     await setRequest(db, requestId, { status: 'failed', error }, ['building']);
     await logEvent(db, {
@@ -501,6 +534,16 @@ export async function buildTeacherFor(
     });
   };
   try {
+    // Checked again here: the build runs after the response, and the day's
+    // spend may have reached the budget since the request was reviewed. An
+    // admin's approval may spend up to the admins' higher ceiling.
+    const multiple = row.decidedByKind === 'admin' ? ADMIN_BUDGET_MULTIPLE : 1;
+    if (await budgetReached(db, utcDay(), multiple)) {
+      await fail(
+        'The site had spent its AI budget for the day. Build it again tomorrow.',
+      );
+      return;
+    }
     const spec = specOf(row);
     if (!spec) {
       await fail('The request has no subject to build.');
@@ -570,9 +613,9 @@ export async function buildTeacherFor(
         ? lessonProblem(lesson.text)
         : 'The test lesson did not finish.';
 
-    const teacher = await createTeacher(db, fields, {
-      origin: 'ai',
+    const teacher = await saveBuiltTeacher(db, row.teacherSlug, fields, {
       status: problem ? 'disabled' : 'active',
+      by: row.decidedByKind === 'admin' ? row.decidedBy : null,
     });
     await setRequest(
       db,

@@ -255,6 +255,50 @@ export function slugFor(name: string): string {
 }
 
 /**
+ * The AI build's teacher: a new one, or, when the request already made one
+ * that is still turned off (`slug`, from an earlier build whose test lesson
+ * failed), that same teacher one version higher. A rebuild never leaves a
+ * second, turned-off copy behind, and never writes over a teacher that is
+ * on: an admin may have fixed it and turned it on since.
+ */
+export async function saveBuiltTeacher(
+  db: Db,
+  slug: string | null,
+  fields: TeacherFields,
+  options: { status: TeacherStatus; by: string | null },
+): Promise<TeacherProfile> {
+  if (slug !== null) {
+    const [existing] = await db
+      .select({ id: teachers.id })
+      .from(teachers)
+      .where(
+        and(
+          eq(teachers.slug, slug),
+          eq(teachers.origin, 'ai'),
+          eq(teachers.status, 'disabled'),
+        ),
+      );
+    if (existing) {
+      const updated = await updateTeacher(
+        db,
+        existing.id,
+        fields,
+        options.status,
+        options.by,
+      );
+      if (updated) {
+        return updated;
+      }
+    }
+  }
+  return createTeacher(db, fields, {
+    origin: 'ai',
+    status: options.status,
+    ...(options.by ? { by: options.by } : {}),
+  });
+}
+
+/**
  * Saves a new teacher, active or disabled, with its first version. Its slug
  * comes from its name: a slug in use or retired gets a number.
  */
@@ -298,14 +342,15 @@ export async function createTeacher(
 
 /**
  * An admin's edit: new fields and status, one version higher, and the
- * version kept. Undefined: no such teacher.
+ * version kept. Undefined: no such teacher. `adminId`: who made it (null:
+ * the AI build).
  */
 export async function updateTeacher(
   db: Db,
   id: string,
   fields: TeacherFields,
   status: TeacherStatus,
-  adminId: string,
+  adminId: string | null,
 ): Promise<TeacherProfile | undefined> {
   // General AI is the teacher of every lesson with none: it stays on.
   const [row] = await db

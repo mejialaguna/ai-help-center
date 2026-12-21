@@ -33,6 +33,7 @@ beforeEach(() => {
   push.mockReset();
   refresh.mockReset();
   fetchMock.mockReset();
+  window.localStorage.clear();
   global.fetch = fetchMock;
 });
 
@@ -628,5 +629,192 @@ describe('Request a teacher', () => {
     expect(
       screen.getByRole('button', { name: 'Use the Music teacher' }),
     ).toHaveFocus();
+  });
+
+  describe('news of a request', () => {
+    const music = {
+      ...BUILT_IN_TEACHERS[0],
+      slug: 'music',
+      name: 'Music',
+      focus: 'Notes and rhythm',
+      icon: 'lesson' as const,
+      tone: 'teal' as const,
+      starters: [],
+      keywords: ['piano'],
+    };
+    const teachers = [...BUILT_IN_TEACHERS, music];
+    const requests = [
+      {
+        id: 'ready',
+        type: 'Music',
+        status: 'live' as const,
+        teacherSlug: 'music',
+        createdAt: 0,
+      },
+      {
+        id: 'fits',
+        type: 'Fractions',
+        status: 'redirected' as const,
+        teacherSlug: 'math',
+        createdAt: 0,
+      },
+      {
+        id: 'waits',
+        type: 'History',
+        status: 'needs_approval' as const,
+        teacherSlug: null,
+        createdAt: 0,
+      },
+    ];
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('shows "ready" and "can already help" once, for 5 seconds', () => {
+      const { unmount } = render(
+        <StartLessonForm teachers={teachers} requests={requests} />,
+      );
+      const list = screen.getByRole('region', {
+        name: 'Your teacher requests',
+      });
+      expect(list).toHaveTextContent('The Music teacher is ready.');
+      expect(list).toHaveTextContent('The Math teacher can already help.');
+      act(() => {
+        jest.advanceTimersByTime(4900);
+      });
+      expect(list).toHaveTextContent('The Music teacher is ready.');
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(list).not.toHaveTextContent('is ready');
+      expect(list).not.toHaveTextContent('can already help');
+      // A request that still waits stays.
+      expect(list).toHaveTextContent('History:A person is reviewing it.');
+
+      // Seen once: a new visit does not show it again.
+      unmount();
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/can already help/)).not.toBeInTheDocument();
+    });
+
+    it('goes away at once when the learner uses the teacher', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Use the Music teacher' }),
+      );
+      expect(screen.getByRole('radio', { name: 'Music' })).toBeChecked();
+      expect(
+        screen.queryByRole('button', { name: 'Use the Music teacher' }),
+      ).not.toBeInTheDocument();
+      // The other line keeps its own 5 seconds.
+      expect(
+        screen.getByRole('button', { name: 'Use the Math teacher' }),
+      ).toBeInTheDocument();
+    });
+
+    it('waits while focus is on the line', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      const use = screen.getByRole('button', { name: 'Use the Math teacher' });
+      act(() => {
+        use.focus();
+        jest.advanceTimersByTime(6000);
+      });
+      expect(use).toBeInTheDocument();
+      // The 5 seconds start again only when focus leaves.
+      act(() => {
+        use.blur();
+        jest.advanceTimersByTime(4900);
+      });
+      expect(use).toBeInTheDocument();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(use).not.toBeInTheDocument();
+    });
+
+    it('waits while the mouse is on the line', () => {
+      render(<StartLessonForm teachers={teachers} requests={requests} />);
+      const use = screen.getByRole('button', { name: 'Use the Math teacher' });
+      const line = use.closest('li');
+      act(() => {
+        jest.advanceTimersByTime(3000);
+      });
+      act(() => {
+        if (line) {
+          fireEvent.mouseEnter(line);
+        }
+        jest.advanceTimersByTime(10_000);
+      });
+      expect(use).toBeInTheDocument();
+      // 2 of the 5 seconds were left.
+      act(() => {
+        if (line) {
+          fireEvent.mouseLeave(line);
+        }
+        jest.advanceTimersByTime(1900);
+      });
+      expect(use).toBeInTheDocument();
+      act(() => {
+        jest.advanceTimersByTime(200);
+      });
+      expect(use).not.toBeInTheDocument();
+    });
+
+    it('waits while the tab is in the background', () => {
+      let hidden = true;
+      const spy = jest
+        .spyOn(document, 'hidden', 'get')
+        .mockImplementation(() => hidden);
+      try {
+        render(<StartLessonForm teachers={teachers} requests={requests} />);
+        act(() => {
+          jest.advanceTimersByTime(60_000);
+        });
+        expect(screen.getByText(/is ready/)).toBeInTheDocument();
+        act(() => {
+          hidden = false;
+          document.dispatchEvent(new Event('visibilitychange'));
+          jest.advanceTimersByTime(5100);
+        });
+        expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('goes away even when the browser cannot save that it was seen', () => {
+      const spy = jest
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new Error('quota');
+        });
+      try {
+        render(<StartLessonForm teachers={teachers} requests={requests} />);
+        act(() => {
+          jest.advanceTimersByTime(5100);
+        });
+        expect(screen.queryByText(/is ready/)).not.toBeInTheDocument();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('hides the list when only seen news is left', () => {
+      window.localStorage.setItem(
+        'teacher-requests-seen',
+        JSON.stringify(['ready', 'fits']),
+      );
+      render(
+        <StartLessonForm teachers={teachers} requests={requests.slice(0, 2)} />,
+      );
+      expect(
+        screen.queryByRole('region', { name: 'Your teacher requests' }),
+      ).not.toBeInTheDocument();
+    });
   });
 });

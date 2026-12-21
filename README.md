@@ -458,11 +458,16 @@ not a subject, it is declined. A new, ordinary subject is built at once,
 after the response: the strongest model (`AI_TEACHER_BUILD_MODEL`) writes
 the teacher from the review's plan only, never from the learner's own
 words. A test lesson must then pass the lesson rules (`lessonProblem`), or
-the teacher is saved turned off. A delicate or advanced subject (history,
-health, money) waits for an admin, and everyone in `ADMIN_EMAILS` gets an
-email. Limits: `TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a
-day, one open request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for
-the whole site, and all of it is paid from the daily budget.
+the teacher is saved turned off; building it again updates that teacher,
+not a copy, and if an admin has fixed and turned it on, the request is
+marked live with no new build. A delicate or advanced subject (history, health, money) waits
+for an admin, and so does any new teacher whose review wrote extra rules:
+those rules go into the teacher's prompt, and they come from the
+learner's words. Everyone in `ADMIN_EMAILS` gets an email. Limits:
+`TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day, one open
+request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for the whole
+site, and all of it is paid from the daily budget, checked again when a
+build starts.
 
 **Admin tabs.** `/admin/requests` has three tabs. **Accounts** holds the
 account requests. **Teacher requests** shows who asked and when, what the

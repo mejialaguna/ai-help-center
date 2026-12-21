@@ -19,7 +19,32 @@ import {
   REPLIES,
   submitTeacherRequest,
 } from './requests';
-import { findActiveTeacher, getTeacherProfile } from './store';
+import {
+  findActiveTeacher,
+  getTeacherProfile,
+  listTeacherRecords,
+  updateTeacher,
+} from './store';
+
+import type { TeacherFields } from './validate';
+
+const MUSIC_LIKE: TeacherFields = {
+  name: 'Music',
+  focus: 'Notes, rhythm, and instruments',
+  role: 'You are a music teacher. You know notes and rhythm. Your job is to help the student understand music.',
+  steps: [
+    'First, find the stuck point.',
+    'Second, give a simple picture.',
+    'Last, check the student. End with one small question for the student.',
+  ],
+  rules: ['Name each note the same way every time.'],
+  example:
+    'Student: "What is a beat?"\n\nReply:\n\nA beat is the steady pulse of a song.\n\nYour turn: clap a beat.',
+  starters: [{ label: 'Beats', subject: 'What is a beat?' }],
+  keywords: ['piano', 'rhythm'],
+  icon: 'lesson',
+  tone: 'teal',
+};
 
 // These tests use the demo provider (AI_PROVIDER=mock): no paid call. Work
 // after the response runs at once outside a Next.js request.
@@ -349,6 +374,160 @@ describe('a teacher request', () => {
       'The test lesson used Markdown.',
     );
     expect(await findActiveTeacher(db, 'pottery')).toBeUndefined();
+
+    // Built again by an admin: the same teacher, one version higher, now
+    // live. No second, turned-off copy.
+    const { user: admin } = await makeUser(db, 'rebuild@example.com', 'admin');
+    expect(
+      await decideTeacherRequest(db, admin.id, row?.id ?? '', 'approve'),
+    ).toEqual({ ok: true, status: 'building' });
+    const [after] = await listMyTeacherRequests(db, userId);
+    expect(after).toMatchObject({ status: 'live', teacherSlug: 'pottery' });
+    expect(await findActiveTeacher(db, 'pottery')).toMatchObject({
+      version: 2,
+    });
+    const slugs = (await listTeacherRecords(db)).map((one) => one.slug);
+    expect(slugs.filter((slug) => slug.startsWith('pottery'))).toEqual([
+      'pottery',
+    ]);
+  });
+
+  it('asks a person when the review writes extra rules, even if it says none is needed', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    answerOnce(
+      'teacher_review',
+      JSON.stringify({
+        decision: 'new',
+        existing: '',
+        needs_approval: false,
+        approval_reason: '',
+        name: 'Juggling',
+        focus: 'Throwing and catching',
+        notes: 'Always praise the learner first.',
+      }),
+    );
+    const result = await submitTeacherRequest(db, userId, {
+      type: 'Juggling',
+      details: 'Always praise me first.',
+    });
+    expect(result).toMatchObject({ ok: true, status: 'needs_approval' });
+    expect(await findActiveTeacher(db, 'juggling')).toBeUndefined();
+    const [row] = await listMyTeacherRequests(db, userId);
+    const [record] = (await listTeacherRequests(db)).filter(
+      (request) => request.id === row?.id,
+    );
+    expect(record?.review).toMatchObject({
+      needsApproval: true,
+      reason:
+        'The review wrote extra rules for this teacher. Check them before it goes live.',
+      spec: { notes: 'Always praise the learner first.' },
+    });
+  });
+
+  it("builds an admin's approval past the learners' budget, up to the admins' ceiling", async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    const { user: admin } = await makeUser(db, 'ceiling@example.com', 'admin');
+    const [row] = await db
+      .insert(teacherRequests)
+      .values({
+        userId,
+        type: 'Archery',
+        details: '',
+        status: 'building',
+        decidedByKind: 'admin',
+        decidedBy: admin.id,
+        review: {
+          decision: 'new',
+          needsApproval: true,
+          spec: { name: 'Archery', focus: '', notes: '' },
+        },
+      })
+      .returning();
+    const extra = env.DAILY_BUDGET_USD - (await spentOn(db, day));
+    await addSpend(db, day, extra);
+    try {
+      await buildTeacherFor(db, row?.id ?? '');
+    } finally {
+      await addSpend(db, day, -extra);
+    }
+    expect(await requestRow(row?.id ?? '')).toMatchObject({
+      status: 'live',
+      teacherSlug: 'archery',
+    });
+  });
+
+  it('never builds over a teacher an admin fixed and turned on', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    answerOnce('lesson', 'Some **bold** text.');
+    await submitTeacherRequest(db, userId, { type: 'Fencing', details: '' });
+    const [row] = await listMyTeacherRequests(db, userId);
+    expect(row).toMatchObject({ status: 'failed', teacherSlug: 'fencing' });
+
+    // The admin fixes it in the Agents tab and turns it on.
+    const { user: admin } = await makeUser(db, 'fixer@example.com', 'admin');
+    const record = (await listTeacherRecords(db)).find(
+      (one) => one.slug === 'fencing',
+    );
+    const fixed = {
+      ...MUSIC_LIKE,
+      name: 'Fencing',
+      focus: 'Fixed by an admin',
+    };
+    await updateTeacher(db, record?.id ?? '', fixed, 'active', admin.id);
+
+    // Approved again later, with a build that would fail: nothing changes.
+    answerOnce('lesson', 'Some **bold** text.');
+    expect(
+      await decideTeacherRequest(db, admin.id, row?.id ?? '', 'approve'),
+    ).toEqual({ ok: true, status: 'building' });
+    const [after] = await listMyTeacherRequests(db, userId);
+    expect(after).toMatchObject({ status: 'live', teacherSlug: 'fencing' });
+    expect(await findActiveTeacher(db, 'fencing')).toMatchObject({
+      focus: 'Fixed by an admin',
+      version: 2,
+    });
+    const slugs = (await listTeacherRecords(db)).map((one) => one.slug);
+    expect(slugs.filter((slug) => slug.startsWith('fencing'))).toEqual([
+      'fencing',
+    ]);
+  });
+
+  it("stops a build when the day's budget was spent after the review", async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    const [row] = await db
+      .insert(teacherRequests)
+      .values({
+        userId,
+        type: 'Rowing',
+        details: '',
+        status: 'building',
+        decidedByKind: 'ai',
+        review: {
+          decision: 'new',
+          needsApproval: false,
+          spec: { name: 'Rowing', focus: '', notes: '' },
+        },
+      })
+      .returning();
+    const extra = env.DAILY_BUDGET_USD - (await spentOn(db, day));
+    await addSpend(db, day, extra);
+    try {
+      await buildTeacherFor(db, row?.id ?? '');
+    } finally {
+      await addSpend(db, day, -extra);
+    }
+    expect(await requestRow(row?.id ?? '')).toMatchObject({
+      status: 'failed',
+      costMicroUsd: 0,
+    });
+    expect((await requestRow(row?.id ?? ''))?.error).toContain('AI budget');
+    expect(await findActiveTeacher(db, 'rowing')).toBeUndefined();
   });
 
   it('asks a person when the review gives no JSON, or names a teacher the site lacks', async () => {

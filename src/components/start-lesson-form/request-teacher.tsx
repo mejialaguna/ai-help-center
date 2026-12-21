@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
@@ -16,6 +16,8 @@ import {
   send,
 } from '@/components/modal';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
+
+import { useSeenRequests } from './seen-requests';
 
 /**
  * The same limits as TEACHER_TYPE_MAX_CHARS and TEACHER_DETAILS_MAX_CHARS in
@@ -64,6 +66,114 @@ function statusLine(request: MyTeacherRequest, name: string | null): string {
   }
 }
 
+/** How long a line with news ("is ready", "can already help") stays. */
+export const NEWS_SHOWN_MS = 5000;
+
+/** A teacher that is ready, or one that fits: news, shown once. */
+function isNews(request: MyTeacherRequest): boolean {
+  return request.status === 'live' || request.status === 'redirected';
+}
+
+/** After a pause, a line stays at least this long more. */
+const NEWS_RESUME_MIN_MS = 1000;
+
+/**
+ * One line with news. It goes away after NEWS_SHOWN_MS, or at once when its
+ * button is pressed. The time counts only while the learner can see it and
+ * is not on it: it pauses while the tab is in the background, while the
+ * mouse is on the line, and while focus is in it (a keyboard user is not
+ * left with focus on a line that is gone).
+ */
+function NewsLine({
+  onDone,
+  children,
+}: {
+  onDone: () => void;
+  children: ReactNode;
+}): ReactNode {
+  const ref = useRef<HTMLLIElement>(null);
+  // The latest onDone, without starting the timer again on each render.
+  const done = useEffectEvent(onDone);
+  useEffect(() => {
+    const line = ref.current;
+    if (!line) {
+      return;
+    }
+    let remaining = NEWS_SHOWN_MS;
+    let startedAt = 0;
+    let timer: number | undefined;
+    let hovered = false;
+
+    const held = (): boolean =>
+      document.hidden || hovered || line.contains(document.activeElement);
+
+    function pause(): void {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+        remaining -= Date.now() - startedAt;
+      }
+    }
+    function resume(): void {
+      if (timer !== undefined || held()) {
+        return;
+      }
+      startedAt = Date.now();
+      timer = window.setTimeout(
+        () => {
+          timer = undefined;
+          if (held()) {
+            return;
+          }
+          done();
+        },
+        Math.max(remaining, NEWS_RESUME_MIN_MS),
+      );
+    }
+    function onVisibility(): void {
+      if (document.hidden) {
+        pause();
+      } else {
+        resume();
+      }
+    }
+    function onEnter(): void {
+      hovered = true;
+      pause();
+    }
+    function onLeave(): void {
+      hovered = false;
+      resume();
+    }
+    // Focus has not moved yet while focusout runs: look after it has.
+    let afterBlur: number | undefined;
+    function onFocusOut(): void {
+      afterBlur = window.setTimeout(resume, 0);
+    }
+
+    document.addEventListener('visibilitychange', onVisibility);
+    line.addEventListener('mouseenter', onEnter);
+    line.addEventListener('mouseleave', onLeave);
+    line.addEventListener('focusin', pause);
+    line.addEventListener('focusout', onFocusOut);
+    resume();
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(afterBlur);
+      document.removeEventListener('visibilitychange', onVisibility);
+      line.removeEventListener('mouseenter', onEnter);
+      line.removeEventListener('mouseleave', onLeave);
+      line.removeEventListener('focusin', pause);
+      line.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+  return (
+    <li ref={ref} className='flex flex-wrap items-center gap-x-2 gap-y-1'>
+      {children}
+    </li>
+  );
+}
+
 /**
  * "Request a teacher" under the teacher cards: a pop-up that asks for a
  * subject, and the learner's newest requests with what happened to them.
@@ -80,6 +190,11 @@ export function RequestTeacher({
 }): ReactNode {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const seen = useSeenRequests();
+  // News is shown once, after the page knows what this browser has seen.
+  const shown = requests.filter(
+    (request) => !isNews(request) || (seen.ready && !seen.isSeen(request.id)),
+  );
   const nameOf = (slug: string | null): string | null =>
     teachers.find((card) => card.slug === slug)?.name ?? null;
   const waiting = requests.some(
@@ -110,7 +225,7 @@ export function RequestTeacher({
           Request a teacher
         </button>
       </p>
-      {requests.length > 0 && (
+      {shown.length > 0 && (
         <section
           ref={listRef}
           tabIndex={-1}
@@ -119,18 +234,14 @@ export function RequestTeacher({
         >
           {/* Polite: a screen reader hears a status that changes. */}
           <ul aria-live='polite' className='flex flex-col gap-1.5'>
-            {requests.map((request) => {
+            {shown.map((request) => {
               const name = nameOf(request.teacherSlug);
               const usable =
-                (request.status === 'live' ||
-                  request.status === 'redirected') &&
+                isNews(request) &&
                 request.teacherSlug !== null &&
                 name !== null;
-              return (
-                <li
-                  key={request.id}
-                  className='flex flex-wrap items-center gap-x-2 gap-y-1'
-                >
+              const line = (
+                <>
                   <span className='font-semibold text-[#46454f] [overflow-wrap:anywhere]'>
                     {request.type}:
                   </span>
@@ -140,6 +251,7 @@ export function RequestTeacher({
                       type='button'
                       onClick={() => {
                         if (request.teacherSlug !== null) {
+                          seen.markSeen(request.id);
                           onUse(request.teacherSlug);
                         }
                       }}
@@ -148,6 +260,21 @@ export function RequestTeacher({
                       Use the {name} teacher
                     </button>
                   )}
+                </>
+              );
+              return isNews(request) ? (
+                <NewsLine
+                  key={request.id}
+                  onDone={() => seen.markSeen(request.id)}
+                >
+                  {line}
+                </NewsLine>
+              ) : (
+                <li
+                  key={request.id}
+                  className='flex flex-wrap items-center gap-x-2 gap-y-1'
+                >
+                  {line}
                 </li>
               );
             })}
