@@ -236,8 +236,10 @@ flowchart LR
 
 ## Eval results
 
-The eval set has 41 cases across 4 articles: 28 questions the article
+The article eval set has 41 cases across 4 articles: 28 questions the article
 answers, 8 it does not answer, 1 prompt-injection attempt, and 4 summaries.
+Learn has 29 more cases of its own: 20 lessons and 9 chat or quiz
+follow-ups (see [Learn](#learn)).
 Of the 28, 8 are hard on purpose: they use words the article does not use,
 or need one step of reasoning. The graders are plain code, so the same
 output always gets the same grade.
@@ -294,7 +296,7 @@ The runner writes every answer, grade, token count, and cost to
 
 ### Limits of the evals
 
-- 41 cases is small. One case moves answer accuracy by about 4 points, so
+- 41 article cases is small. One case moves answer accuracy by about 4 points, so
   small differences between two runs are noise. Use `--reps` and more cases
   before you trust a small change.
 - The fact check is a phrase match. An answer that has the right number in a
@@ -349,8 +351,8 @@ so the request uses low effort. `max_tokens` is 4096 as a cost cap.
 the model for a page a visitor brings. `AI_DEMO_MODEL` sets the model for the
 Fernhill demo articles: they are short and invented, so a small model reads
 them well at a much lower cost. Haiku has no server-side fallback, so its
-requests leave out the `fallbacks` parameter. Every eval case is a demo
-article, so the evals ask `AI_DEMO_MODEL`, the model readers of those
+requests leave out the `fallbacks` parameter. Every article eval case is a
+demo article, so the article evals ask `AI_DEMO_MODEL`, the model readers of those
 articles get. To score another model, set `AI_DEMO_MODEL` for the run.
 
 **Opus 5.5 for Learn.** A lesson has no document to check against: the
@@ -373,7 +375,8 @@ typing for 0.6 seconds, the page asks `POST /api/teacher-suggestion`, where
 Jev reads the subject; when Jev is sure, its answer wins, and when it is
 not sure, fails, or the learner's own dollar allowance or the site's
 budget is spent, the keyword match stays. Each call is paid like a
-lesson, from both, but it counts as no lesson.
+lesson, from both, but it counts as no lesson. A call that fails or is
+cancelled keeps its hold in both.
 Nothing changes until you click the suggestion. The server remembers each
 Jev answer for 10 minutes (in one server process), so starting the lesson
 right after asks Jev no second time. The New session dialog on My sessions
@@ -441,7 +444,7 @@ request sends the lesson and the whole chat so far, so the AI can see what
 (`cache_control` on the request), so the next message reads the earlier
 turns from the cache. A lesson takes at most 30 requests, the lesson itself
 included, so 29 chat messages (`MAX_LESSON_QUESTIONS`). An admin gets 100
-(`MAX_ADMIN_LESSON_QUESTIONS`) and no daily cap, and keeps the AI model past the site's daily
+(`MAX_ADMIN_LESSON_QUESTIONS`) and no daily request count, and keeps the AI model past the site's daily
 budget up to 10 times it (`ADMIN_BUDGET_MULTIPLE`). After the limit the page offers a new lesson and the
 API answers `409` `lesson_full`.
 
@@ -605,7 +608,11 @@ a person a few cents past it.
 they spent today and their allowance; **Manage** opens a pop-up to change it (stored in
 `users.daily_budget_micro_usd`; empty means the default). It applies from
 their next request: raising a user from $2 to $5 mid-day gives them the
-difference at once, and each day refills to $5. Admins have no caps.
+difference at once, and each day refills to $5. Admins have no daily
+request count and no allowance. They still have limits: 100 requests a
+lesson (`MAX_ADMIN_LESSON_QUESTIONS`), the site's budget up to 10 times
+(`ADMIN_BUDGET_MULTIPLE`), and `TEACHER_REQUESTS_PER_ADMIN_PER_DAY` teacher
+requests a day.
 
 **At a cap**, a dialog says which one ran out and that it refills at
 midnight UTC. A visitor is asked: "Would you like to ask the admin for an
@@ -644,7 +651,7 @@ table or by approving a reset request): use `npm run admin:create`. Approving
 a seat request for an email that has an account by then, or a reset request
 for one that has none, is refused; deny it instead. Signed-in users get
 `USER_DAILY_LIMIT`.
-Admins have no cap.
+Admins have no daily request count.
 
 **Passwords** are hashed with scrypt (built into Node; N=2^17, r=8, p=1,
 OWASP's minimum) and a random salt per password. A hash made with older
@@ -662,8 +669,11 @@ strangers learn nothing from it.
 can cost against a daily total and against the person's allowance, and
 corrects both to the real cost when the answer is done. A call that fails or
 is cancelled keeps the site's hold, because the API may still bill it, and
-calls in progress count. A call that fails gives the person's hold back: they
-got no AI answer. A model with no known
+calls in progress count. For the person, a call that fails gives the hold
+back: they got no AI answer. A cancelled call keeps it, because the API may
+still bill it. The teacher suggestion on `/learn` is the exception: a failed
+call keeps the person's hold too (`src/lib/teachers/suggest.ts`). A model with
+no known
 price is charged at the highest known price.
 At `DAILY_BUDGET_USD`, every visitor and user gets demo mode until the next UTC
 day, and the AI panel says so. Admins keep the AI model up to 10 times that
@@ -729,15 +739,17 @@ and the setup steps. In short:
 - A person opens and merges the pull request. Both Claude jobs run with a
   strict allow list, and the action gives Claude no tool to approve.
 
-These workflows are set up but have not run yet.
+The review workflow runs on pull requests (PR #19 got two reviews). The
+implement workflow has not run yet.
 
 ## Limits
 
-- **The Claude path has not run against the live API.** The request is
-  type-checked against the SDK, and `anthropic-provider.test.ts` covers how
-  the reply is read, with the SDK replaced. No live call has been made.
-- **The Claude workflows have not run.** They follow the documented inputs
-  of `anthropics/claude-code-action@v1`. No run has proved them.
+- **The live eval runs only by hand.** The Claude column above is from one
+  live run on 2026-12-18. Nothing runs it again after a change. The Jev
+  request and the teacher review and build requests have no eval cases yet.
+- **The implement workflow has not run.** It follows the documented inputs
+  of `anthropics/claude-code-action@v1`. No run has proved it. The review
+  workflow has run on pull requests.
 - **CI runs the evals on the mock provider only.** That guards the graders,
   the cases, and the `runAi` pipeline. It cannot see a change to the prompts
   or to the Claude request. Those need a live eval run.
