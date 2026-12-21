@@ -21,7 +21,9 @@ const limiter = new RateLimiter(REQUESTS_PER_MINUTE, 60_000);
 /**
  * The teacher that fits a lesson subject, for the suggestion on /learn
  * before the lesson starts. Signed-in learners only. Answers with a slug:
- * a teacher the learner can pick, or `general` when none fits.
+ * a teacher the learner can pick, or `general` when none fits, and `ai`:
+ * true when the AI (Jev) chose it, false when the keyword rules or the demo
+ * router did.
  */
 export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request) || !isJson(request)) {
@@ -62,7 +64,12 @@ export async function POST(request: Request): Promise<Response> {
       // The page cancels its call when the learner types on: so does Jev's.
       { identity, signal: request.signal },
     );
-    return Response.json({ teacher: suggestion.teacher });
+    return Response.json({
+      teacher: suggestion.teacher,
+      // The AI chose (the page shows its badge). Not the keyword rules, and
+      // not the demo router: demo mode says it has no AI.
+      ai: suggestion.by === 'jev',
+    });
   } catch (error) {
     // eslint-disable-next-line no-console -- server log for a failed request
     console.error('Teacher suggestion failed', error);

@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 
 import { requireUser } from '@/lib/current-user';
 import type * as BuiltInsModule from '@/lib/ai/built-in-teachers';
+import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
 
 import LearnPage from './page';
 
@@ -66,5 +67,22 @@ describe('Learn page', () => {
     expect(container.textContent).not.toMatch(
       /claude|haiku|sonnet|opus|anthropic/i,
     );
+  });
+
+  it('shows no AI badge in demo mode (AI_PROVIDER=mock in tests)', async () => {
+    jest.mocked(listMyTeacherRequests).mockResolvedValueOnce([
+      {
+        id: 'fits',
+        type: 'Fractions',
+        status: 'redirected',
+        teacherSlug: 'math',
+        createdAt: new Date(0),
+      },
+    ]);
+    render(await LearnPage());
+    const list = screen.getByRole('region', { name: 'Your teacher requests' });
+    expect(list).toHaveTextContent('The Math teacher can already help.');
+    // The demo review chose: the page passes demo mode down.
+    expect(list).not.toHaveTextContent('AI suggestion');
   });
 });

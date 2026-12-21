@@ -3,6 +3,8 @@ import { getDb } from '@/lib/db/client';
 import { jsonRequest, makeUser } from '@/test/server';
 import { listActiveCards } from '@/lib/teachers/store';
 import type * as StoreModule from '@/lib/teachers/store';
+import { suggestTeacherFor } from '@/lib/teachers/suggest';
+import type * as SuggestModule from '@/lib/teachers/suggest';
 
 import { POST } from './route';
 
@@ -12,6 +14,15 @@ jest.mock('@/lib/teachers/store', () => {
   return { ...actual, listActiveCards: jest.fn(actual.listActiveCards) };
 });
 const listMock = jest.mocked(listActiveCards);
+
+// The real suggestion; a test can say the keyword rules chose.
+jest.mock('@/lib/teachers/suggest', () => {
+  const actual = jest.requireActual<typeof SuggestModule>(
+    '@/lib/teachers/suggest',
+  );
+  return { ...actual, suggestTeacherFor: jest.fn(actual.suggestTeacherFor) };
+});
+const suggestMock = jest.mocked(suggestTeacherFor);
 
 // The demo router answers (AI_PROVIDER=mock): no paid call.
 const URL = 'http://localhost:3000/api/teacher-suggestion';
@@ -24,12 +35,26 @@ describe('POST /api/teacher-suggestion', () => {
       jsonRequest(URL, { subject: 'How do I add fractions?' }, { cookie }),
     );
     expect(fits.status).toBe(200);
-    expect(await fits.json()).toEqual({ teacher: 'math' });
+    // The demo router chose: demo mode has no AI, so no AI badge.
+    expect(await fits.json()).toEqual({ teacher: 'math', ai: false });
 
     const none = await POST(
       jsonRequest(URL, { subject: 'Tell me a story' }, { cookie }),
     );
-    expect(await none.json()).toEqual({ teacher: 'general' });
+    expect(await none.json()).toEqual({ teacher: 'general', ai: false });
+  });
+
+  it('says ai: true only when Jev chose', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'suggest-keywords@example.com');
+    const ask = (): Promise<Response> =>
+      POST(
+        jsonRequest(URL, { subject: 'How do I add fractions?' }, { cookie }),
+      );
+    suggestMock.mockResolvedValueOnce({ teacher: 'math', by: 'jev' });
+    expect(await (await ask()).json()).toEqual({ teacher: 'math', ai: true });
+    suggestMock.mockResolvedValueOnce({ teacher: 'math', by: 'keywords' });
+    expect(await (await ask()).json()).toEqual({ teacher: 'math', ai: false });
   });
 
   it('refuses a visitor, and an account on a temporary password', async () => {

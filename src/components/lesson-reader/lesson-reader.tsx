@@ -17,6 +17,7 @@ import {
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome } from '@/lib/ai/types';
+import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import { CapDialog } from '@/components/cap-dialog';
 import { Icon } from '@/components/icons';
 import { PRIMARY, SECONDARY } from '@/components/modal';
@@ -596,6 +597,11 @@ export function LessonReader({
 
       {canSwitch && switchTo && (
         <div className='my-4 rounded-xl bg-[#fff6fa] px-4 py-3 text-sm text-[#523b47]'>
+          {/* Saved when the lesson was made: the AI chose this teacher. In
+              demo mode the demo router chose, and the page says no AI. */}
+          {suggestedTeacher !== undefined && !demoMode && (
+            <AiSuggestionBadge className='mb-2' />
+          )}
           <p>
             The <strong>{switchTo.name}</strong> teacher fits this subject. You
             can switch once, before your first question. The new teacher writes

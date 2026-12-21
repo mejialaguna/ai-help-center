@@ -7,6 +7,7 @@ import {
   HowSavingWorks,
   StartLessonForm,
 } from '@/components/start-lesson-form';
+import { env } from '@/env';
 import { requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
 import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
@@ -55,6 +56,7 @@ export default async function LearnPage(): Promise<ReactNode> {
             ...request,
             createdAt: request.createdAt.getTime(),
           }))}
+          demoMode={env.AI_PROVIDER === 'mock'}
         />
         <div className='mt-[26px] border-t border-line pt-[19px] text-sm leading-[1.7] text-dim'>
           <p>

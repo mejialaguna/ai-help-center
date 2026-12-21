@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import {
   Actions,
   ErrorLine,
@@ -183,10 +184,13 @@ export function RequestTeacher({
   teachers,
   requests,
   onUse,
+  demoMode = false,
 }: {
   teachers: TeacherCard[];
   requests: MyTeacherRequest[];
   onUse: (teacher: Teacher) => void;
+  /** No AI model is on: the demo review chose, so no AI badges. */
+  demoMode?: boolean;
 }): ReactNode {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -242,6 +246,10 @@ export function RequestTeacher({
                 name !== null;
               const line = (
                 <>
+                  {/* Only the AI review sends a request to a teacher. */}
+                  {request.status === 'redirected' && !demoMode && (
+                    <AiSuggestionBadge />
+                  )}
                   <span className='font-semibold text-[#46454f] [overflow-wrap:anywhere]'>
                     {request.type}:
                   </span>
@@ -296,6 +304,7 @@ export function RequestTeacher({
       {open && (
         <RequestDialog
           teachers={teachers}
+          demoMode={demoMode}
           onUse={(next) => {
             setOpen(false);
             onUse(next);
@@ -321,10 +330,12 @@ function RequestDialog({
   teachers,
   onUse,
   onClose,
+  demoMode,
 }: {
   teachers: TeacherCard[];
   onUse: (teacher: Teacher) => void;
   onClose: () => void;
+  demoMode: boolean;
 }): ReactNode {
   const [type, setType] = useState('');
   const [details, setDetails] = useState('');
@@ -375,6 +386,10 @@ function RequestDialog({
     >
       {answer ? (
         <div>
+          {/* A teacher to use: the AI review chose it. */}
+          {answer.teacher && !demoMode && (
+            <AiSuggestionBadge className='mb-3' />
+          )}
           <p role='status' className='leading-relaxed text-[#46454f]'>
             {answer.message}
           </p>

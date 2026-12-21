@@ -3,8 +3,16 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import { GENERAL, suggestTeacher } from '@/lib/ai/teachers';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
+
+/** A suggested teacher, and whether the AI chose it (not the keywords). */
+interface SuggestedPick {
+  subject: string;
+  teacher: Teacher;
+  ai: boolean;
+}
 
 /** How long the learner stops typing before the server is asked. */
 export const SUGGEST_DEBOUNCE_MS = 600;
@@ -32,10 +40,7 @@ export function TeacherSuggestion({
   onUse: (teacher: Teacher) => void;
 }): ReactNode {
   // The server's answer, for the subject it was given.
-  const [checked, setChecked] = useState<{
-    subject: string;
-    teacher: Teacher;
-  } | null>(null);
+  const [checked, setChecked] = useState<SuggestedPick | null>(null);
   useEffect(() => {
     const text = subject.trim();
     if (text.length < 2) {
@@ -54,13 +59,16 @@ export function TeacherSuggestion({
           if (!response.ok) {
             return;
           }
-          const body = (await response.json()) as { teacher?: unknown };
+          const body = (await response.json()) as {
+            teacher?: unknown;
+            ai?: unknown;
+          };
           const slug = body.teacher;
           if (
             typeof slug === 'string' &&
             (slug === GENERAL || teachers.some((card) => card.slug === slug))
           ) {
-            setChecked({ subject, teacher: slug });
+            setChecked({ subject, teacher: slug, ai: body.ai === true });
           }
         } catch {
           // Cancelled, offline, or a bad answer: the keywords stay.
@@ -76,15 +84,13 @@ export function TeacherSuggestion({
   // The suggestion on the button while it has keyboard focus. A late answer
   // from the server must not remove the button, or change its teacher,
   // under the learner's focus: it applies once focus leaves.
-  const [held, setHeld] = useState<{
-    subject: string;
-    teacher: Teacher;
-  } | null>(null);
-  const latest =
+  const [held, setHeld] = useState<SuggestedPick | null>(null);
+  const latest: SuggestedPick =
     checked?.subject === subject
-      ? checked.teacher
-      : suggestTeacher(subject, teachers);
-  const suggested = held?.subject === subject ? held.teacher : latest;
+      ? checked
+      : { subject, teacher: suggestTeacher(subject, teachers), ai: false };
+  const current = held?.subject === subject ? held : latest;
+  const suggested = current.teacher;
   const show = suggested !== GENERAL && suggested !== teacher;
   const nameOf = (slug: Teacher): string =>
     teachers.find((card) => card.slug === slug)?.name ?? slug;
@@ -96,14 +102,23 @@ export function TeacherSuggestion({
         <p className='sr-only'>The {nameOf(used)} teacher is picked.</p>
       )}
       {show && (
-        <p className='mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-[#fff6fa] px-4 py-3 text-sm text-[#523b47]'>
+        <p
+          // A new line when the AI's answer arrives, even for the same
+          // teacher: the live region then reads it whole ('AI suggestion.
+          // The Science teacher fits…'), not the badge alone. While the
+          // button has focus, `current` is held, so the key does not change
+          // under it.
+          key={current.ai ? 'ai' : 'keywords'}
+          className='mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-[#fff6fa] px-4 py-3 text-sm text-[#523b47]'
+        >
+          {current.ai && <AiSuggestionBadge />}
           <span>
             The <strong>{nameOf(suggested)}</strong> teacher fits this subject.
           </span>
           <button
             type='button'
             onFocus={() => {
-              setHeld({ subject, teacher: suggested });
+              setHeld(current);
             }}
             onBlur={() => {
               setHeld(null);

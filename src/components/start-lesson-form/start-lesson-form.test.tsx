@@ -226,10 +226,13 @@ describe('StartLessonForm', () => {
   describe('the suggestion from the server (Jev)', () => {
     const SUGGEST = '/api/teacher-suggestion';
 
-    /** Answers the suggestion calls with `teacher`, or with `status`. */
-    function serverSays(teacher: string, status = 200): void {
+    /**
+     * Answers the suggestion calls with `teacher`, or with `status`. `ai`:
+     * the AI chose (true), or the keyword rules did (false).
+     */
+    function serverSays(teacher: string, status = 200, ai = true): void {
       fetchMock.mockImplementation((url: string) =>
-        url === SUGGEST ? reply(status, { teacher }) : reply(500, {}),
+        url === SUGGEST ? reply(status, { teacher, ai }) : reply(500, {}),
       );
     }
 
@@ -275,6 +278,80 @@ describe('StartLessonForm', () => {
         await screen.findByRole('button', { name: 'Use the Reading teacher' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+    });
+
+    it("marks only the AI's suggestion with the AI badge", async () => {
+      serverSays('language');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      // The keywords' suggestion, at once: no badge.
+      expect(
+        screen.getByRole('button', { name: 'Use the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('AI suggestion')).not.toBeInTheDocument();
+      const before = screen.getByText(/teacher fits this subject/).closest('p');
+      await wait(SUGGEST_DEBOUNCE_MS);
+      const badge = await screen.findByText('AI suggestion');
+      // The same teacher, in a new line: the live region reads it whole,
+      // with the teacher's name, and not the badge alone.
+      const line = badge.closest('p');
+      expect(line).not.toBe(before);
+      expect(line).toHaveTextContent(
+        'AI suggestionThe Language teacher fits this subject.',
+      );
+    });
+
+    it('adds the AI badge under keyboard focus only once focus leaves', async () => {
+      serverSays('language');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      const button = screen.getByRole('button', {
+        name: 'Use the Language teacher',
+      });
+      act(() => {
+        button.focus();
+      });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      // Nothing moves under the learner's focus: no badge, same button.
+      expect(button).toHaveFocus();
+      expect(screen.queryByText('AI suggestion')).not.toBeInTheDocument();
+      await user.tab();
+      expect(await screen.findByText('AI suggestion')).toBeInTheDocument();
+    });
+
+    it('shows no AI badge when the keyword rules chose on the server', async () => {
+      serverSays('language', 200, false);
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      await user.type(
+        screen.getByLabelText('What would you like to learn?'),
+        'How do I say hello in Spanish?',
+      );
+      await wait(SUGGEST_DEBOUNCE_MS);
+      await waitFor(() => {
+        expect(suggestCalls()).toHaveLength(1);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        screen.getByRole('button', { name: 'Use the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('AI suggestion')).not.toBeInTheDocument();
     });
 
     it('takes away the keyword suggestion when the server finds no teacher', async () => {
@@ -690,6 +767,53 @@ describe('StartLessonForm while starting', () => {
 });
 
 describe('Request a teacher', () => {
+  it('shows no AI badge when the answer names no teacher to use', async () => {
+    fetchMock.mockReturnValue(
+      reply(201, { status: 'building', message: 'We are making it.' }),
+    );
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request a teacher' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Request a teacher' });
+    await userEvent.type(
+      screen.getByLabelText('Teacher or subject'),
+      'Pottery',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(
+      await within(dialog).findByText('We are making it.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText('AI suggestion')).not.toBeInTheDocument();
+  });
+
+  it('shows no AI badge in demo mode, where the demo review chose', async () => {
+    fetchMock.mockReturnValue(
+      reply(201, {
+        status: 'redirected',
+        message: 'We have reviewed your request.',
+        teacher: { slug: 'math', name: 'Math' },
+      }),
+    );
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} demoMode />);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Request a teacher' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Request a teacher' });
+    await userEvent.type(
+      screen.getByLabelText('Teacher or subject'),
+      'Algebra',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    expect(
+      await within(dialog).findByText('We have reviewed your request.'),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Use the Math teacher' }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText('AI suggestion')).not.toBeInTheDocument();
+  });
+
   it('asks for a subject, shows the answer, and picks a teacher that fits', async () => {
     fetchMock.mockReturnValue(
       reply(201, {
@@ -725,6 +849,8 @@ describe('Request a teacher', () => {
     expect(
       await within(dialog).findByText('We have reviewed your request.'),
     ).toHaveAttribute('role', 'status');
+    // The AI review chose the teacher.
+    expect(within(dialog).getByText('AI suggestion')).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole('button', { name: 'Use the Math teacher' }),
     );
@@ -893,6 +1019,29 @@ describe('Request a teacher', () => {
     });
     afterEach(() => {
       jest.useRealTimers();
+    });
+
+    it('marks the AI review\'s "can already help" line with the AI badge, but not in demo mode', () => {
+      const { unmount } = render(
+        <StartLessonForm teachers={teachers} requests={requests} />,
+      );
+      const items = within(
+        screen.getByRole('region', { name: 'Your teacher requests' }),
+      ).getAllByRole('listitem');
+      const fits = items.find((item) => /Fractions/.test(item.textContent));
+      const ready = items.find((item) => /Music/.test(item.textContent));
+      // Only a 'redirected' request: the AI review chose that teacher. A
+      // new teacher that is 'live' may have been approved by a person.
+      expect(fits).toHaveTextContent('AI suggestion');
+      expect(ready).not.toHaveTextContent('AI suggestion');
+      unmount();
+
+      render(
+        <StartLessonForm teachers={teachers} requests={requests} demoMode />,
+      );
+      expect(
+        screen.getByRole('region', { name: 'Your teacher requests' }),
+      ).not.toHaveTextContent('AI suggestion');
     });
 
     it('shows "ready" and "can already help" once, for 5 seconds', () => {
