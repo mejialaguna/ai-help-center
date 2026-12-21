@@ -171,6 +171,34 @@ export async function consumeAiRequest(
 }
 
 /**
+ * Holds `holdUsd` against the person's dollar allowance, with no request
+ * counted: for small background calls, such as the teacher suggestion while
+ * a learner types, that must not use up their lessons. Same steps as
+ * consumeAiRequest: the hold goes up first and is checked after, in one
+ * statement each, and a refused hold is given back. `heldUsd` is what the
+ * caller must correct with chargePerson. Admins have no allowance.
+ */
+export async function holdPersonSpend(
+  db: Db,
+  identity: Identity,
+  day: string,
+  holdUsd: number,
+): Promise<{ allowed: boolean; heldUsd: number }> {
+  const caps = capsFor(identity);
+  if (caps.budgetMicro === null) {
+    return { allowed: true, heldUsd: 0 };
+  }
+  const holdMicro = Math.max(0, Math.round(holdUsd * MICRO));
+  const spentBefore =
+    (await addToAll(db, caps.spendKeys, day, holdMicro)) - holdMicro;
+  if (spentBefore >= caps.budgetMicro) {
+    await addToAll(db, caps.spendKeys, day, -holdMicro);
+    return { allowed: false, heldUsd: 0 };
+  }
+  return { allowed: true, heldUsd: holdMicro / MICRO };
+}
+
+/**
  * Adds to (or, with a negative amount, takes from) what this person spent
  * today, never below zero. Admins are not counted.
  */

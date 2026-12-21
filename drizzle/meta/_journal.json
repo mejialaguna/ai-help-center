@@ -99,6 +99,13 @@
       "when": 1797872270577,
       "tag": "0013_teachers",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797886716894,
+      "tag": "0014_lesson_suggested_teacher",
+      "breakpoints": true
     }
   ]
 }

@@ -769,6 +769,8 @@ describe('LessonReader', () => {
       expect(screen.getByText(/teacher fits this subject/)).toHaveTextContent(
         'The Science teacher fits this subject.',
       );
+      // No pick was saved: the keyword rules chose, so no AI badge.
+      expect(screen.queryByText('AI suggestion')).not.toBeInTheDocument();
 
       await userEvent.click(
         screen.getByRole('button', { name: 'Switch to the Science teacher' }),
@@ -794,6 +796,61 @@ describe('LessonReader', () => {
       expect(
         screen.getByText(/Your teacher is fixed for this session\./),
       ).toBeInTheDocument();
+    });
+
+    it('offers the teacher saved with the lesson, over the keywords', () => {
+      const { unmount } = render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          teacher='general'
+          suggestedTeacher='language'
+          teachers={BUILT_IN_TEACHERS}
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.getByRole('button', { name: 'Switch to the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Switch to the Science teacher' }),
+      ).not.toBeInTheDocument();
+      // The AI chose it when the lesson was made.
+      expect(screen.getByText('AI suggestion')).toBeInTheDocument();
+      unmount();
+
+      // Demo mode: the demo router chose, and the page says no AI.
+      const demo = render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          teacher='general'
+          suggestedTeacher='language'
+          teachers={BUILT_IN_TEACHERS}
+          history={[lessonTurn]}
+          demoMode
+        />,
+      );
+      expect(
+        screen.getByRole('button', { name: 'Switch to the Language teacher' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText('AI suggestion')).not.toBeInTheDocument();
+      demo.unmount();
+
+      // Saved: no teacher fits. The keywords' Science is not offered.
+      render(
+        <LessonReader
+          slug='tides-abc'
+          subject='How do tides work?'
+          teacher='general'
+          suggestedTeacher='general'
+          teachers={BUILT_IN_TEACHERS}
+          history={[lessonTurn]}
+        />,
+      );
+      expect(
+        screen.queryByRole('button', { name: /^Switch to the/ }),
+      ).not.toBeInTheDocument();
     });
 
     it('offers no switch to a subject teacher, or after a follow-up', () => {

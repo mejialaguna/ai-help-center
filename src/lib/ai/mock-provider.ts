@@ -1,7 +1,7 @@
 import { BUILT_IN_TEACHERS } from './built-in-teachers';
 import { ABSTAIN_SENTENCE } from './prompts';
 import { GENERAL, OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
-import { isLessonTask } from './types';
+import { isLessonTask, NO_TEACHER } from './types';
 
 import type { Quiz } from './quiz';
 import type {
@@ -12,6 +12,8 @@ import type {
   LessonTask,
   ProviderOptions,
   ProviderResult,
+  RouteAnswer,
+  TeacherRouteTask,
   TeacherTask,
 } from './types';
 
@@ -209,6 +211,25 @@ function reviewTeacher(task: TeacherTask & { kind: 'teacher_review' }): string {
   });
 }
 
+/**
+ * Demo mode's router: the same word lists as the demo review, as
+ * probabilities. It sends the learner to a teacher, or declines, before the
+ * review, the way Jev does with a clear request.
+ */
+function routeTeacher(task: TeacherRouteTask): string {
+  const asked = `${task.request.type} ${task.request.details}`;
+  const fits = suggestTeacher(asked, task.teachers);
+  const answer: RouteAnswer = {
+    teacher: fits === GENERAL ? NO_TEACHER : fits,
+    teacherProbability: 0.95,
+    fits: fits === GENERAL ? 0.05 : 0.95,
+    harmful: HARMFUL.test(asked) ? 0.98 : 0.02,
+    delicate: DELICATE.test(asked) ? 0.9 : 0.05,
+    advanced: 0.05,
+  };
+  return JSON.stringify(answer);
+}
+
 /** Demo mode's new teacher: a plain profile built from the plan. */
 function buildTeacher(task: TeacherTask & { kind: 'teacher_build' }): string {
   const { name, notes } = task.spec;
@@ -266,15 +287,17 @@ export function createMockProvider(config: {
     name: 'mock',
     async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
       const { text, citations } =
-        task.kind === 'teacher_review'
-          ? { text: reviewTeacher(task), citations: [] }
-          : task.kind === 'teacher_build'
-            ? { text: buildTeacher(task), citations: [] }
-            : isLessonTask(task)
-              ? { text: teach(task), citations: [] }
-              : task.kind === 'summary'
-                ? summarize(task)
-                : answer(task);
+        task.kind === 'teacher_route'
+          ? { text: routeTeacher(task), citations: [] }
+          : task.kind === 'teacher_review'
+            ? { text: reviewTeacher(task), citations: [] }
+            : task.kind === 'teacher_build'
+              ? { text: buildTeacher(task), citations: [] }
+              : isLessonTask(task)
+                ? { text: teach(task), citations: [] }
+                : task.kind === 'summary'
+                  ? summarize(task)
+                  : answer(task);
 
       for (const chunk of text.match(/\S+\s*/g) ?? []) {
         // An 'abort' listener never fires on a signal that is already

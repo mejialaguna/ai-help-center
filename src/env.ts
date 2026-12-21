@@ -37,6 +37,11 @@ const schema = z.object({
   // teachers the site has, and the strongest model writes a new teacher.
   AI_TEACHER_REVIEW_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   AI_TEACHER_BUILD_MODEL: z.string().min(1).default('claude-fable-5-2'),
+  // Before the review, Jev (TypeSafe) answers fast and cheap whether a
+  // teacher the site has fits, and whether the request is harmful or needs
+  // a person. Unset key, or a failed call: the review alone decides.
+  AI_TEACHER_ROUTE_MODEL: z.string().min(1).default('jev-1.16.0'),
+  TYPESAFE_API_KEY: optional(z.string().min(1)),
   // New teachers a day, for the whole site and for one learner's requests.
   TEACHER_BUILDS_PER_DAY: z.coerce.number().int().nonnegative().default(10),
   TEACHER_REQUESTS_PER_USER_PER_DAY: z.coerce
@@ -44,6 +49,12 @@ const schema = z.object({
     .int()
     .positive()
     .default(3),
+  // An admin's own teacher requests a day, in place of the learner's cap.
+  TEACHER_REQUESTS_PER_ADMIN_PER_DAY: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10),
   AI_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(10),
   // Notices to the admins a day, for the whole site: a seat or password
   // request, a teacher request to approve. Past it the request still waits

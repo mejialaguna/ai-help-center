@@ -18,12 +18,29 @@ import {
   listTeacherRecords,
   updateTeacher,
 } from '@/lib/teachers/store';
+import { forgetSuggestions, suggestTeacherFor } from '@/lib/teachers/suggest';
+import type * as SuggestModule from '@/lib/teachers/suggest';
 import { teacherFieldsSchema } from '@/lib/teachers/validate';
 import type { TeacherFields } from '@/lib/teachers/validate';
 import type { AiStreamEvent } from '@/lib/ai/types';
 
 import { POST as askAi } from '../ai/route';
 import { GET, POST } from './route';
+
+// The real suggestion (the demo router); a test can swap one answer.
+jest.mock('@/lib/teachers/suggest', () => {
+  const actual = jest.requireActual<typeof SuggestModule>(
+    '@/lib/teachers/suggest',
+  );
+  return { ...actual, suggestTeacherFor: jest.fn(actual.suggestTeacherFor) };
+});
+const suggestMock = jest.mocked(suggestTeacherFor);
+
+// The remembered router answers live in the module: each test starts empty,
+// so no test gets an answer another test's subject left behind.
+beforeEach(() => {
+  forgetSuggestions();
+});
 
 // The route handler runs in process. Text sessions need no network. The URL
 // tests use addresses the guard blocks before any connection.
@@ -416,6 +433,92 @@ describe('POST /api/sessions', () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ code: 'teacher_changed' });
     });
+  });
+
+  it("saves Jev's teacher with a General AI lesson, for its one switch", async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'jev-pick@example.com');
+    const owner: Owner = { kind: 'user', userId: user.id };
+    suggestMock.mockClear();
+    // The keywords would say Science.
+    suggestMock.mockResolvedValueOnce({ teacher: 'language', by: 'jev' });
+    const general = await post(
+      { type: 'lesson', subject: 'How does photosynthesis work?' },
+      { cookie },
+    );
+    const { slug } = (await general.json()) as { slug: string };
+    expect((await getSession(db, slug, owner))?.suggestedTeacher).toBe(
+      'language',
+    );
+    expect(suggestMock).toHaveBeenCalledWith(
+      expect.anything(),
+      'How does photosynthesis work?',
+      expect.any(Array),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    // A subject teacher's lesson asks for none and keeps none.
+    suggestMock.mockClear();
+    const science = await post(
+      { type: 'lesson', subject: 'Tides', teacher: 'science' },
+      { cookie },
+    );
+    const scienceSlug = ((await science.json()) as { slug: string }).slug;
+    expect(suggestMock).not.toHaveBeenCalled();
+    expect(
+      (await getSession(db, scienceSlug, owner))?.suggestedTeacher,
+    ).toBeUndefined();
+
+    // A failed suggestion does not stop the lesson; none is saved.
+    jest.spyOn(console, 'error').mockImplementationOnce(() => {});
+    suggestMock.mockRejectedValueOnce(new Error('router down'));
+    const failed = await post({ type: 'lesson', subject: 'Tides' }, { cookie });
+    expect(failed.status).toBe(201);
+    const failedSlug = ((await failed.json()) as { slug: string }).slug;
+    expect(
+      (await getSession(db, failedSlug, owner))?.suggestedTeacher,
+    ).toBeUndefined();
+
+    // A keywords answer (Jev not sure, or no router) saves none: the
+    // keywords decide later, on the page and on the server alike.
+    suggestMock.mockResolvedValueOnce({ teacher: 'science', by: 'keywords' });
+    const unsure = await post({ type: 'lesson', subject: 'Tides' }, { cookie });
+    const unsureSlug = ((await unsure.json()) as { slug: string }).slug;
+    expect(
+      (await getSession(db, unsureSlug, owner))?.suggestedTeacher,
+    ).toBeUndefined();
+  });
+
+  it('waits at most 3 seconds for the teacher pick, then saves the lesson with none', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'slow-jev@example.com');
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = jest
+      .spyOn(AbortSignal, 'timeout')
+      // The 3 s wait, made short so the test does not wait.
+      .mockImplementationOnce(() => realTimeout(10));
+    // A router that never answers: it settles only when the call is ended,
+    // with the keywords' answer, as suggestTeacherFor does.
+    suggestMock.mockImplementationOnce(
+      (_db, _subject, _teachers, { signal }) =>
+        new Promise((resolve) => {
+          signal?.addEventListener('abort', () =>
+            resolve({ teacher: 'science', by: 'keywords' }),
+          );
+        }),
+    );
+    const response = await post(
+      { type: 'lesson', subject: 'Tides' },
+      { cookie },
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(3_000);
+    timeoutSpy.mockRestore();
+    expect(response.status).toBe(201);
+    const { slug } = (await response.json()) as { slug: string };
+    expect(
+      (await getSession(db, slug, { kind: 'user', userId: user.id }))
+        ?.suggestedTeacher,
+    ).toBeUndefined();
   });
 
   it('saves a lesson with a teacher that is only in the database', async () => {

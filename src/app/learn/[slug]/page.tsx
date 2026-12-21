@@ -127,6 +127,10 @@ export default async function LessonPage({
       // The stored name, which the server compares; an unknown one shows
       // and teaches as General AI.
       teacher={found.teacher}
+      // The one switch's teacher, saved when the lesson was made.
+      {...(session.suggestedTeacher
+        ? { suggestedTeacher: session.suggestedTeacher }
+        : {})}
       teachers={teachers}
       history={history}
       notice={<SourceLine {...found} />}

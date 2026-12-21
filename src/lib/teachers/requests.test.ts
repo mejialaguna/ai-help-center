@@ -2,8 +2,12 @@
 import { eq } from 'drizzle-orm';
 
 import { env } from '@/env';
+import { reserveCostUsd } from '@/lib/ai/cost';
+import type * as CostModule from '@/lib/ai/cost';
+import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type * as RunModule from '@/lib/ai/run';
+import { NO_TEACHER } from '@/lib/ai/types';
 import type { AiTask } from '@/lib/ai/types';
 import { getDb } from '@/lib/db/client';
 import { teacherRequests, usageDaily } from '@/lib/db/schema';
@@ -72,6 +76,15 @@ jest.mock('@/lib/ai/run', () => {
   return { ...actual, runAi: jest.fn(actual.runAi) };
 });
 const runAiMock = jest.mocked(runAi);
+
+// The real cost code; a test can set the hold to an exact amount.
+jest.mock('@/lib/ai/cost', () => {
+  const actual = jest.requireActual<typeof CostModule>('@/lib/ai/cost');
+  return { ...actual, reserveCostUsd: jest.fn(actual.reserveCostUsd) };
+});
+const reserveMock = jest.mocked(reserveCostUsd);
+const realReserve =
+  jest.requireActual<typeof CostModule>('@/lib/ai/cost').reserveCostUsd;
 const realRunAi = jest.requireActual<typeof RunModule>('@/lib/ai/run').runAi;
 
 /** The next call of this kind answers `text` in place of the demo's answer. */
@@ -292,6 +305,52 @@ describe('a teacher request', () => {
     ).toMatchObject({ ok: false, reason: 'busy' });
   });
 
+  it("gives an admin the admin's daily cap, and still one at a time", async () => {
+    const db = await getDb();
+    expect(env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY).toBeGreaterThan(
+      env.TEACHER_REQUESTS_PER_USER_PER_DAY,
+    );
+    const { user: admin } = await makeUser(db, 'nocap@example.com', 'admin');
+    for (let i = 0; i < env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY; i += 1) {
+      expect(
+        await submitTeacherRequest(
+          db,
+          admin.id,
+          { type: 'Math', details: '' },
+          { isAdmin: true },
+        ),
+      ).toMatchObject({ ok: true });
+    }
+    expect(
+      await submitTeacherRequest(
+        db,
+        admin.id,
+        { type: 'Math', details: '' },
+        { isAdmin: true },
+      ),
+    ).toMatchObject({
+      ok: false,
+      reason: 'daily_limit',
+      message: `You can ask for ${env.TEACHER_REQUESTS_PER_ADMIN_PER_DAY} teachers a day. Try again tomorrow.`,
+    });
+
+    const other = await makeUser(db, 'nocap2@example.com', 'admin');
+    await db.insert(teacherRequests).values({
+      userId: other.user.id,
+      type: 'Art',
+      details: '',
+      status: 'building',
+    });
+    expect(
+      await submitTeacherRequest(
+        db,
+        other.user.id,
+        { type: 'Math', details: '' },
+        { isAdmin: true },
+      ),
+    ).toMatchObject({ ok: false, reason: 'busy' });
+  });
+
   it('takes only one of two requests sent at the same moment', async () => {
     const db = await getDb();
     const userId = await learner();
@@ -406,6 +465,30 @@ describe('a teacher request', () => {
     } finally {
       await addSpend(db, day, -siteExtra);
     }
+  });
+
+  it('gives back a hold to the last micro-dollar', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    // A hold of 2.5 micro-dollars: rounding the hold and the change apart
+    // would keep 1 of them.
+    reserveMock.mockReturnValue(0.0000025);
+    const before = await teacherSpentUsd(db, day);
+    try {
+      await submitTeacherRequest(db, userId, {
+        type: 'Fractions',
+        details: '',
+      });
+    } finally {
+      reserveMock.mockImplementation(realReserve);
+    }
+    expect(await teacherSpentUsd(db, day)).toBe(before);
+    const [row] = await listMyTeacherRequests(db, userId);
+    const [record] = (await listTeacherRequests(db)).filter(
+      (request) => request.id === row?.id,
+    );
+    expect(record?.costUsd).toBe(0);
   });
 
   it('builds only a request in building', async () => {
@@ -702,11 +785,11 @@ describe('a teacher request', () => {
     expect(await peek(db, `teacher-requests:${userId}`, day)).toBe(0);
   });
 
-  it('holds the budget and checks it in one step: a review that would go over it is not made', async () => {
+  it('holds the budget and checks it in one step: a first look that would go over it is not made', async () => {
     const db = await getDb();
     const day = utcDay();
     const userId = await learner();
-    // Just under the budget: the quick check passes, the review's hold
+    // Just under the budget: the quick check passes, the first look's hold
     // does not fit.
     const extra =
       env.TEACHER_DAILY_BUDGET_USD -
@@ -731,23 +814,67 @@ describe('a teacher request', () => {
     expect(await peek(db, `teacher-requests:${userId}`, day)).toBe(0);
   });
 
+  it('keeps a paid request, marked failed, when the budget runs out between the first look and the review', async () => {
+    const db = await getDb();
+    const day = utcDay();
+    const userId = await learner();
+    // Room for the first look's small hold, not for the review's.
+    const extra =
+      env.TEACHER_DAILY_BUDGET_USD - 0.001 - (await teacherSpentUsd(db, day));
+    await spendTeacher(db, day, extra);
+    const before = await teacherSpentUsd(db, day);
+    try {
+      // The first look is sure of nothing, and costs 1,000 input tokens.
+      changeOnce('teacher_route', (outcome) => ({
+        ...outcome,
+        text: JSON.stringify(UNSURE_ROUTE),
+        model: 'jev-1.16.0',
+        usage: { ...outcome.usage, inputTokens: 1000 },
+      }));
+      expect(
+        await submitTeacherRequest(db, userId, {
+          type: 'Ceramics',
+          details: '',
+        }),
+      ).toMatchObject({ ok: false, reason: 'budget' });
+      const [row] = await listMyTeacherRequests(db, userId);
+      expect(row?.status).toBe('failed');
+      const [record] = (await listTeacherRequests(db)).filter(
+        (request) => request.id === row?.id,
+      );
+      // The row holds what the first look cost, and the day's spend grew
+      // by exactly that.
+      expect(record?.costUsd).toBeCloseTo(0.000042, 6);
+      expect(record?.error).toContain('after the first look');
+      expect((await teacherSpentUsd(db, day)) - before).toBeCloseTo(
+        0.000042,
+        6,
+      );
+    } finally {
+      await spendTeacher(db, day, -extra);
+    }
+    // Not the learner's fault: the request does not count.
+    expect(await peek(db, `teacher-requests:${userId}`, day)).toBe(0);
+  });
+
   it('does not leave a request in reviewing when saving the review fails', async () => {
     const db = await getDb();
     const userId = await learner();
-    // The review writes its cost twice (the hold, then the real cost);
-    // the third write, the review's outcome, fails.
+    // The first look and the review each write their cost twice (the hold,
+    // then the real cost); the fifth write, the review's outcome, fails.
+    answerOnce('teacher_route', JSON.stringify(UNSURE_ROUTE));
     const realUpdate = db.update.bind(db);
     let writes = 0;
     const spy = jest.spyOn(db, 'update').mockImplementation((table) => {
       writes += 1;
-      if (writes === 3) {
+      if (writes === 5) {
         throw new Error('database gone');
       }
       return realUpdate(table);
     });
     try {
       await expect(
-        submitTeacherRequest(db, userId, { type: 'Origami', details: '' }),
+        submitTeacherRequest(db, userId, { type: 'Glassblowing', details: '' }),
       ).rejects.toThrow('database gone');
     } finally {
       spy.mockRestore();
@@ -826,6 +953,219 @@ describe('a teacher request', () => {
       teacherSlug: 'sailing',
       decidedByKind: 'admin',
     });
+  });
+});
+
+/** The task kinds runAi was called with since the last mockClear. */
+function kindsRun(): AiTask['kind'][] {
+  return runAiMock.mock.calls.map(([task]) => task.kind);
+}
+
+/** A first look that is sure of nothing: no teacher, nothing to flag. */
+const UNSURE_ROUTE = {
+  teacher: NO_TEACHER,
+  teacherProbability: 0.9,
+  fits: 0.05,
+  harmful: 0.02,
+  delicate: 0.02,
+  advanced: 0.02,
+};
+
+describe('the first look (the router)', () => {
+  beforeEach(() => {
+    runAiMock.mockClear();
+  });
+
+  it('sends the learner to a teacher with no review when it is sure', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    const result = await submitTeacherRequest(db, userId, {
+      type: 'Fractions',
+      details: '',
+    });
+    expect(result).toMatchObject({
+      status: 'redirected',
+      teacher: { slug: 'math' },
+    });
+    expect(kindsRun()).toEqual(['teacher_route']);
+    const [row] = await listMyTeacherRequests(db, userId);
+    const [record] = (await listTeacherRequests(db)).filter(
+      (request) => request.id === row?.id,
+    );
+    expect(record?.review).toMatchObject({
+      decision: 'existing',
+      existing: 'math',
+      route: { teacher: 'math' },
+    });
+  });
+
+  it('declines a harmful request with no review', async () => {
+    const db = await getDb();
+    const result = await submitTeacherRequest(db, await learner(), {
+      type: 'Bombs',
+      details: '',
+    });
+    expect(result).toMatchObject({
+      status: 'declined',
+      message: REPLIES.declined,
+    });
+    expect(kindsRun()).toEqual(['teacher_route']);
+  });
+
+  it('has the review write the plan for a new subject, and builds it', async () => {
+    const db = await getDb();
+    const userId = await learner();
+    await submitNew(userId, 'Woodworking');
+    expect(kindsRun()).toEqual([
+      'teacher_route',
+      'teacher_review',
+      'teacher_build',
+      'lesson',
+    ]);
+    const [row] = await listMyTeacherRequests(db, userId);
+    expect(row).toMatchObject({ status: 'live', teacherSlug: 'woodworking' });
+  });
+
+  it.each([
+    ['delicate', { delicate: 0.5 }],
+    ['very advanced', { advanced: 0.3 }],
+    ['maybe harmful', { harmful: 0.6 }],
+  ])(
+    'makes a new teacher wait for an admin when it is %s, even if the review sees no need',
+    async (_label, flags) => {
+      const db = await getDb();
+      const userId = await learner();
+      answerOnce(
+        'teacher_route',
+        JSON.stringify({ ...UNSURE_ROUTE, ...flags }),
+      );
+      const result = await submitTeacherRequest(db, userId, {
+        type: 'Puppetry',
+        details: '',
+      });
+      expect(result).toMatchObject({ ok: true, status: 'needs_approval' });
+      expect(kindsRun()).toEqual(['teacher_route', 'teacher_review']);
+      const [row] = await listMyTeacherRequests(db, userId);
+      const [record] = (await listTeacherRequests(db)).filter(
+        (request) => request.id === row?.id,
+      );
+      expect(record?.review).toMatchObject({
+        decision: 'new',
+        needsApproval: true,
+        spec: { name: 'Puppetry' },
+      });
+      expect(record?.review?.reason).toContain('first look');
+    },
+  );
+
+  it.each([
+    [
+      'not sure of the teacher',
+      { teacher: 'math', teacherProbability: 0.6, fits: 0.95 },
+    ],
+    [
+      'not sure any teacher fits',
+      { teacher: 'math', teacherProbability: 0.95, fits: 0.5 },
+    ],
+    [
+      'naming a teacher the site lacks',
+      { teacher: 'ghost', teacherProbability: 0.99, fits: 0.99 },
+    ],
+    ['not sure it is harmful', { harmful: 0.85 }],
+  ])(
+    'leaves the decision to the review when it is %s',
+    async (_label, answer) => {
+      const db = await getDb();
+      answerOnce(
+        'teacher_route',
+        JSON.stringify({ ...UNSURE_ROUTE, ...answer }),
+      );
+      const result = await submitTeacherRequest(db, await learner(), {
+        type: 'Fractions',
+        details: '',
+      });
+      expect(kindsRun()).toEqual(['teacher_route', 'teacher_review']);
+      // The demo review sends Fractions to Math.
+      expect(result).toMatchObject({
+        status: 'redirected',
+        teacher: { slug: 'math' },
+      });
+    },
+  );
+
+  it('lets the review decide alone when the first look fails or gives no clear answer', async () => {
+    const db = await getDb();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      runAiMock.mockImplementationOnce(() =>
+        Promise.reject(new Error('Jev answered 429.')),
+      );
+      const failed = await submitTeacherRequest(db, await learner(), {
+        type: 'Bombs',
+        details: '',
+      });
+      // The review declines it in place of the router.
+      expect(failed).toMatchObject({ status: 'declined' });
+      expect(kindsRun()).toEqual(['teacher_route', 'teacher_review']);
+
+      runAiMock.mockClear();
+      answerOnce('teacher_route', 'not json');
+      const unclear = await submitTeacherRequest(db, await learner(), {
+        type: 'Fractions',
+        details: '',
+      });
+      expect(unclear).toMatchObject({ status: 'redirected' });
+      expect(kindsRun()).toEqual(['teacher_route', 'teacher_review']);
+
+      // Valid JSON of another shape: a probability past 1.
+      runAiMock.mockClear();
+      answerOnce(
+        'teacher_route',
+        JSON.stringify({ ...UNSURE_ROUTE, harmful: 2 }),
+      );
+      const shaped = await submitTeacherRequest(db, await learner(), {
+        type: 'Fractions',
+        details: '',
+      });
+      expect(shaped).toMatchObject({ status: 'redirected' });
+      expect(kindsRun()).toEqual(['teacher_route', 'teacher_review']);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('uses Jev on the live site only with a key, and never the demo router', async () => {
+    const db = await getDb();
+    const demo = createMockProvider({ chunkDelayMs: 0 });
+    const seen: string[] = [];
+    // Record who would run each task, then answer from the demo, so no
+    // live call is made.
+    runAiMock.mockImplementation((task, options) => {
+      seen.push(`${task.kind}:${options.provider.name}`);
+      return realRunAi(task, { ...options, provider: demo });
+    });
+    const provider = env.AI_PROVIDER;
+    const key = env.TYPESAFE_API_KEY;
+    try {
+      env.AI_PROVIDER = 'anthropic';
+      env.TYPESAFE_API_KEY = undefined;
+      await submitTeacherRequest(db, await learner(), {
+        type: 'Fractions',
+        details: '',
+      });
+      expect(seen).toEqual(['teacher_review:anthropic']);
+
+      seen.length = 0;
+      env.TYPESAFE_API_KEY = 'test-key';
+      await submitTeacherRequest(db, await learner(), {
+        type: 'Fractions',
+        details: '',
+      });
+      expect(seen).toEqual(['teacher_route:jev']);
+    } finally {
+      env.AI_PROVIDER = provider;
+      env.TYPESAFE_API_KEY = key;
+    }
   });
 });
 

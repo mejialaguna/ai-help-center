@@ -1,6 +1,6 @@
 import { desc, eq, inArray } from 'drizzle-orm';
 
-import type { TeacherSpec } from '@/lib/ai/types';
+import type { RouteAnswer, TeacherSpec } from '@/lib/ai/types';
 import type { Db } from '@/lib/db/client';
 import { teacherRequests, users } from '@/lib/db/schema';
 
@@ -41,6 +41,8 @@ export interface ReviewRecord {
   needsApproval: boolean;
   /** Why an admin must approve it. */
   reason?: string;
+  /** The router's first look, when it ran. */
+  route?: RouteAnswer;
 }
 
 /** A request as the admin page shows it. */

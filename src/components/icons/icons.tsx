@@ -144,6 +144,14 @@ const PATHS = {
       d='M9 2Q10 11 18 12Q10 13 9 22Q8 13 0 12Q8 11 9 2ZM19 0Q19 5 24 6Q19 7 19 12Q18 7 14 6Q18 5 19 0ZM19 15Q19 18 22 19Q19 20 19 23Q18 20 15 19Q18 18 19 15Z'
     />
   ),
+  // A robot's head: marks a pick the AI made (AiSuggestionBadge).
+  robot: (
+    <>
+      <rect x='4' y='8' width='16' height='12' rx='3' />
+      <circle cx='12' cy='3.5' r='1.5' />
+      <path d='M12 5v3M9 13v1M15 13v1M9.5 17h5M1.5 13v3M22.5 13v3' />
+    </>
+  ),
   geometry: <path d='M2 2v20h20L2 2Zm5 10v5h5l-5-5Zm3-9h12l-5 5m2 2 3 3' />,
   integral: (
     <path d='M15 3c-2.3-2.5-5.2-1-5.8 2.2L6.8 19c-.5 3.2-3 4-5 2.4M13 9c3.5-3 4.4 9.6 8 6M13 15c2.5 2 5-8 8-6' />

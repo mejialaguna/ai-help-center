@@ -134,36 +134,39 @@ URL does not work. Leave it unset for the local database.
 
 ### Every setting
 
-| Variable                            | Default             | What it does                                 |
-| ----------------------------------- | ------------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_APP_URL`               | localhost:3000      | Public site address, used in emails          |
-| `AI_PROVIDER`                       | `mock`              | `mock` (free, no key) or `anthropic`         |
-| `AI_MODEL`                          | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
-| `AI_DEMO_MODEL`                     | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
-| `AI_LEARN_MODEL`                    | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
-| `AI_TEACHER_REVIEW_MODEL`           | `claude-haiku-5-5`  | Reviews a "Request a teacher" request        |
-| `AI_TEACHER_BUILD_MODEL`            | `claude-fable-5-2`  | Writes a new teacher                         |
-| `TEACHER_BUILDS_PER_DAY`            | `10`                | New teachers a day for the whole site        |
-| `TEACHER_REQUESTS_PER_USER_PER_DAY` | `3`                 | Teacher requests a day for one learner       |
-| `AI_RATE_LIMIT_PER_MINUTE`          | `10`                | AI requests allowed per visitor per minute   |
-| `ANTHROPIC_API_KEY`                 | none                | Read by the SDK. Needed only for `anthropic` |
-| `ANON_DAILY_LIMIT`                  | `10`                | AI requests per day for a visitor            |
-| `USER_DAILY_LIMIT`                  | `100`               | AI requests per day for a signed-in user     |
-| `ANON_DAILY_BUDGET_USD`             | `1`                 | AI spend per day for a visitor               |
-| `USER_DAILY_BUDGET_USD`             | `2`                 | Default AI spend per day for a user          |
-| `DAILY_BUDGET_USD`                  | `2`                 | Site-wide AI spend per day before demo mode  |
-| `TEACHER_DAILY_BUDGET_USD`          | `2`                 | Spend per day on making teachers             |
-| `DATABASE_URL`                      | none                | Postgres (Neon). Unset: local PGlite         |
-| `IP_HASH_SECRET`                    | none                | Key for IP hashes. Required in production    |
-| `ADMIN_EMAILS`                      | none                | Who gets an email about a request to approve |
-| `ADMIN_EMAILS_PER_DAY`              | `10`                | Emails to the admins a day, whole site       |
-| `SMTP_HOST`                         | none                | Mail server for emails. Optional             |
-| `SMTP_PORT`                         | `465`               | `465` (TLS) or `587` (STARTTLS)              |
-| `SMTP_USER`                         | none                | Mailbox address that sends the emails        |
-| `SMTP_PASSWORD`                     | none                | App password for that mailbox                |
-| `EMAIL_FROM`                        | `SMTP_USER`         | From line for emails. Optional               |
-| `TURNSTILE_SECRET_KEY`              | none                | Bot check on the request form. Optional      |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`    | none                | The bot check's public key. Optional         |
+| Variable                             | Default             | What it does                                 |
+| ------------------------------------ | ------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_APP_URL`                | localhost:3000      | Public site address, used in emails          |
+| `AI_PROVIDER`                        | `mock`              | `mock` (free, no key) or `anthropic`         |
+| `AI_MODEL`                           | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
+| `AI_DEMO_MODEL`                      | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
+| `AI_LEARN_MODEL`                     | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
+| `AI_TEACHER_REVIEW_MODEL`            | `claude-haiku-5-5`  | Reviews a "Request a teacher" request        |
+| `AI_TEACHER_BUILD_MODEL`             | `claude-fable-5-2`  | Writes a new teacher                         |
+| `AI_TEACHER_ROUTE_MODEL`             | `jev-1.16.0`        | First look at a teacher request (TypeSafe)   |
+| `TYPESAFE_API_KEY`                   | none                | Jev key. Unset: the review alone decides     |
+| `TEACHER_BUILDS_PER_DAY`             | `10`                | New teachers a day for the whole site        |
+| `TEACHER_REQUESTS_PER_USER_PER_DAY`  | `3`                 | Teacher requests a day for one learner       |
+| `TEACHER_REQUESTS_PER_ADMIN_PER_DAY` | `10`                | Teacher requests a day for one admin         |
+| `AI_RATE_LIMIT_PER_MINUTE`           | `10`                | AI requests allowed per visitor per minute   |
+| `ANTHROPIC_API_KEY`                  | none                | Read by the SDK. Needed only for `anthropic` |
+| `ANON_DAILY_LIMIT`                   | `10`                | AI requests per day for a visitor            |
+| `USER_DAILY_LIMIT`                   | `100`               | AI requests per day for a signed-in user     |
+| `ANON_DAILY_BUDGET_USD`              | `1`                 | AI spend per day for a visitor               |
+| `USER_DAILY_BUDGET_USD`              | `2`                 | Default AI spend per day for a user          |
+| `DAILY_BUDGET_USD`                   | `2`                 | Site-wide AI spend per day before demo mode  |
+| `TEACHER_DAILY_BUDGET_USD`           | `2`                 | Spend per day on making teachers             |
+| `DATABASE_URL`                       | none                | Postgres (Neon). Unset: local PGlite         |
+| `IP_HASH_SECRET`                     | none                | Key for IP hashes. Required in production    |
+| `ADMIN_EMAILS`                       | none                | Who gets an email about a request to approve |
+| `ADMIN_EMAILS_PER_DAY`               | `10`                | Emails to the admins a day, whole site       |
+| `SMTP_HOST`                          | none                | Mail server for emails. Optional             |
+| `SMTP_PORT`                          | `465`               | `465` (TLS) or `587` (STARTTLS)              |
+| `SMTP_USER`                          | none                | Mailbox address that sends the emails        |
+| `SMTP_PASSWORD`                      | none                | App password for that mailbox                |
+| `EMAIL_FROM`                         | `SMTP_USER`         | From line for emails. Optional               |
+| `TURNSTILE_SECRET_KEY`               | none                | Bot check on the request form. Optional      |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`     | none                | The bot check's public key. Optional         |
 
 `.env.example` lists them all with notes.
 
@@ -221,6 +224,7 @@ flowchart LR
 | `src/app/api/sessions/[slug]/`     | Preview (`GET`), rename or save (`PATCH`), `DELETE`  |
 | `src/lib/ai/run.ts`                | The one entry point: cache, provider call, fallback  |
 | `src/lib/ai/anthropic-provider.ts` | The Claude request: citations, caching, refusals     |
+| `src/lib/ai/jev-provider.ts`       | The Jev request: the first look at a teacher request |
 | `src/lib/ai/mock-provider.ts`      | Demo mode, the fallback, and the eval baseline       |
 | `src/lib/ai/prompts.ts`            | System prompt and task prompts                       |
 | `src/app/api/ai/route.ts`          | Input checks, rate limit, streaming, metrics         |
@@ -362,9 +366,18 @@ toward the same daily caps and budget. The lesson, chat and quiz evals ask
 for a five-year-old, with sentences of at most 20 words; the subject stays
 at the level of the question. There is no level to pick. Learn starts with
 General AI. Pick a teacher card before you start to change it. While you
-type a subject, the page suggests a subject teacher (a keyword match,
-`suggestTeacher`); nothing changes until you click it. The New session
-dialog on My sessions offers the same teachers and the same suggestion.
+type a subject, the page suggests the subject teacher that fits it: under
+General AI, and under a subject teacher when the subject belongs to another
+one. A keyword match (`suggestTeacher`) answers at once. When you stop
+typing for 0.6 seconds, the page asks `POST /api/teacher-suggestion`, where
+Jev reads the subject; when Jev is sure, its answer wins, and when it is
+not sure, fails, or the learner's own dollar allowance or the site's
+budget is spent, the keyword match stays. Each call is paid like a
+lesson, from both, but it counts as no lesson.
+Nothing changes until you click the suggestion. The server remembers each
+Jev answer for 10 minutes (in one server process), so starting the lesson
+right after asks Jev no second time. The New session dialog on My sessions
+offers the same teachers and the same suggestion.
 
 | Teacher    | Use it for                                       | Example                        |
 | ---------- | ------------------------------------------------ | ------------------------------ |
@@ -402,7 +415,12 @@ teacher explains with a new example inside that limit. The app does not check
 words against an ASD-STE100 dictionary.
 
 General AI's one switch goes only to the teacher that fits the subject
-(`suggestTeacher`), after the lesson and before the first follow-up. The
+(`lessonSuggestion`), after the lesson and before the first follow-up. When
+a General AI lesson starts, `POST /api/sessions` asks Jev (waiting at most
+3 seconds) and saves its pick in `help_sessions.suggested_teacher`
+(migration `0014`). The lesson page and the server both use that saved
+pick. When Jev was not sure, failed, or timed out, nothing is saved, and
+both use the keyword match (`suggestTeacher`), as older lessons do. The
 server refuses it (409 `switch_unavailable`) when the learner has no request
 or allowance left today, or the site's AI budget is spent: the switch removes
 the lesson, so a new one must be possible.
@@ -453,10 +471,16 @@ user turn, never the system prompt, and the prompt says to treat it only as
 something to learn about. The eval set has injection cases.
 
 **Request a teacher.** A signed-in learner who does not see their subject
-can ask for a teacher (`POST /api/teacher-requests`). A small model
-(`AI_TEACHER_REVIEW_MODEL`) compares the request with the teachers the site
-has. If one fits, the learner is sent to it. If the request is harmful or
-not a subject, it is declined. A new, ordinary subject is built at once,
+can ask for a teacher (`POST /api/teacher-requests`). First, Jev from
+TypeSafe (`AI_TEACHER_ROUTE_MODEL`, with `TYPESAFE_API_KEY`) takes a quick
+look. Jev writes no text: it answers typed questions with probabilities.
+When it is sure that a teacher the site has fits, the learner is sent to it,
+and when it is sure the request is harmful, it is declined, both with no
+review. Anything else goes to a small model (`AI_TEACHER_REVIEW_MODEL`),
+which compares the request with the teachers the site has and writes the
+plan for a new one. If one fits, the learner is sent to it. If the request
+is harmful or not a subject, it is declined. With no key, or when Jev fails
+or hits its rate limit, the review alone decides. A new, ordinary subject is built at once,
 after the response: the strongest model (`AI_TEACHER_BUILD_MODEL`) writes
 the teacher from the review's plan only, never from the learner's own
 words. A test lesson must then pass the lesson rules (`lessonProblem`), or
@@ -465,10 +489,14 @@ not a copy, and if an admin has fixed and turned it on, the request is
 marked live with no new build. A very advanced or delicate subject
 (history, health, money) waits for an admin, and so does any new teacher
 whose review wrote extra rules: those rules go into the teacher's prompt,
-and they come from the learner's words. Everyone in `ADMIN_EMAILS` gets an email (at most
+and they come from the learner's words. A new teacher also waits when Jev
+is not sure the subject is plain: at a 0.3 probability or more that it is
+delicate, very advanced or harmful (`ROUTE_THRESHOLDS` in
+`src/lib/teachers/requests.ts`). Everyone in `ADMIN_EMAILS` gets an email (at most
 `ADMIN_EMAILS_PER_DAY` notices a day for the whole site, seat and password
 requests included; past that the request still waits on the admin page). Limits:
-`TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day, one open
+`TEACHER_REQUESTS_PER_USER_PER_DAY` requests a learner a day
+(`TEACHER_REQUESTS_PER_ADMIN_PER_DAY` for an admin), one open
 request at a time, `TEACHER_BUILDS_PER_DAY` builds a day for the whole
 site (the AI's and the admins' together; past it, a new subject waits for
 an admin), and all of it is paid from its own daily budget

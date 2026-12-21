@@ -24,11 +24,14 @@ const MAX_SUBJECT_CHARS = 120;
 export function StartLessonForm({
   teachers,
   requests = [],
+  demoMode = false,
 }: {
   /** The teachers a learner can pick, in order. */
   teachers: TeacherCard[];
   /** The learner's own newest teacher requests. */
   requests?: MyTeacherRequest[];
+  /** True when no AI model is on (AI_PROVIDER=mock): no AI badges. */
+  demoMode?: boolean;
 }): ReactNode {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -92,6 +95,7 @@ export function StartLessonForm({
           <RequestTeacher
             teachers={teachers}
             requests={requests}
+            demoMode={demoMode}
             onUse={(next) => {
               setTeacher(next);
               setFocusAsks((count) => count + 1);

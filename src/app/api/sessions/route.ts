@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { GENERAL } from '@/lib/ai/teachers';
 import type { Teacher } from '@/lib/ai/teachers';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
@@ -29,7 +30,10 @@ import {
   searchSessions,
 } from '@/lib/sources/sessions';
 import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
-import { findActiveTeacher } from '@/lib/teachers/store';
+import { findActiveTeacher, listActiveCards } from '@/lib/teachers/store';
+import { suggestTeacherFor } from '@/lib/teachers/suggest';
+import type { Db } from '@/lib/db/client';
+import type { Identity } from '@/lib/identity';
 import { increment, utcDay } from '@/lib/usage';
 
 const bodySchema = z.discriminatedUnion('type', [
@@ -148,6 +152,44 @@ function withCookies(cookies: string[]): Headers {
   return headers;
 }
 
+// How long a new lesson waits for Jev's teacher pick. Past it, none is
+// saved. Usually no wait: the answer the field showed is remembered.
+const SUGGESTION_WAIT_MS = 3_000;
+
+/**
+ * The teacher a new General AI lesson may switch to once, saved with it so
+ * the lesson page and the switch check agree with Jev. Only a router's pick
+ * is saved. Jev not sure, a timeout, or a failure saves none, and the
+ * keywords decide on the page and on the server alike. A failure here does
+ * not stop the lesson.
+ */
+async function lessonSuggestionFor(
+  db: Db,
+  subject: string,
+  identity: Identity,
+  signal: AbortSignal,
+): Promise<Teacher | undefined> {
+  try {
+    const suggestion = await suggestTeacherFor(
+      db,
+      subject,
+      await listActiveCards(db),
+      {
+        identity,
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(SUGGESTION_WAIT_MS),
+        ]),
+      },
+    );
+    return suggestion.by === 'keywords' ? undefined : suggestion.teacher;
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log; the lesson goes on
+    console.error('Lesson teacher suggestion failed', caught);
+    return undefined;
+  }
+}
+
 async function saveLesson(
   request: Request,
   subject: string,
@@ -163,7 +205,15 @@ async function saveLesson(
     if (identity.kind !== 'user') {
       return error(401, 'Sign in to start a lesson.');
     }
-    session = await createLesson(db, ownerOf(identity), subject, { teacher });
+    // Only General AI switches, so only its lesson asks for a suggestion.
+    const suggestedTeacher =
+      (teacher ?? GENERAL) === GENERAL
+        ? await lessonSuggestionFor(db, subject, identity, request.signal)
+        : undefined;
+    session = await createLesson(db, ownerOf(identity), subject, {
+      ...(teacher ? { teacher } : {}),
+      ...(suggestedTeacher ? { suggestedTeacher } : {}),
+    });
     cookies = setCookies;
     await cleanupIfDue(db).catch(() => false);
     await log(

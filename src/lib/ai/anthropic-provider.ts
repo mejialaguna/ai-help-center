@@ -322,6 +322,10 @@ function teacherRequest(task: TeacherTask): MessageParams {
 }
 
 function requestFor(task: AiTask): MessageParams {
+  if (task.kind === 'teacher_route') {
+    // Typed questions, not a prompt: only the router (jev-provider.ts) runs it.
+    throw new Error('Claude does not run teacher_route.');
+  }
   if (isTeacherTask(task)) {
     return teacherRequest(task);
   }

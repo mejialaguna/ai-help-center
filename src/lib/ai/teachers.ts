@@ -171,6 +171,26 @@ export function suggestTeacher(
 }
 
 /**
+ * The teacher a General AI lesson may switch to, among `teachers`. The one
+ * saved when the lesson was made (Jev's pick, `saved`) decides; a lesson
+ * with none saved asks the keywords. A saved teacher the learner can no
+ * longer pick gives none. The lesson page and the server both use this, so
+ * the button and the check agree.
+ */
+export function lessonSuggestion(
+  subject: string,
+  saved: Teacher | undefined,
+  teachers: readonly Pick<TeacherCard, 'slug' | 'keywords'>[],
+): Teacher {
+  if (saved === undefined) {
+    return suggestTeacher(subject, teachers);
+  }
+  return saved !== GENERAL && teachers.some((card) => card.slug === saved)
+    ? saved
+    : GENERAL;
+}
+
+/**
  * A subject teacher's whole reply to a follow-up on another subject. The
  * lesson page shows it with a link to start a new session.
  */
