@@ -19,7 +19,6 @@ jest.mock('@/lib/ai/run', () => {
 });
 const runAiMock = jest.mocked(runAi);
 const realRunAi = jest.requireActual<typeof RunModule>('@/lib/ai/run').runAi;
-const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
 
 type Outcome = Awaited<ReturnType<typeof realRunAi>>;
 
@@ -58,7 +57,6 @@ beforeEach(() => {
   forgetSuggestions();
   runAiMock.mockClear();
   runAiMock.mockImplementation(realRunAi);
-  infoSpy.mockClear();
 });
 
 describe('the teacher suggestion', () => {
@@ -333,21 +331,5 @@ describe('the teacher suggestion', () => {
       }),
     ).toEqual({ teacher: 'math', by: 'keywords' });
     expect(runAiMock).not.toHaveBeenCalled();
-  });
-
-  it("logs the router's numbers, never the learner's words", async () => {
-    const db = await getDb();
-    answerOnce(SURE);
-    await suggestTeacherFor(
-      db,
-      'my secret subject',
-      BUILT_IN_TEACHERS,
-      await asLearner(),
-    );
-    expect(infoSpy).toHaveBeenCalledWith(
-      'Teacher suggestion',
-      expect.objectContaining({ router: 'mock', teacher: 'science' }),
-    );
-    expect(JSON.stringify(infoSpy.mock.calls)).not.toContain('secret');
   });
 });

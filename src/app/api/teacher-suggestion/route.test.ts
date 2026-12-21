@@ -16,10 +16,6 @@ const listMock = jest.mocked(listActiveCards);
 // The demo router answers (AI_PROVIDER=mock): no paid call.
 const URL = 'http://localhost:3000/api/teacher-suggestion';
 
-beforeAll(() => {
-  jest.spyOn(console, 'info').mockImplementation(() => {});
-});
-
 describe('POST /api/teacher-suggestion', () => {
   it('answers a signed-in learner with the teacher that fits, or general', async () => {
     const db = await getDb();

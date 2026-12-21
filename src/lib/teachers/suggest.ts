@@ -204,14 +204,5 @@ export async function suggestTeacherFor(
   // lesson start) gets the same result with no new call. A failed call or
   // an answer of another shape returned above and is asked again.
   remember(key, suggestion);
-  // Numbers and slugs only: the learner's words never go in the log.
-  // eslint-disable-next-line no-console -- server log of the suggestion
-  console.info('Teacher suggestion', {
-    router: router.name,
-    model: router.name === 'mock' ? 'mock' : model,
-    teacher: suggestion.teacher,
-    by: suggestion.by,
-    answer,
-  });
   return suggestion;
 }

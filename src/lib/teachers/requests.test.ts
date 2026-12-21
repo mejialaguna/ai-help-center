@@ -148,12 +148,8 @@ async function learner(): Promise<string> {
   return user.id;
 }
 
-// The router logs each decision; keep the test output quiet.
-const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
-
 beforeEach(async () => {
   sendEmailMock.mockClear();
-  infoSpy.mockClear();
   runAiMock.mockImplementation(realRunAi);
   // Each test starts with no builds today: approvals in earlier tests
   // would otherwise reach the day's cap.
@@ -1001,28 +997,6 @@ describe('the first look (the router)', () => {
       existing: 'math',
       route: { teacher: 'math' },
     });
-  });
-
-  it("logs each decision with its numbers, and never the learner's words", async () => {
-    const db = await getDb();
-    await submitTeacherRequest(db, await learner(), {
-      type: 'Fractions',
-      details: 'my secret words',
-    });
-    expect(infoSpy).toHaveBeenCalledTimes(1);
-    expect(infoSpy).toHaveBeenCalledWith(
-      'Teacher route',
-      expect.objectContaining({
-        decision: 'existing',
-        // Demo mode: the log says the demo router answered, not Jev.
-        router: 'mock',
-        model: 'mock',
-        answer: expect.objectContaining({ teacher: 'math' }),
-      }),
-    );
-    const logged = JSON.stringify(infoSpy.mock.calls);
-    expect(logged).not.toContain('Fractions');
-    expect(logged).not.toContain('secret');
   });
 
   it('declines a harmful request with no review', async () => {

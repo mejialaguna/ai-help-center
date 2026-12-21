@@ -423,21 +423,7 @@ async function route(
     console.error('Teacher route failed; the review decides', error);
     return null;
   }
-  const decision = routeDecision(answer, subjectTeachers);
-  // Numbers and a slug only: the learner's words never go in the log.
-  // eslint-disable-next-line no-console -- server log of the router's decision
-  console.info('Teacher route', {
-    requestId,
-    // 'mock' in demo mode: the demo word lists answered, not Jev.
-    router: router.name,
-    model: router.name === 'mock' ? 'mock' : env.AI_TEACHER_ROUTE_MODEL,
-    decision: decision.kind,
-    ...(decision.kind === 'review'
-      ? { needsPerson: decision.needsPerson }
-      : {}),
-    answer,
-  });
-  return decision;
+  return routeDecision(answer, subjectTeachers);
 }
 
 /** What the code does with the router's answer. */
