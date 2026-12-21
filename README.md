@@ -31,7 +31,7 @@ from there. See
 [Pages a visitor brings](#pages-a-visitor-brings) for how the server reads
 a URL safely.
 
-**Live demo:** not deployed yet.
+**Live demo:** https://ai-help-center-pi.vercel.app
 
 Fernhill is not a real product. Every rule and number in the articles is
 made up.
