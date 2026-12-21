@@ -297,8 +297,8 @@ describe('a teacher request', () => {
     const userId = await learner();
     // Both pass the first busy check before either saves its row.
     const results = await Promise.all([
-      submitTeacherRequest(db, userId, { type: 'Gardening', details: '' }),
-      submitTeacherRequest(db, userId, { type: 'Knitting', details: '' }),
+      submitTeacherRequest(db, userId, { type: 'Beekeeping', details: '' }),
+      submitTeacherRequest(db, userId, { type: 'Calligraphy', details: '' }),
     ]);
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(results.filter((result) => !result.ok)).toEqual([
