@@ -71,6 +71,29 @@ function sendPart(
   );
 }
 
+/** A first piece whose body is a stream, so it has no Content-Length. */
+function streamedPart(
+  body: ReadableStream<Uint8Array>,
+  size: number,
+  cookie: string,
+): Request {
+  const init: RequestInit & { duplex: 'half' } = {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      origin: 'http://localhost',
+      'x-forwarded-for': nextIp(),
+      cookie,
+    },
+    body,
+    duplex: 'half',
+  };
+  return new Request(
+    `http://localhost/api/uploads?id=${randomUUID()}&size=${size}&part=0`,
+    init,
+  );
+}
+
 /** Sends the whole file, piece by piece, and gives the last answer. */
 async function sendAll(
   file: Uint8Array,
@@ -170,6 +193,32 @@ describe('a file over the size of one request', () => {
     expect(
       Buffer.from(await opened.arrayBuffer()).equals(Buffer.from(BIG)),
     ).toBe(true);
+  });
+
+  it('keeps the bytes in order when a piece arrives in chunks', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'chunks@example.com');
+    await setUploadCap(db, user.id, NO_CAP);
+    const chunks = [
+      new Uint8Array(700).fill(1),
+      new Uint8Array(3).fill(2),
+      new Uint8Array(1500).fill(3),
+    ];
+    const whole = Buffer.concat(chunks);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        chunks.forEach((chunk) => controller.enqueue(chunk));
+        controller.close();
+      },
+    });
+    const response = await POST(streamedPart(body, whole.length, cookie));
+    expect(response.status).toBe(200);
+
+    const saved = await db
+      .select({ data: uploadParts.data })
+      .from(uploadParts)
+      .where(eq(uploadParts.userId, user.id));
+    expect(saved).toEqual([{ data: whole.toString('base64') }]);
   });
 
   it('is refused at its first piece for a user on the default cap', async () => {
@@ -368,6 +417,38 @@ describe('POST /api/uploads refuses', () => {
     expect((await sendPart({ id, part: 1, cookie })).status).toBe(400);
     expect((await sendPart({ id, size: 26 * MB, cookie })).status).toBe(400);
     expect((await sendPart({ id, size: 2, cookie })).status).toBe(400);
+    expect(await partsOf(user.id)).toBe(0);
+  });
+
+  it('a body with no Content-Length that is too long, before its end', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'nolength@example.com');
+    await setUploadCap(db, user.id, NO_CAP);
+    const chunks = 100;
+    let sent = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === chunks) {
+          controller.close();
+          return;
+        }
+        sent += 1;
+        controller.enqueue(new Uint8Array(1024));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const request = streamedPart(body, 2048, cookie);
+    expect(request.headers.get('content-length')).toBeNull();
+
+    const response = await POST(request);
+    expect(response.status).toBe(413);
+    expect(await errorOf(response)).toBe('That piece of the file is too big.');
+    expect(cancelled).toBe(true);
+    // Two chunks fit; a few more may wait in the stream's own queue.
+    expect(sent).toBeLessThan(10);
     expect(await partsOf(user.id)).toBe(0);
   });
 });

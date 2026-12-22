@@ -46,6 +46,34 @@ function isBytes(request: Request): boolean {
 }
 
 /**
+ * The body, read only as far as `size` bytes. A request can leave out its
+ * Content-Length, so the bytes are counted as they come, and a longer body is
+ * stopped there and never held in memory. The answer says when the body is
+ * longer or shorter than `size`.
+ */
+async function readExactly(
+  request: Request,
+  size: number,
+): Promise<Uint8Array | 'too long' | 'too short'> {
+  const bytes = new Uint8Array(size);
+  let length = 0;
+  const reader = request.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    if (length + value.length > size) {
+      await reader.cancel().catch(() => undefined);
+      return 'too long';
+    }
+    bytes.set(value, length);
+    length += value.length;
+  }
+  return length === size ? bytes : 'too short';
+}
+
+/**
  * One piece of a file too big for one request: POST
  * /api/uploads?id=<uuid>&size=<bytes>&part=<n>, with the bytes as the body.
  * Only a signed-in user whose own cap allows the whole file can send one, and
@@ -87,8 +115,11 @@ export async function POST(request: Request): Promise<Response> {
     if (problem) {
       return error(413, problem);
     }
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.length !== partSize(size, part)) {
+    const bytes = await readExactly(request, partSize(size, part));
+    if (bytes === 'too long') {
+      return error(413, 'That piece of the file is too big.');
+    }
+    if (bytes === 'too short') {
       return error(400, 'The upload was cut short. Try again.');
     }
     const saved = await saveUploadPart(db, identity.user.id, id, part, bytes);
