@@ -162,33 +162,75 @@ describe('extractFromPdf', () => {
       jest.useRealTimers();
     });
 
-    it('times out after 15 s, and stops reading pages after that', async () => {
-      jest.useFakeTimers();
-      // A made-up PDF whose every page takes 10 s to read.
+    /**
+     * A made-up PDF whose every page takes 10 s to read. Closing it
+     * (`loadingTask.destroy`) drops the page in progress, as pdf.js does.
+     */
+    function slowPdf(): {
+      pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+      getPage: jest.Mock;
+      destroy: jest.Mock;
+      pageDone: jest.Mock;
+    } {
+      const dropped: (() => void)[] = [];
+      const pageDone = jest.fn();
       const getPage = jest.fn(
         () =>
-          new Promise((resolve) => {
-            setTimeout(
-              () => resolve({ getTextContent: () => ({ items: [] }) }),
-              10_000,
-            );
+          new Promise((resolve, reject) => {
+            dropped.push(() => reject(new Error('Worker was destroyed')));
+            setTimeout(() => {
+              pageDone();
+              resolve({ getTextContent: () => ({ items: [] }) });
+            }, 10_000);
           }),
       );
-      const destroy = jest.fn(() => Promise.resolve());
-      getDocumentProxyMock.mockResolvedValueOnce({
+      const destroy = jest.fn(() => {
+        for (const drop of dropped) drop();
+        return Promise.resolve();
+      });
+      const pdf = {
         numPages: 50,
         getPage,
         loadingTask: { destroy },
-      } as unknown as Awaited<ReturnType<typeof getDocumentProxy>>);
+      } as unknown as Awaited<ReturnType<typeof getDocumentProxy>>;
+      return { pdf, getPage, destroy, pageDone };
+    }
+
+    it('times out after 15 s, and closes the file at once', async () => {
+      jest.useFakeTimers();
+      const { pdf, getPage, destroy, pageDone } = slowPdf();
+      getDocumentProxyMock.mockResolvedValueOnce(pdf);
 
       const read = extractFromPdf(makePdf([['x']]), 'Slow.pdf');
       const failed = expect(read).rejects.toEqual(new FileReadError('timeout'));
       await jest.advanceTimersByTimeAsync(15_000);
       await failed;
+      // Page 2 was in progress at 15 s. The file is closed now, not when
+      // that page ends.
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(pageDone).toHaveBeenCalledTimes(1);
 
-      // Page 2 was in progress at 15 s. No page after it is read.
+      // No page after it is read, and the file is closed only once.
       await jest.advanceTimersByTimeAsync(60_000);
       expect(getPage).toHaveBeenCalledTimes(2);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes a file that opens after the time is up, and reads no page', async () => {
+      jest.useFakeTimers();
+      const { pdf, getPage, destroy } = slowPdf();
+      getDocumentProxyMock.mockReturnValueOnce(
+        new Promise((resolve) => {
+          setTimeout(() => resolve(pdf), 20_000);
+        }),
+      );
+
+      const read = extractFromPdf(makePdf([['x']]), 'Slow.pdf');
+      const failed = expect(read).rejects.toEqual(new FileReadError('timeout'));
+      await jest.advanceTimersByTimeAsync(15_000);
+      await failed;
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(getPage).not.toHaveBeenCalled();
       expect(destroy).toHaveBeenCalledTimes(1);
     });
   });

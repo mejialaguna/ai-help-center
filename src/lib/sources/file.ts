@@ -172,13 +172,23 @@ export async function extractFromPdf(
   bytes: Uint8Array,
   name: string,
 ): Promise<ExtractedDocument & { pageCut: boolean }> {
-  // Set when the time is up: the read stops at the next page, so a slow PDF
-  // does not keep the server busy after the reader got their answer.
+  // When the time is up, the open document is closed at once, so a slow PDF
+  // does not keep the server busy after the reader got their answer: pdf.js
+  // then drops the page it is reading, and the loop stops.
   let timedOut = false;
+  let stop: (() => Promise<void>) | undefined;
   const work = async (): Promise<ExtractedDocument & { pageCut: boolean }> => {
     // pdf.js takes the buffer over, so it gets a copy.
     const pdf = await getDocumentProxy(new Uint8Array(bytes));
+    // Closed once, by the timeout or at the end, whichever comes first.
+    let closed: Promise<void> | undefined;
+    const close = (): Promise<void> => (closed ??= pdf.loadingTask.destroy());
+    stop = close;
     try {
+      // The time ran out while the file was still opening.
+      if (timedOut) {
+        throw new FileReadError('timeout');
+      }
       const pages = Math.min(pdf.numPages, MAX_PDF_PAGES);
       const lines: string[] = [];
       let chars = 0;
@@ -205,7 +215,7 @@ export async function extractFromPdf(
         pageCut: stoppedEarly,
       };
     } finally {
-      await pdf.loadingTask.destroy();
+      await close();
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -215,6 +225,7 @@ export async function extractFromPdf(
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
           timedOut = true;
+          void stop?.().catch(() => undefined);
           reject(new FileReadError('timeout'));
         }, PDF_TIMEOUT_MS);
       }),
