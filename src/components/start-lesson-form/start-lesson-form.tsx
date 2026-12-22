@@ -5,10 +5,16 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { FILE_HINT, FilePicker, useFileDrop } from '@/components/file-picker';
+import {
+  fileHint,
+  FilePicker,
+  UploadError,
+  uploadForm,
+  useFileDrop,
+} from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { GENERAL } from '@/lib/ai/teachers';
-import { fileProblem } from '@/lib/sources/limits';
+import { fileProblem, MAX_FILE_BYTES } from '@/lib/sources/limits';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 
 import { RequestTeacher } from './request-teacher';
@@ -27,6 +33,7 @@ export function StartLessonForm({
   teachers,
   requests = [],
   demoMode = false,
+  maxFileBytes = MAX_FILE_BYTES,
 }: {
   /** The teachers a learner can pick, in order. */
   teachers: TeacherCard[];
@@ -34,6 +41,8 @@ export function StartLessonForm({
   requests?: MyTeacherRequest[];
   /** True when no AI model is on (AI_PROVIDER=mock): no AI badges. */
   demoMode?: boolean;
+  /** The largest file this learner can upload. */
+  maxFileBytes?: number;
 }): ReactNode {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -57,7 +66,7 @@ export function StartLessonForm({
   // empty: the file name stands in.
   const [file, setFile] = useState<File | null>(null);
   function takeFile(next: File): void {
-    const problem = fileProblem(next);
+    const problem = fileProblem(next, maxFileBytes);
     // A refused file leaves the one attached before, and says so.
     setError(problem && file ? `${problem} We kept ${file.name}.` : problem);
     if (!problem) {
@@ -79,13 +88,10 @@ export function StartLessonForm({
     try {
       let init: RequestInit;
       if (file) {
-        // A form, not JSON: the browser sets the type and its boundary.
-        const form = new FormData();
-        form.append('type', 'lesson');
-        form.append('subject', subject);
-        form.append('teacher', teacher);
-        form.append('file', file);
-        init = { method: 'POST', body: form };
+        init = {
+          method: 'POST',
+          body: await uploadForm({ type: 'lesson', subject, teacher }, file),
+        };
       } else {
         init = {
           method: 'POST',
@@ -104,8 +110,12 @@ export function StartLessonForm({
         return;
       }
       router.push(`/learn/${payload.slug}`);
-    } catch {
-      setError('The request failed. Check your connection and try again.');
+    } catch (caught) {
+      setError(
+        caught instanceof UploadError
+          ? caught.message
+          : 'The request failed. Check your connection and try again.',
+      );
       setBusy(false);
     }
   }
@@ -214,7 +224,7 @@ export function StartLessonForm({
         >
           {file
             ? 'The lesson explains the attached file. We keep the file with the lesson.'
-            : `You can attach a file or drop it on the box: ${FILE_HINT}`}{' '}
+            : `You can attach a file or drop it on the box: ${fileHint(maxFileBytes)}`}{' '}
           An image is read by the AI once, and that uses one of today&rsquo;s AI
           requests.
         </p>

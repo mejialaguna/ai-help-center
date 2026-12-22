@@ -5,6 +5,7 @@ import type { Teacher } from '@/lib/ai/teachers';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
+import { loggable } from '@/lib/db/loggable';
 import { logEvent } from '@/lib/events';
 import type { EventStatus } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
@@ -28,9 +29,12 @@ import {
 } from '@/lib/sources/file';
 import type { UploadedFile } from '@/lib/sources/file';
 import {
-  MAX_FILE_BYTES,
+  MAX_DIRECT_BYTES,
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
+  sizeProblem,
+  UPLOAD_CEILING_BYTES,
+  uploadLimitsOf,
 } from '@/lib/sources/limits';
 import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
 import { readImage } from '@/lib/sources/read-image';
@@ -46,6 +50,7 @@ import {
   searchSessions,
 } from '@/lib/sources/sessions';
 import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
+import { takeUpload } from '@/lib/sources/upload-parts';
 import { findActiveTeacher, listActiveCards } from '@/lib/teachers/store';
 import { suggestTeacherFor } from '@/lib/teachers/suggest';
 import type { Db } from '@/lib/db/client';
@@ -79,23 +84,39 @@ const MAX_BODY_BYTES = 1024 * 1024;
  * An upload is a form (multipart/form-data): a file, `type` ('file' for a
  * session on /ask, 'lesson' for /learn), and for a lesson an optional
  * subject and teacher. The subject may be empty: the file name stands in.
+ *
+ * A file over MAX_DIRECT_BYTES was sent in pieces to POST /api/uploads. Its
+ * form has no `file`, but the upload's id, the file's name and its size.
  */
 const uploadSchema = z
   .object({
     type: z.enum(['file', 'lesson']),
     subject: z.string().trim().max(MAX_SUBJECT_CHARS).optional(),
     teacher: z.string().max(40).optional(),
+    upload: z.uuid().optional(),
+    name: z.string().max(1000).optional(),
+    size: z.coerce.number().int().min(1).max(UPLOAD_CEILING_BYTES).optional(),
   })
   .strict();
 
 /** The file, plus room for the other fields and the form's own lines. */
-const MAX_UPLOAD_BYTES = MAX_FILE_BYTES + 64 * 1024;
+const MAX_UPLOAD_BYTES = MAX_DIRECT_BYTES + 64 * 1024;
+
+/** The file as it came: its bytes, or where its pieces are. */
+type Received =
+  | { name: string; bytes: Uint8Array }
+  | { name: string; uploadId: string; size: number };
 
 type Upload =
-  | { type: 'file'; file: UploadedFile }
-  | { type: 'lesson'; subject: string; teacher?: string; file: UploadedFile };
+  | { type: 'file'; received: Received }
+  | {
+      type: 'lesson';
+      subject: string;
+      teacher?: string;
+      received: Received;
+    };
 
-const UPLOAD_HELP = `Choose one PDF, PNG, JPG or WebP file of up to ${MAX_FILE_BYTES / 1024 / 1024} MB.`;
+const UPLOAD_HELP = 'Choose one PDF, PNG, JPG or WebP file.';
 
 function isMultipart(request: Request): boolean {
   return (request.headers.get('content-type') ?? '')
@@ -103,7 +124,10 @@ function isMultipart(request: Request): boolean {
     .startsWith('multipart/form-data');
 }
 
-/** The upload, checked: one file, of a type its bytes prove, and the fields. */
+/**
+ * The upload's form, checked: one file, or one upload sent in pieces, and
+ * the fields. `openFile` checks the file itself, once it is known who asks.
+ */
 async function parseUpload(
   request: Request,
 ): Promise<Upload | { status: number; message: string }> {
@@ -128,35 +152,79 @@ async function parseUpload(
     }
   }
   const parsed = uploadSchema.safeParse(fields);
-  if (!parsed.success || !file) {
+  if (!parsed.success) {
     return { status: 400, message: UPLOAD_HELP };
   }
-  if (file.size === 0 || file.size > MAX_FILE_BYTES) {
-    return { status: 413, message: UPLOAD_HELP };
+  const { upload, name, size } = parsed.data;
+  let received: Received;
+  if (file && upload === undefined) {
+    if (file.size === 0 || file.size > MAX_DIRECT_BYTES) {
+      return { status: 413, message: UPLOAD_HELP };
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!sniffFileType(bytes)) {
+      return { status: 415, message: UPLOAD_HELP };
+    }
+    received = { name: cleanFileName(file.name), bytes };
+  } else if (!file && upload !== undefined && size !== undefined) {
+    received = { name: cleanFileName(name ?? ''), uploadId: upload, size };
+  } else {
+    return { status: 400, message: UPLOAD_HELP };
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const type = sniffFileType(bytes);
-  if (!type) {
-    return { status: 415, message: UPLOAD_HELP };
-  }
-  const uploaded: UploadedFile = {
-    name: cleanFileName(file.name),
-    type,
-    bytes,
-  };
   if (parsed.data.type === 'file') {
-    return { type: 'file', file: uploaded };
+    return { type: 'file', received };
   }
   // No subject: the lesson is about the file, named for it.
-  const subject = parsed.data.subject || fileTitle(uploaded.name);
+  const subject = parsed.data.subject || fileTitle(received.name);
   return {
     type: 'lesson',
     subject: subject.length >= 2 ? subject : `${subject} (file)`,
     ...(parsed.data.teacher === undefined
       ? {}
       : { teacher: parsed.data.teacher }),
-    file: uploaded,
+    received,
   };
+}
+
+/**
+ * The uploaded file, within this person's own limits, or why it is refused.
+ * Pieces are joined here: only a signed-in user has any.
+ */
+async function openFile(
+  db: Db,
+  received: Received,
+  identity: Identity,
+): Promise<UploadedFile | { status: number; message: string }> {
+  const user = identity.kind === 'user' ? identity.user : null;
+  const { maxBytes } = uploadLimitsOf(user);
+  const size = 'bytes' in received ? received.bytes.length : received.size;
+  const tooBig = sizeProblem(size, false, maxBytes);
+  if (tooBig) {
+    return { status: 413, message: tooBig };
+  }
+  let bytes: Uint8Array | null;
+  if ('bytes' in received) {
+    bytes = received.bytes;
+  } else {
+    bytes = user
+      ? await takeUpload(db, user.id, received.uploadId, received.size)
+      : null;
+  }
+  if (!bytes) {
+    return {
+      status: 409,
+      message: 'Part of the file did not arrive. Try again.',
+    };
+  }
+  const type = sniffFileType(bytes);
+  if (!type) {
+    return { status: 415, message: UPLOAD_HELP };
+  }
+  const tooBigImage = sizeProblem(size, type !== 'application/pdf', maxBytes);
+  if (tooBigImage) {
+    return { status: 413, message: tooBigImage };
+  }
+  return { name: received.name, type, bytes };
 }
 
 // Each session can fetch a page from the internet, so the limit is lower
@@ -355,19 +423,23 @@ const NO_FILE_TEXT =
 /**
  * The text of an uploaded file. A PDF is read on the server, for free. An
  * image is read by the AI once (`readImage`): one AI request, paid like any
- * other, refused in demo mode.
+ * other, refused in demo mode. The text is cut at this person's own limit.
  */
 async function readUpload(
   request: Request,
   file: UploadedFile,
-  /** Who pays for an image read. Unset: read from the request. */
-  who?: Identity,
+  /** Whose upload it is. They pay for an image read. */
+  identity: Identity,
 ): Promise<ReadUpload | Response> {
+  const { maxChars } = uploadLimitsOf(
+    identity.kind === 'user' ? identity.user : null,
+  );
   if (file.type === 'application/pdf') {
     try {
       const { pageCut, ...document } = await extractFromPdf(
         file.bytes,
         file.name,
+        maxChars,
       );
       return { document, pageCut, file };
     } catch (caught) {
@@ -384,13 +456,10 @@ async function readUpload(
       );
     }
   }
-  let identity: Identity;
   let result: Awaited<ReturnType<typeof readImage>>;
   try {
-    const db = await getDb();
-    identity = who ?? (await resolveIdentity(db, request)).identity;
     result = await readImage(
-      db,
+      await getDb(),
       identity,
       { type: file.type, data: Buffer.from(file.bytes).toString('base64') },
       { signal: request.signal },
@@ -436,7 +505,7 @@ async function readUpload(
     }
   }
   return {
-    document: imageTextToDocument(result.text, file.name),
+    document: imageTextToDocument(result.text, file.name, maxChars),
     pageCut: result.truncated,
     file,
   };
@@ -490,8 +559,8 @@ async function saveLesson(
       actorOf(identity),
     );
   } catch (caught) {
-    // eslint-disable-next-line no-console -- server log for a failed save
-    console.error('Lesson save failed', caught);
+    // eslint-disable-next-line no-console -- server log; holds no file or text
+    console.error('Lesson save failed', loggable(caught));
     await log('failed', { source: 'lesson', reason: 'database' });
     return error(503, 'The service is not available right now. Try again.');
   }
@@ -557,6 +626,10 @@ export async function POST(request: Request): Promise<Response> {
 
   // The site-wide daily cap, checked before any page is fetched. Counted
   // first, in one statement, so requests at the same moment cannot all pass.
+  // An upload's owner is looked up once, here: their limits hold for the
+  // file, an image read is paid by them, and the session is saved for them,
+  // so a new visitor's id is made only once.
+  let uploaded: { file: UploadedFile; resolved: Resolved } | undefined;
   try {
     const db = await getDb();
     // Learn is for signed-in accounts. Refused before the count, so a
@@ -585,6 +658,15 @@ export async function POST(request: Request): Promise<Response> {
         { status: 409 },
       );
     }
+    if ('received' in body) {
+      const resolved = await resolveIdentity(db, request);
+      const file = await openFile(db, body.received, resolved.identity);
+      if ('status' in file) {
+        await log('invalid', { source: 'file' }, actorOf(resolved.identity));
+        return error(file.status, file.message);
+      }
+      uploaded = { file, resolved };
+    }
     const today = await increment(db, 'sessions-total', utcDay());
     if (today > MAX_NEW_SESSIONS_PER_DAY) {
       await log('cap_reached', { source: body.type });
@@ -600,23 +682,14 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    if (!('file' in body)) {
+    if (!uploaded) {
       return saveLesson(request, body.subject, body.teacher);
     }
-    // The learner is looked up once: an image read is paid by the person
-    // the lesson is saved for.
-    let learner: Resolved;
-    try {
-      learner = await resolveIdentity(await getDb(), request);
-    } catch (caught) {
-      // eslint-disable-next-line no-console -- server log for a database failure
-      console.error('Database unavailable', caught);
-      return error(503, 'The service is not available right now. Try again.');
-    }
+    const learner = uploaded.resolved;
     if (learner.identity.kind !== 'user') {
       return error(401, 'Sign in to start a lesson.');
     }
-    const read = await readUpload(request, body.file, learner.identity);
+    const read = await readUpload(request, uploaded.file, learner.identity);
     if (read instanceof Response) {
       return read;
     }
@@ -629,19 +702,13 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   let result: Created;
-  let file: UploadedFile | undefined;
-  // An image read is paid by the person the session is saved for, so a new
-  // visitor's id is made once, here, and used for both.
-  let resolved: Resolved | undefined;
-  if (body.type === 'file') {
-    try {
-      resolved = await resolveIdentity(await getDb(), request);
-    } catch (caught) {
-      // eslint-disable-next-line no-console -- server log for a database failure
-      console.error('Database unavailable', caught);
-      return error(503, 'The service is not available right now. Try again.');
-    }
-    const read = await readUpload(request, body.file, resolved.identity);
+  const file = uploaded?.file;
+  if (uploaded) {
+    const read = await readUpload(
+      request,
+      uploaded.file,
+      uploaded.resolved.identity,
+    );
     if (read instanceof Response) {
       return read;
     }
@@ -650,7 +717,9 @@ export async function POST(request: Request): Promise<Response> {
       source: { kind: 'file', name: read.file.name },
       pageCut: read.pageCut,
     };
-    file = read.file;
+  } else if (body.type === 'file') {
+    // An upload always has its file by now. This is for the type checker.
+    return error(400, UPLOAD_HELP);
   } else {
     try {
       result =
@@ -689,7 +758,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const db = await getDb();
     const { identity, setCookies } =
-      resolved ?? (await resolveIdentity(db, request));
+      uploaded?.resolved ?? (await resolveIdentity(db, request));
     const session = await createSession(
       db,
       ownerOf(identity),
@@ -720,8 +789,8 @@ export async function POST(request: Request): Promise<Response> {
       saved.actor,
     );
   } catch (caught) {
-    // eslint-disable-next-line no-console -- server log for a failed save
-    console.error('Session save failed', caught);
+    // eslint-disable-next-line no-console -- server log; holds no file or text
+    console.error('Session save failed', loggable(caught));
     await log('failed', { source: body.type, reason: 'database' });
     return error(503, 'The service is not available right now. Try again.');
   }

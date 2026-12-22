@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Icon } from '@/components/icons';
 import type { IconName } from '@/components/icons';
+import type { UploadCap } from '@/lib/sources/limits';
 
 /** One account request, as the server page hands it to the browser. */
 export interface RequestItem {
@@ -15,7 +16,7 @@ export interface RequestItem {
 }
 
 /** One user, as the server page hands it to the browser. */
-export interface UserItem {
+export interface UserItem extends UploadCap {
   id: string;
   username: string | null;
   email: string;

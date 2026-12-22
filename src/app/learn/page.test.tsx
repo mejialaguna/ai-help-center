@@ -57,6 +57,18 @@ describe('Learn page', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the file size this learner can upload', async () => {
+    mockedRequireUser.mockResolvedValue({
+      id: 'u1',
+      role: 'user',
+      uploadCapped: true,
+      uploadMaxBytes: 10 * 1024 * 1024,
+      uploadMaxChars: null,
+    } as Awaited<ReturnType<typeof requireUser>>);
+    render(await LearnPage());
+    expect(screen.getByText(/PDF up to 10\.0 MB/)).toBeInTheDocument();
+  });
+
   it('says lessons have no sources to check', async () => {
     render(await LearnPage());
     expect(screen.getByText(/no sources to check/)).toBeInTheDocument();

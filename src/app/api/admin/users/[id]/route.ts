@@ -6,6 +6,7 @@ import {
   MAX_DAILY_BUDGET_USD,
   setDailyBudget,
   setSeatActive,
+  setUploadCap,
 } from '@/lib/admin';
 import type { SeatChangeResult } from '@/lib/admin';
 import type { User } from '@/lib/auth';
@@ -13,14 +14,20 @@ import { getDb } from '@/lib/db/client';
 import type { Db } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
+import {
+  UPLOAD_CEILING_BYTES,
+  UPLOAD_CEILING_CHARS,
+  UPLOAD_FLOOR_BYTES,
+  UPLOAD_FLOOR_CHARS,
+} from '@/lib/sources/limits';
 import { uuidSchema } from '@/lib/validation';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-// One change per request: the seat, or the daily AI allowance (null goes
-// back to the default).
+// One change per request: the seat, the daily AI allowance (null goes back to
+// the default), or the file upload cap (a null size is the default).
 const patchSchema = z.union([
   z.object({ active: z.boolean() }).strict(),
   z
@@ -31,6 +38,27 @@ const patchSchema = z.union([
         .max(MAX_DAILY_BUDGET_USD)
         .multipleOf(0.01)
         .nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      uploadCap: z
+        .object({
+          uploadCapped: z.boolean(),
+          uploadMaxBytes: z
+            .number()
+            .int()
+            .min(UPLOAD_FLOOR_BYTES)
+            .max(UPLOAD_CEILING_BYTES)
+            .nullable(),
+          uploadMaxChars: z
+            .number()
+            .int()
+            .min(UPLOAD_FLOOR_CHARS)
+            .max(UPLOAD_CEILING_CHARS)
+            .nullable(),
+        })
+        .strict(),
     })
     .strict(),
 ]);
@@ -84,7 +112,7 @@ function answer(result: SeatChangeResult, body: object): Response {
     return Response.json(
       {
         error:
-          'Admin accounts cannot be deactivated or deleted, and have no AI allowance.',
+          'Admin accounts cannot be deactivated or deleted, and have no AI allowance or upload cap to set.',
       },
       { status: 409 },
     );
@@ -93,8 +121,8 @@ function answer(result: SeatChangeResult, body: object): Response {
 }
 
 /**
- * Activates or deactivates a user's seat, or sets their daily AI allowance.
- * Admins only.
+ * Activates or deactivates a user's seat, or sets their daily AI allowance or
+ * their file upload cap. Admins only.
  */
 export async function PATCH(
   request: Request,
@@ -124,6 +152,24 @@ export async function PATCH(
         },
       });
       return answer(result, { dailyBudgetUsd: usd });
+    });
+  }
+  if ('uploadCap' in change) {
+    const { uploadCap } = change;
+    return asAdmin(request, context, async (db, admin, id) => {
+      const result = await setUploadCap(db, id, uploadCap);
+      await logEvent(db, {
+        type: 'admin.user',
+        status: result === 'ok' ? 'ok' : 'failed',
+        actor: `user:${admin.id}`,
+        detail: {
+          userId: id,
+          action: 'upload_cap',
+          ...uploadCap,
+          ...(result === 'ok' ? {} : { reason: result }),
+        },
+      });
+      return answer(result, { uploadCap });
     });
   }
   const { active } = change;

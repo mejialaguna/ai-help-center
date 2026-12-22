@@ -29,12 +29,21 @@ import {
   SeatTag,
   Stat,
 } from './admin-items';
+import {
+  capFrom,
+  draftOf,
+  sameCap,
+  UPLOAD_CAP_IDS,
+  UploadCapFields,
+} from './upload-cap-fields';
 
 import type { UserItem } from './admin-items';
+import type { UploadCapField } from './upload-cap-fields';
 
 /** The highest allowance the server accepts (MAX_DAILY_BUDGET_USD). */
 const MAX_USD = 1000;
 const MIN_PASSWORD = 12;
+const SETTINGS_ERROR_ID = 'manage-error';
 
 const GRID =
   'grid grid-cols-[minmax(0,1.95fr)_0.64fr_1fr_1.23fr_0.88fr_102px] items-center gap-3 px-6 text-[0.9375rem] text-[#34333c] max-[1020px]:grid-cols-[minmax(0,1.75fr)_0.55fr_0.89fr_1.14fr_0.84fr_88px] max-[1020px]:gap-2 max-[1020px]:px-3.5 max-[1020px]:text-sm max-[875px]:grid-cols-[minmax(0,1.56fr)_0.54fr_0.87fr_1.14fr_0.82fr_76px]';
@@ -50,8 +59,8 @@ function nameOf(user: UserItem): string {
 
 /**
  * The users: a search, one row per user with their allowance used today,
- * and a Manage pop-up for the seat, the daily allowance, the password and
- * Delete. Admin accounts keep an always-active seat and no cap.
+ * and a Manage pop-up for the seat, the daily allowance, the file upload cap,
+ * the password and Delete. Admin accounts keep an always-active seat and no cap.
  */
 export function UserList({
   users,
@@ -263,7 +272,7 @@ type View =
 
 /**
  * Manage one user. A user: seat, daily allowance (or back to the default),
- * a new temporary password, Delete. An admin: always active and no cap; the
+ * file upload cap, a new temporary password, Delete. An admin: always active and no cap; the
  * signed-in admin changes their own password here, and another admin's is
  * reset only with `npm run admin:create`.
  */
@@ -288,6 +297,9 @@ function ManageDialog({
   const [view, setView] = useState<View>({ kind: 'settings' });
   const [active, setActive] = useState(user.active);
   const [limit, setLimit] = useState(user.dailyBudgetUsd.toFixed(2));
+  const [uploads, setUploads] = useState(() => draftOf(user));
+  // The upload field that `error` is about, if it is about one.
+  const [badUpload, setBadUpload] = useState<UploadCapField | null>(null);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
@@ -303,6 +315,7 @@ function ManageDialog({
 
   function show(next: View): void {
     setError(null);
+    setBadUpload(null);
     setView(next);
   }
 
@@ -317,10 +330,20 @@ function ManageDialog({
 
   async function save(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    setBadUpload(null);
     // Number('') is 0: an empty field must not save a $0 allowance.
     const usd = limit.trim() === '' ? NaN : Number(limit);
     if (!Number.isFinite(usd) || usd < 0 || usd > MAX_USD) {
       setError(`Enter an amount from $0 to ${dollars(MAX_USD)}.`);
+      return;
+    }
+    const upload = capFrom(uploads, user);
+    if ('problem' in upload) {
+      setError(upload.problem);
+      setBadUpload(upload.field);
+      // The error text can be the same as before, which a screen reader does
+      // not say again. Focus on the field makes it read the field and error.
+      document.getElementById(UPLOAD_CAP_IDS[upload.field])?.focus();
       return;
     }
     const rounded = Math.round(usd * 100) / 100;
@@ -334,10 +357,13 @@ function ManageDialog({
     if (!failure && rounded !== user.dailyBudgetUsd) {
       failure = await patch({ dailyBudgetUsd: rounded });
     }
+    if (!failure && !sameCap(upload.cap, user)) {
+      failure = await patch({ uploadCap: upload.cap });
+    }
     setBusy(false);
     if (failure) {
       setError(failure);
-      // A seat change that went through is kept; show it.
+      // A change that went through before this one is kept; show it.
       router.refresh();
       return;
     }
@@ -672,8 +698,21 @@ function ManageDialog({
           Usage resets at midnight UTC. Access stops after {dailyLimit} requests
           or when the dollar limit is reached.
         </p>
+        <UploadCapFields
+          draft={uploads}
+          onChange={(next) => {
+            setUploads(next);
+            // An edit answers the error about these fields.
+            if (badUpload) {
+              setBadUpload(null);
+              setError(null);
+            }
+          }}
+          invalid={badUpload}
+          errorId={SETTINGS_ERROR_ID}
+        />
         {passwordLine}
-        <ErrorLine error={error} />
+        <ErrorLine error={error} id={SETTINGS_ERROR_ID} />
         <div className='mt-6 flex flex-wrap items-center justify-end gap-2.5'>
           <button
             type='button'

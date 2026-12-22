@@ -13,6 +13,7 @@ import {
   MAX_PDF_PAGES,
   sniffFileType,
 } from './file';
+import { MAX_DOCUMENT_CHARS } from './limits';
 
 import type * as UnpdfModule from 'unpdf';
 
@@ -113,6 +114,12 @@ describe('imageTextToDocument', () => {
       totalChars: 'Invoice 42\n\nTotal due: $120'.length,
     });
   });
+
+  it('keeps the text up to the character cap it is given', () => {
+    expect(
+      imageTextToDocument('Invoice 42\n\nTotal due: $120', 'scan.png', 12),
+    ).toMatchObject({ paragraphs: ['Invoice 42'], truncated: true });
+  });
 });
 
 describe('extractFromPdf', () => {
@@ -144,6 +151,28 @@ describe('extractFromPdf', () => {
     expect(document.pageCut).toBe(true);
     expect(document.paragraphs).toHaveLength(MAX_PDF_PAGES);
     expect(document.paragraphs.at(-1)).toBe(`This is page ${MAX_PDF_PAGES}.`);
+  });
+
+  it('keeps the text up to the character cap it is given', async () => {
+    const pages = Array.from({ length: 5 }, (_, index) => [
+      `This is page ${index + 1}.`,
+    ]);
+    const document = await extractFromPdf(makePdf(pages), 'Short.pdf', 40);
+    expect(document.paragraphs).toEqual(['This is page 1.', 'This is page 2.']);
+    expect(document.truncated).toBe(true);
+  });
+
+  it('reads past the page limit for a raised character cap', async () => {
+    const pages = Array.from({ length: MAX_PDF_PAGES + 2 }, (_, index) => [
+      `This is page ${index + 1}.`,
+    ]);
+    const document = await extractFromPdf(
+      makePdf(pages),
+      'Long.pdf',
+      MAX_DOCUMENT_CHARS + 1,
+    );
+    expect(document.pageCut).toBe(false);
+    expect(document.paragraphs).toHaveLength(MAX_PDF_PAGES + 2);
   });
 
   it('gives no paragraphs for a page with no text', async () => {

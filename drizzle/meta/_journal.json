@@ -120,6 +120,13 @@
       "when": 1797949566918,
       "tag": "0016_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797966664170,
+      "tag": "0017_upload_caps",
+      "breakpoints": true
     }
   ]
 }

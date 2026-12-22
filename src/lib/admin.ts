@@ -16,6 +16,7 @@ import {
   users,
 } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
+import type { UploadCap } from '@/lib/sources/limits';
 import { tokenSchema } from '@/lib/validation';
 
 /** The signed-in admin, or null. Works from a request's Cookie header. */
@@ -245,6 +246,11 @@ export interface UserRow {
   customBudget: boolean;
   /** AI spend so far on `day`, against the allowance. */
   spentTodayUsd: number;
+  /** False: this user has no upload cap. */
+  uploadCapped: boolean;
+  /** The caps an admin set for this user. Null: the default. */
+  uploadMaxBytes: number | null;
+  uploadMaxChars: number | null;
 }
 
 const MICRO = 1_000_000;
@@ -261,6 +267,9 @@ export async function listUsers(db: Db, day: string): Promise<UserRow[]> {
       deactivatedAt: users.deactivatedAt,
       createdAt: users.createdAt,
       dailyBudgetMicroUsd: users.dailyBudgetMicroUsd,
+      uploadCapped: users.uploadCapped,
+      uploadMaxBytes: users.uploadMaxBytes,
+      uploadMaxChars: users.uploadMaxChars,
       spentMicroUsd: usageDaily.count,
     })
     .from(users)
@@ -312,6 +321,33 @@ export async function setDailyBudget(
     .update(users)
     .set({ dailyBudgetMicroUsd: usd === null ? null : Math.round(usd * MICRO) })
     .where(eq(users.id, userId));
+  return 'ok';
+}
+
+/**
+ * Sets one user's file upload cap, from their next upload. The route has
+ * checked the sizes. Admin accounts keep the default and cannot be changed.
+ */
+export async function setUploadCap(
+  db: Db,
+  userId: string,
+  cap: UploadCap,
+): Promise<SeatChangeResult> {
+  const target = await targetRole(db, userId);
+  if (!target) {
+    return 'not_found';
+  }
+  if (target.role === 'admin') {
+    return 'admin_protected';
+  }
+  await db
+    .update(users)
+    .set({
+      uploadCapped: cap.uploadCapped,
+      uploadMaxBytes: cap.uploadMaxBytes,
+      uploadMaxChars: cap.uploadMaxChars,
+    })
+    .where(and(eq(users.id, userId), eq(users.role, 'user')));
   return 'ok';
 }
 

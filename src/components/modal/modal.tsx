@@ -154,9 +154,20 @@ export function Modal({
   );
 }
 
-export function ErrorLine({ error }: { error: string | null }): ReactNode {
+export function ErrorLine({
+  error,
+  id,
+}: {
+  error: string | null;
+  /** For the `aria-describedby` of the field the error is about. */
+  id?: string;
+}): ReactNode {
   return error ? (
-    <p role='alert' className='mt-4 text-[0.9375rem] font-semibold text-danger'>
+    <p
+      id={id}
+      role='alert'
+      className='mt-4 text-[0.9375rem] font-semibold text-danger'
+    >
       {error}
     </p>
   ) : null;

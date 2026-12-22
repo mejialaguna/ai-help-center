@@ -8,10 +8,15 @@ import { SECONDARY } from '@/components/modal';
 import {
   FILE_ACCEPT,
   fileSizeLabel,
-  MAX_FILE_BYTES,
+  MAX_IMAGE_BYTES,
 } from '@/lib/sources/limits';
 
-export const FILE_HINT = `PDF, PNG, JPG or WebP, up to ${fileSizeLabel(MAX_FILE_BYTES)}.`;
+/** The types and the size a person can choose. An image has its own limit. */
+export function fileHint(maxBytes: number): string {
+  return maxBytes > MAX_IMAGE_BYTES
+    ? `PDF up to ${fileSizeLabel(maxBytes)}, or PNG, JPG or WebP up to ${fileSizeLabel(MAX_IMAGE_BYTES)}.`
+    : `PDF, PNG, JPG or WebP, up to ${fileSizeLabel(maxBytes)}.`;
+}
 
 /**
  * Picks one PDF or image: a button opens the browser's file dialog, and the

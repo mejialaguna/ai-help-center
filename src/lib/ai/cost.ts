@@ -6,7 +6,12 @@ interface Price {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** The rate for a prompt of over LONG_PROMPT_TOKENS, when it differs. */
+  long?: Omit<Price, 'long'>;
 }
+
+/** Past this many input tokens, cached ones included, Haiku costs more. */
+const LONG_PROMPT_TOKENS = 100_000;
 
 /**
  * Anthropic list prices, checked 2026-12. Cache writes use the 5-minute rate
@@ -29,13 +34,14 @@ const PRICES: Record<string, Price> = {
     cacheRead: 0.1,
     cacheWrite: 2.5,
   },
-  // The rate for prompts of 100K tokens or fewer. Every prompt here is far
-  // below that: one short article, a 300-character question, MAX_TOKENS out.
+  // Two rates, by the length of the prompt (Haiku 5.5 model page, checked
+  // 2026-12-22). A user with a raised upload cap can pass 100K tokens.
   'claude-haiku-5-5': {
     input: 0.1,
     output: 0.5,
     cacheRead: 0.01,
     cacheWrite: 0.125,
+    long: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 },
   },
   // The teacher-request router (AI_TEACHER_ROUTE_MODEL), from TypeSafe. The
   // standard rate, the same for every Jev version: output is free, and it
@@ -59,7 +65,10 @@ const HIGHEST: Price = Object.values(PRICES).reduce((max, price) => ({
   cacheWrite: Math.max(max.cacheWrite, price.cacheWrite),
 }));
 
-function priced(usage: AiUsage, price: Price): number {
+function priced(usage: AiUsage, base: Price): number {
+  const prompt =
+    usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
+  const price = prompt > LONG_PROMPT_TOKENS ? (base.long ?? base) : base;
   return (
     (usage.inputTokens * price.input +
       usage.outputTokens * price.output +

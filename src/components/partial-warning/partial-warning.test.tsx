@@ -66,7 +66,7 @@ describe('PartialWarning', () => {
     );
     const note = screen.getByRole('note');
     expect(note).toHaveTextContent('Only part of this file is here.');
-    expect(note).toHaveTextContent('We read the first 60 pages of a PDF');
+    expect(note).toHaveTextContent('only the first pages of a long PDF');
     expect(note).not.toHaveTextContent('2 MB');
   });
 });

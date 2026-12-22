@@ -54,6 +54,9 @@ function user(overrides: Partial<UserItem>): UserItem {
     spentTodayUsd: 0.85,
     self: false,
     pendingResetId: null,
+    uploadCapped: true,
+    uploadMaxBytes: null,
+    uploadMaxChars: null,
     ...overrides,
   };
 }
@@ -329,6 +332,177 @@ describe('AccountRequests: users', () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       method: 'PATCH',
       body: JSON.stringify({ dailyBudgetUsd: null }),
+    });
+  });
+
+  describe('the file upload cap', () => {
+    const MB = 1024 * 1024;
+
+    async function openManage(
+      overrides: Partial<UserItem> = {},
+    ): Promise<ReturnType<typeof within>> {
+      fetchMock.mockResolvedValue(respond(200, { ok: true }));
+      renderPage(REQUESTS, [user(overrides)]);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Manage noah.lee' }),
+      );
+      return within(dialog('Manage user'));
+    }
+
+    function bodies(): unknown[] {
+      return fetchMock.mock.calls.map(
+        (call: [string, RequestInit]) =>
+          JSON.parse(call[1].body as string) as unknown,
+      );
+    }
+
+    async function fill(field: HTMLElement, value: string): Promise<void> {
+      await userEvent.clear(field);
+      if (value) await userEvent.type(field, value);
+    }
+
+    it('starts at the default, and saves a new size and character count', async () => {
+      const manage = await openManage();
+      expect(
+        manage.getByRole('switch', { name: 'File upload cap' }),
+      ).toBeChecked();
+      const size = manage.getByRole('spinbutton', {
+        name: 'Max file size (MB)',
+      });
+      const chars = manage.getByRole('spinbutton', { name: 'Max characters' });
+      expect(size).toHaveValue(4);
+      expect(chars).toHaveValue(20_000);
+
+      await fill(size, '10.5');
+      await fill(chars, '50000');
+      await userEvent.click(
+        manage.getByRole('button', { name: 'Save changes' }),
+      );
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      expect(bodies()).toEqual([
+        {
+          uploadCap: {
+            uploadCapped: true,
+            uploadMaxBytes: 10.5 * MB,
+            uploadMaxChars: 50_000,
+          },
+        },
+      ]);
+    });
+
+    it('turns the cap off, and keeps the sizes set before', async () => {
+      const manage = await openManage({ uploadMaxBytes: 2 * MB });
+      const toggle = manage.getByRole('switch', { name: 'File upload cap' });
+      await userEvent.click(toggle);
+      expect(toggle).not.toBeChecked();
+      expect(manage.getByText('Off: no cap for this user')).toBeVisible();
+      expect(
+        manage.queryByRole('spinbutton', { name: 'Max characters' }),
+      ).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await userEvent.click(
+        manage.getByRole('button', { name: 'Save changes' }),
+      );
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      expect(bodies()).toEqual([
+        {
+          uploadCap: {
+            uploadCapped: false,
+            uploadMaxBytes: 2 * MB,
+            uploadMaxChars: null,
+          },
+        },
+      ]);
+    });
+
+    it('turns the cap on again with the sizes set before', async () => {
+      const manage = await openManage({
+        uploadCapped: false,
+        uploadMaxBytes: 2 * MB,
+      });
+      const toggle = manage.getByRole('switch', { name: 'File upload cap' });
+      expect(toggle).not.toBeChecked();
+      await userEvent.click(toggle);
+      expect(
+        manage.getByRole('spinbutton', { name: 'Max file size (MB)' }),
+      ).toHaveValue(2);
+    });
+
+    it('goes back to the default, and keeps focus in the pop-up', async () => {
+      const manage = await openManage({
+        uploadMaxBytes: 2 * MB,
+        uploadMaxChars: 5000,
+      });
+      await userEvent.click(
+        manage.getByRole('button', { name: 'Fill in the default cap' }),
+      );
+      const size = manage.getByRole('spinbutton', {
+        name: 'Max file size (MB)',
+      });
+      expect(size).toHaveValue(4);
+      expect(size).toHaveFocus();
+      await userEvent.click(
+        manage.getByRole('button', { name: 'Save changes' }),
+      );
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      expect(bodies()).toEqual([
+        {
+          uploadCap: {
+            uploadCapped: true,
+            uploadMaxBytes: null,
+            uploadMaxChars: null,
+          },
+        },
+      ]);
+    });
+
+    it('refuses an empty field or one past the safety limit, with no request', async () => {
+      const manage = await openManage();
+      const size = manage.getByRole('spinbutton', {
+        name: 'Max file size (MB)',
+      });
+      const save = manage.getByRole('button', { name: 'Save changes' });
+      for (const bad of ['', '26']) {
+        await fill(size, bad);
+        await userEvent.click(save);
+        expect(manage.getByRole('alert')).toHaveTextContent(
+          'Enter a file size from 0.1 to 25 MB.',
+        );
+        expect(size).toHaveFocus();
+        expect(size).toBeInvalid();
+        expect(size).toHaveAccessibleDescription(
+          /^Enter a file size from 0\.1 to 25 MB\./,
+        );
+      }
+      // An edit takes the error away.
+      await fill(size, '4');
+      expect(manage.queryByRole('alert')).not.toBeInTheDocument();
+      expect(size).toBeValid();
+      const chars = manage.getByRole('spinbutton', { name: 'Max characters' });
+      for (const bad of ['', '999', '500001']) {
+        await fill(chars, bad);
+        await userEvent.click(save);
+        expect(manage.getByRole('alert')).toHaveTextContent(
+          'Enter a whole number of characters from 1,000 to 500,000.',
+        );
+        expect(chars).toHaveFocus();
+        expect(chars).toBeInvalid();
+        expect(chars).toHaveAccessibleDescription(
+          /^Enter a whole number of characters/,
+        );
+        expect(size).toBeValid();
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when nothing changed', async () => {
+      const manage = await openManage({ uploadMaxBytes: 2 * MB });
+      await userEvent.click(
+        manage.getByRole('button', { name: 'Save changes' }),
+      );
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 

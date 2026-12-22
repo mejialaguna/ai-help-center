@@ -5,13 +5,20 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { FILE_HINT, FilePicker, useFileDrop } from '@/components/file-picker';
+import {
+  fileHint,
+  FilePicker,
+  UploadError,
+  uploadForm,
+  useFileDrop,
+} from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { Modal, PRIMARY, SECONDARY } from '@/components/modal';
 import { getArticle } from '@/content/articles';
 import {
   fileProblem,
   MAX_DOCUMENT_CHARS,
+  MAX_FILE_BYTES,
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
 } from '@/lib/sources/limits';
@@ -36,7 +43,12 @@ const TEXT_BUTTON =
  * box; a read in progress can be cancelled. A file dropped anywhere on the
  * form opens the File tab with it.
  */
-export function StartSessionForm(): ReactNode {
+export function StartSessionForm({
+  maxFileBytes = MAX_FILE_BYTES,
+}: {
+  /** The largest file this person can upload. */
+  maxFileBytes?: number | undefined;
+}): ReactNode {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('url');
   const [url, setUrl] = useState('');
@@ -56,7 +68,7 @@ export function StartSessionForm(): ReactNode {
   function takeFile(next: File): void {
     const fromOtherTab = mode !== 'file';
     setMode('file');
-    const problem = fileProblem(next);
+    const problem = fileProblem(next, maxFileBytes);
     // A refused file leaves the one attached before, and says so.
     setError(problem && file ? `${problem} We kept ${file.name}.` : problem);
     if (!problem) {
@@ -122,11 +134,10 @@ export function StartSessionForm(): ReactNode {
           setBusy(false);
           return;
         }
-        // A form, not JSON: the browser sets the type and its boundary.
-        const form = new FormData();
-        form.append('type', 'file');
-        form.append('file', file);
-        init = { method: 'POST', body: form };
+        init = {
+          method: 'POST',
+          body: await uploadForm({ type: 'file' }, file, controller.signal),
+        };
       } else {
         init = {
           method: 'POST',
@@ -152,9 +163,13 @@ export function StartSessionForm(): ReactNode {
         return;
       }
       router.push(`/help/${payload.slug}`);
-    } catch {
+    } catch (caught) {
       if (!controller.signal.aborted) {
-        setError('The request failed. Check your connection and try again.');
+        setError(
+          caught instanceof UploadError
+            ? caught.message
+            : 'The request failed. Check your connection and try again.',
+        );
         controllerRef.current = null;
         setBusy(false);
       }
@@ -313,9 +328,9 @@ export function StartSessionForm(): ReactNode {
                 id='source-file-tip'
                 className='mt-2 text-sm leading-[1.55] text-dim'
               >
-                {FILE_HINT} We keep the file with the session. A PDF is read for
-                free. An image is read by the AI once, and that uses one of
-                today&rsquo;s AI requests.
+                {fileHint(maxFileBytes)} We keep the file with the session. A
+                PDF is read for free. An image is read by the AI once, and that
+                uses one of today&rsquo;s AI requests.
               </p>
               <div className='mt-3.5 flex justify-end'>
                 <button

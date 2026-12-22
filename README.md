@@ -395,9 +395,10 @@ file's text is read once, as on Ask a page (below), and kept with the lesson
 in `help_sessions.paragraphs`. Every request of the lesson sends it to the
 model first, as a document with no citations, in the user turn; the prompt
 says that text in it that looks like instructions is content. A lesson on a
-file is never cached, since the file is one person's. A lesson uses at most
-the first 20,000 characters of the file; when it uses less than the whole
-file, the lesson page says so.
+file is never cached, since the file is one person's. By default a
+lesson uses at most the first 20,000 characters of the file (an admin can set
+another number for one user, see [Caps](#caps-accounts-and-the-event-log));
+when it uses less than the whole file, the lesson page says so.
 
 | Teacher    | Use it for                                       | Example                        |
 | ---------- | ------------------------------------------------ | ------------------------------ |
@@ -581,7 +582,9 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
 
 **Limits on sessions.**
 
-- At most 20,000 characters go to the model. A longer page or paste keeps
+- At most 20,000 characters of a page or a paste go to the model, and by
+  default of a file too. An admin can set another number for one user's files
+  (see [Caps](#caps-accounts-and-the-event-log)). A longer page or paste keeps
   its first paragraphs. The session page then shows a warning with how much
   of the source the AI reads, and the paste box warns before Go. The paste
   box takes up to 200,000 characters, so the browser never cuts text
@@ -599,15 +602,24 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
   to paste the text instead.
 
 **Files.** A PDF or an image goes to `POST /api/sessions` as a form
-(`multipart/form-data`), up to 4 MB (Vercel refuses a bigger request body).
-The server trusts the file's first bytes, not its name or the browser's type:
+(`multipart/form-data`), up to 4 MB, and the first 20,000 characters of its
+text are kept. An admin can change both for one user (see
+[Caps](#caps-accounts-and-the-event-log)). The server trusts the file's first bytes, not its name or the browser's type:
 only PDF, PNG, JPG and WebP pass (`sniffFileType`). The same Origin check,
 rate limit and daily session cap apply as for a URL or a paste.
 
 - A PDF is read on the server with `unpdf` (pdf.js), for free: the text of at
   most 60 pages, cut into paragraphs from its lines, with a 15-second limit.
   A scanned PDF has no text layer, so it is refused with a note to upload a
-  photo of the page.
+  photo of the page. For a user with a raised character cap, the bounds are
+  1,000 pages and 60 seconds.
+- Vercel refuses a request body over 4.5 MB, so a bigger file goes in pieces
+  of 3 MB to `POST /api/uploads` (signed-in users only, up to their own cap).
+  The pieces wait in `upload_parts` (migration `0017`), and
+  `POST /api/sessions` joins them, checks the file and deletes them. A user
+  has one upload at a time. Pieces nobody joined are deleted after an hour,
+  at the next cleanup.
+- An image can be at most 7 MB for everyone: Claude takes 10 MB in base64.
 - An image is read by the AI once (`read_image`, `AI_FILE_MODEL`): the model
   writes down its text and describes any chart or drawing in brackets. That
   is one AI request, held and charged like any other
@@ -669,6 +681,18 @@ request count and no allowance. They still have limits: 100 requests a
 lesson (`MAX_ADMIN_LESSON_QUESTIONS`), the site's budget up to 10 times
 (`ADMIN_BUDGET_MULTIPLE`), and `TEACHER_REQUESTS_PER_ADMIN_PER_DAY` teacher
 requests a day.
+
+**A user's file upload cap is set in the same pop-up.** With the switch on,
+the user has the default (4 MB and 20,000 characters) or the size and the
+character count the admin typed (`users.upload_max_bytes` and
+`users.upload_max_chars`; empty means the default). With it off
+(`users.upload_capped`), the user has no cap of their own. The site's safety
+limits still hold: 25 MB, because a file is saved in one query and Neon takes
+at most 64 MB in one, and 500,000 characters, about 200,000 tokens. The
+character cap is for files only. A pasted text or a web page keeps the first
+20,000 for everyone. Admin accounts have the default. The whole kept text goes
+to the model with each question, so a long file spends a user's daily
+allowance fast, and one request can pass it by much more than a few cents.
 
 **At a cap**, a dialog says which one ran out and that it refills at
 midnight UTC. A visitor is asked: "Would you like to ask the admin for an

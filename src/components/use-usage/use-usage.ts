@@ -25,6 +25,8 @@ export function announceAccountChange(): void {
 interface UsageState {
   usage: UsageInfo | null;
   user: Account | null;
+  /** The largest file this person can upload. Null: not known yet. */
+  maxFileBytes: number | null;
   setUsage: (usage: UsageInfo) => void;
   refresh: () => Promise<void>;
 }
@@ -32,6 +34,7 @@ interface UsageState {
 interface UsagePayload {
   usage: UsageInfo;
   user: Account | null;
+  maxFileBytes?: number;
 }
 
 async function loadUsage(): Promise<UsagePayload | null> {
@@ -59,12 +62,14 @@ function fetchUsage(): Promise<UsagePayload | null> {
 export function useUsage(): UsageState {
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [user, setUser] = useState<Account | null>(null);
+  const [maxFileBytes, setMaxFileBytes] = useState<number | null>(null);
 
   const refresh = useCallback(async (): Promise<void> => {
     const payload = await fetchUsage();
     if (payload) {
       setUsage(payload.usage);
       setUser(payload.user);
+      setMaxFileBytes(payload.maxFileBytes ?? null);
     }
   }, []);
 
@@ -74,6 +79,7 @@ export function useUsage(): UsageState {
       if (active && payload) {
         setUsage(payload.usage);
         setUser(payload.user);
+        setMaxFileBytes(payload.maxFileBytes ?? null);
       }
     });
     return () => {
@@ -87,5 +93,5 @@ export function useUsage(): UsageState {
     return () => window.removeEventListener(ACCOUNT_CHANGED_EVENT, onChange);
   }, [refresh]);
 
-  return { usage, user, setUsage, refresh };
+  return { usage, user, maxFileBytes, setUsage, refresh };
 }

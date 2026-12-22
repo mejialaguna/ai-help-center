@@ -54,6 +54,12 @@ export const users = pgTable(
     // This user's daily AI allowance, in millionths of a dollar, set by an
     // admin. Null: USER_DAILY_BUDGET_USD.
     dailyBudgetMicroUsd: bigint('daily_budget_micro_usd', { mode: 'number' }),
+    // This user's file upload cap, set by an admin (uploadLimitsOf in
+    // src/lib/sources/limits.ts). False: no cap, only the site's safety
+    // limits. The two sizes stay while it is off. Null: the default size.
+    uploadCapped: boolean('upload_capped').notNull().default(true),
+    uploadMaxBytes: integer('upload_max_bytes'),
+    uploadMaxChars: integer('upload_max_chars'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -245,6 +251,31 @@ export const helpSessionFiles = pgTable('help_session_files', {
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * The pieces of a file too big for one request, in base64, until POST
+ * /api/sessions joins them (src/lib/sources/upload-parts.ts). A user has one
+ * upload at a time. Pieces nobody joined are deleted by cleanup.
+ */
+export const uploadParts = pgTable(
+  'upload_parts',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // Made by the browser, one per upload.
+    uploadId: uuid('upload_id').notNull(),
+    part: integer('part').notNull(),
+    data: text('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.uploadId, table.part] }),
+    index('upload_parts_created_idx').on(table.createdAt),
+  ],
+);
 
 /**
  * Each summary or question in a help session, and its answer. A lesson has a

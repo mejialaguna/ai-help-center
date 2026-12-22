@@ -22,6 +22,10 @@ export interface User {
   mustChangePassword: boolean;
   /** Daily AI allowance in millionths of a dollar. Null: the default. */
   dailyBudgetMicroUsd: number | null;
+  /** The file upload cap: see `uploadLimitsOf`. */
+  uploadCapped: boolean;
+  uploadMaxBytes: number | null;
+  uploadMaxChars: number | null;
 }
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -40,6 +44,9 @@ const userColumns = {
   role: users.role,
   mustChangePassword: users.mustChangePassword,
   dailyBudgetMicroUsd: users.dailyBudgetMicroUsd,
+  uploadCapped: users.uploadCapped,
+  uploadMaxBytes: users.uploadMaxBytes,
+  uploadMaxChars: users.uploadMaxChars,
 };
 
 export async function findUserByEmail(
@@ -225,6 +232,9 @@ export async function verifyCredentials(
     role: row.role,
     mustChangePassword: row.mustChangePassword,
     dailyBudgetMicroUsd: row.dailyBudgetMicroUsd,
+    uploadCapped: row.uploadCapped,
+    uploadMaxBytes: row.uploadMaxBytes,
+    uploadMaxChars: row.uploadMaxChars,
   };
 }
 
