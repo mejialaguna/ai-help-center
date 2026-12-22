@@ -17,6 +17,7 @@ import {
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 import type { Quiz } from '@/lib/ai/quiz';
 import type { AiOutcome } from '@/lib/ai/types';
+import { MAX_FOLLOWUP_CHARS } from '@/lib/sources/limits';
 import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import { CapDialog } from '@/components/cap-dialog';
 import { Icon } from '@/components/icons';
@@ -42,6 +43,9 @@ const FLAG = 'mb-3 text-sm font-semibold text-[#a60053]';
 const OUTCOME = 'mt-4 border-t border-line pt-2.5 text-sm text-dim';
 const MINE =
   'my-6 ml-auto w-fit max-w-[83%] rounded-[14px_14px_3px_14px] bg-[#f2f1f5] px-[17px] py-3 whitespace-pre-wrap [overflow-wrap:anywhere]';
+
+/** A subject longer than this is a paragraph: its heading is smaller. */
+const LONG_SUBJECT_CHARS = 120;
 
 /** A saved lesson or follow-up question, oldest first. */
 export interface LessonTurn {
@@ -413,7 +417,13 @@ export function LessonReader({
           </Link>
         </div>
       </div>
-      <h1 className='font-display text-[clamp(2rem,4vw,3rem)] leading-[1.15] font-bold tracking-[-0.04em] whitespace-pre-wrap [overflow-wrap:anywhere]'>
+      <h1
+        className={`font-display font-bold whitespace-pre-wrap [overflow-wrap:anywhere] ${
+          subject.length > LONG_SUBJECT_CHARS
+            ? 'text-xl leading-[1.4] tracking-[-0.02em]'
+            : 'text-[clamp(2rem,4vw,3rem)] leading-[1.15] tracking-[-0.04em]'
+        }`}
+      >
         {subject}
       </h1>
       <div className='mt-2 mb-4 text-[0.9375rem] text-dim'>
@@ -710,11 +720,11 @@ export function LessonReader({
               }
             }}
             minLength={3}
-            maxLength={300}
+            maxLength={MAX_FOLLOWUP_CHARS}
             required
             rows={1}
             placeholder='Ask a follow-up question…'
-            className='block max-h-[150px] min-h-[52px] w-full resize-none rounded-xl border border-[#d6d5db] bg-white px-4 py-[13px] text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none'
+            className='block field-sizing-content max-h-[150px] min-h-[52px] w-full resize-none rounded-xl border border-[#d6d5db] bg-white px-4 py-[13px] text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none'
           />
           <button
             type='submit'

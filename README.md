@@ -469,9 +469,10 @@ document. This is the one AI feature that does not answer only from a
 source, and the page says so. The prompt asks for plain words, short
 sentences, no markdown, and honesty when experts disagree.
 
-**The subject is untrusted.** It is limited to 120 characters, it goes in the
-user turn, never the system prompt, and the prompt says to treat it only as
-something to learn about. The eval set has injection cases.
+**The subject is untrusted.** It is limited to 1,000 characters, as is a
+follow-up question. It goes in the user turn, never the system prompt, and
+the prompt says to treat it only as something to learn about. The eval set
+has injection cases.
 
 **Request a teacher.** A signed-in learner who does not see their subject
 can ask for a teacher (`POST /api/teacher-requests`). First, Jev from

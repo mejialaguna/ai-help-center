@@ -423,6 +423,49 @@ describe('POST /api/ai with Learn lessons', () => {
     ]);
   });
 
+  it('takes a subject and a follow-up of 1,000 characters, and no more', async () => {
+    const owner = 'a3a3a3a3-3333-4333-8333-333333333333';
+    const db = await getDb();
+    const subject = 'x'.repeat(1000);
+    const lesson = await createLesson(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      subject,
+    );
+    expect(lesson.article.title).toBe(subject);
+    const slug = lesson.article.slug;
+    await readEvents(await postAs({ kind: 'lesson', slug }, owner, '10.0.8.9'));
+
+    const question = 'y'.repeat(1000);
+    const answered = await postAs(
+      { kind: 'followup', slug, question },
+      owner,
+      '10.0.8.9',
+    );
+    expect(answered.status).toBe(200);
+    await readEvents(answered);
+    expect((await listTurns(db, lesson.id)).at(-1)).toMatchObject({
+      kind: 'ask',
+      question,
+    });
+
+    const tooLong = await postAs(
+      { kind: 'followup', slug, question: `${question}y` },
+      owner,
+      '10.0.8.9',
+    );
+    expect(tooLong.status).toBe(400);
+  });
+
+  it('keeps a question about an article at 300 characters', async () => {
+    const response = await postAs(
+      { kind: 'ask', slug: 'team-roles', question: 'x'.repeat(301) },
+      'a4a4a4a4-4444-4444-8444-444444444444',
+      '10.0.8.10',
+    );
+    expect(response.status).toBe(400);
+  });
+
   it('drops a General AI answer when another tab switched the teacher, and says so', async () => {
     const owner = 'a5a5a5a5-5555-4555-8555-555555555555';
     const db = await getDb();

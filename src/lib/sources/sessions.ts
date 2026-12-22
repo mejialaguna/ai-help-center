@@ -121,8 +121,8 @@ export const MAX_NEW_SESSIONS_PER_DAY = 2000;
 
 export const MAX_NAME_CHARS = 80;
 
-/** The longest Learn subject. Long enough for a question, short for cost. */
-export const MAX_SUBJECT_CHARS = 120;
+/** The longest Learn subject. Room for a detailed question, with a bound on cost. */
+export const MAX_SUBJECT_CHARS = 1000;
 
 export const SESSION_SLUG = /^[a-z0-9-]{1,60}$/;
 

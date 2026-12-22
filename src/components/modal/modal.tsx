@@ -24,6 +24,9 @@ export const FIELD =
 export const LABEL = 'mt-4 mb-1.5 block text-[0.9375rem] font-semibold';
 export const H3 = 'mt-[22px] mb-2 font-display text-xl font-bold';
 
+/** A longer title, such as a lesson's whole subject, is smaller and cut. */
+const LONG_TITLE_CHARS = 120;
+
 /**
  * A pop-up with a title and a close button. A native <dialog> opened with
  * showModal() keeps focus inside, closes on Escape, and hides the page
@@ -128,7 +131,11 @@ export function Modal({
           id={titleId}
           ref={titleRef}
           tabIndex={-1}
-          className='font-display text-[1.875rem] leading-[1.18] font-bold tracking-[-0.035em] [overflow-wrap:anywhere] outline-none'
+          className={`font-display font-bold [overflow-wrap:anywhere] outline-none ${
+            title.length > LONG_TITLE_CHARS
+              ? 'line-clamp-4 text-lg leading-[1.4] tracking-[-0.02em]'
+              : 'text-[1.875rem] leading-[1.18] tracking-[-0.035em]'
+          }`}
         >
           {title}
         </h2>

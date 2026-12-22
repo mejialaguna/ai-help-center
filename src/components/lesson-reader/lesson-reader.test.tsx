@@ -63,6 +63,41 @@ beforeEach(() => {
 });
 
 describe('LessonReader', () => {
+  it.each([
+    ['large', 120, 'text-[clamp(2rem,4vw,3rem)]'],
+    ['smaller', 121, 'text-xl'],
+  ])('shows a %s heading for a subject of %i characters', (_, length, size) => {
+    const subject = 'x'.repeat(length);
+    render(
+      <LessonReader
+        slug='long-abc'
+        subject={subject}
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    expect(
+      screen.getByRole('heading', { level: 1, name: subject }),
+    ).toHaveClass(size);
+  });
+
+  it('limits the follow-up length', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveAttribute(
+      'maxLength',
+      '1000',
+    );
+  });
+
   it('asks for a quiz, shows it, and keeps a half-typed question', async () => {
     respondWith([
       { type: 'text', text: 'Here you go.' },

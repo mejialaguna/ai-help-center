@@ -363,10 +363,16 @@ describe('POST /api/sessions', () => {
     });
     expect(await listTurns(db, lesson?.id ?? '')).toHaveLength(0);
 
+    const longest = await post(
+      { type: 'lesson', subject: 'x'.repeat(1000) },
+      { cookie },
+    );
+    expect(longest.status).toBe(201);
+
     const empty = await post({ type: 'lesson', subject: ' ' });
     const tooLong = await post({
       type: 'lesson',
-      subject: 'x'.repeat(121),
+      subject: 'x'.repeat(1001),
     });
     expect(empty.status).toBe(400);
     expect(tooLong.status).toBe(400);

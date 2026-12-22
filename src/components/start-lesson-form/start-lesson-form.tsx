@@ -19,7 +19,7 @@ import type { MyTeacherRequest } from './request-teacher';
  * The same limit as MAX_SUBJECT_CHARS in src/lib/sources/sessions.ts. That
  * module is server code, so a client component cannot import it.
  */
-const MAX_SUBJECT_CHARS = 120;
+const MAX_SUBJECT_CHARS = 1000;
 
 export function StartLessonForm({
   teachers,
@@ -132,7 +132,7 @@ export function StartLessonForm({
             rows={2}
             aria-describedby='lesson-starters'
             placeholder='Enter a topic or ask a question…'
-            className='block w-full resize-none rounded-t-xl bg-transparent px-[18px] pt-4 pb-1 text-base leading-[1.55] placeholder:text-[#71717c] focus:outline-hidden max-[700px]:px-[13px] max-[700px]:pt-[13px]'
+            className='block field-sizing-content max-h-[200px] min-h-[70px] w-full resize-none rounded-t-xl bg-transparent px-[18px] pt-4 pb-1 text-base leading-[1.55] placeholder:text-[#71717c] focus:outline-hidden max-[700px]:px-[13px] max-[700px]:pt-[13px]'
           />
           <div className='flex justify-end px-2.5 pb-2.5'>
             <button

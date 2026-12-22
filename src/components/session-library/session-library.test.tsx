@@ -390,6 +390,29 @@ describe('SessionLibrary', () => {
     ).toHaveFocus();
   });
 
+  it('starts a rename with a name short enough to save', async () => {
+    fetchMock.mockResolvedValueOnce(respond(200, {}));
+    // An unnamed lesson shows its whole subject.
+    const long = {
+      ...item('Long lesson', { kind: 'lesson', teacher: 'general' }, 0),
+      name: 'x'.repeat(1000),
+    };
+    render(<SessionLibrary items={[long]} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(screen.getByRole('textbox', { name: 'Session name' })).toHaveValue(
+      'x'.repeat(80),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/long-lesson',
+      expect.objectContaining({
+        body: JSON.stringify({ name: 'x'.repeat(80) }),
+      }),
+    );
+    expect(await screen.findByText('Session renamed')).toBeInTheDocument();
+  });
+
   it('deletes a session after a yes, and shows a refusal', async () => {
     fetchMock.mockResolvedValueOnce(
       respond(503, { error: 'The service is not available right now.' }),
@@ -457,6 +480,10 @@ describe('SessionLibrary', () => {
         .map((option) => option.getAttribute('value')),
     ).toEqual(['general', 'math', 'science', 'reading', 'writing', 'language']);
     expect(teacher).toHaveValue('general');
+    // The same limit as the topic box on /learn.
+    expect(
+      within(dialog).getByRole('textbox', { name: 'Subject' }),
+    ).toHaveAttribute('maxLength', '1000');
     // Every lesson reads the same way: there is no level to pick.
     expect(
       within(dialog).queryByRole('combobox', { name: 'Level' }),

@@ -71,13 +71,21 @@ describe('POST /api/teacher-suggestion', () => {
     ).toBe(401);
   });
 
+  it('takes a subject of 1,000 characters', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'long-suggest@example.com');
+    const subject = 'How do I add fractions? '.padEnd(1000, 'x');
+    const response = await POST(jsonRequest(URL, { subject }, { cookie }));
+    expect(response.status).toBe(200);
+  });
+
   it('refuses a bad body, another site, and text that is not JSON', async () => {
     const db = await getDb();
     const { cookie } = await makeUser(db, 'bad-suggest@example.com');
     for (const body of [
       {},
       { subject: 'x' },
-      { subject: 'x'.repeat(121) },
+      { subject: 'x'.repeat(1001) },
       { subject: 'Fractions', extra: true },
     ]) {
       expect((await POST(jsonRequest(URL, body, { cookie }))).status).toBe(400);
