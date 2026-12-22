@@ -552,7 +552,7 @@ function Row({
             onClick={onPreview}
             className='block max-w-full cursor-pointer overflow-hidden text-left font-display text-[1.3125rem] leading-[1.3] font-bold tracking-[-0.025em] text-ellipsis whitespace-nowrap after:absolute after:inset-0 after:content-[""] hover:text-rose-ink focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-[3px] focus-visible:after:outline-rose max-[1020px]:text-[1.1875rem] max-[820px]:whitespace-normal max-[820px]:[overflow-wrap:anywhere]'
           >
-            {item.name}
+            <span className='max-[820px]:line-clamp-3'>{item.name}</span>
           </button>
           <div className='mt-[5px] flex items-center gap-[9px] text-sm text-dim max-[640px]:mt-[3px] max-[640px]:gap-[7px] max-[640px]:text-[0.8125rem]'>
             <span className='flex-none'>{info.label}</span>

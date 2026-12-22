@@ -153,7 +153,7 @@ describe('StartLessonForm', () => {
     render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
     expect(
       screen.getByLabelText('What would you like to learn?'),
-    ).toHaveAttribute('maxLength', '120');
+    ).toHaveAttribute('maxLength', '1000');
   });
 
   it('fills the subject from a topic chip', async () => {

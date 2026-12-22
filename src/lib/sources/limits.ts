@@ -9,3 +9,5 @@ export const MIN_DOCUMENT_CHARS = 80;
  * the server, and the page says so.
  */
 export const MAX_PASTE_CHARS = 200_000;
+/** The longest follow-up question on a Learn lesson. */
+export const MAX_FOLLOWUP_CHARS = 1000;

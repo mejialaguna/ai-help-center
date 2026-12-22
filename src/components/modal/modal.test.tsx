@@ -36,6 +36,22 @@ function Opener({ busy = false }: { busy?: boolean }): ReactNode {
 }
 
 describe('Modal', () => {
+  it('keeps a long title small, so the content stays in view', () => {
+    const { rerender } = render(
+      <Modal title={'x'.repeat(120)} onClose={jest.fn()}>
+        Content
+      </Modal>,
+    );
+    expect(screen.getByRole('heading')).not.toHaveClass('line-clamp-4');
+
+    rerender(
+      <Modal title={'x'.repeat(121)} onClose={jest.fn()}>
+        Content
+      </Modal>,
+    );
+    expect(screen.getByRole('heading')).toHaveClass('line-clamp-4', 'text-lg');
+  });
+
   it('gives focus back to the button that opened it', async () => {
     render(<Opener />);
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));

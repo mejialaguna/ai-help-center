@@ -32,6 +32,7 @@ import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import type { Identity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
+import { MAX_FOLLOWUP_CHARS } from '@/lib/sources/limits';
 import {
   addTurn,
   listTurns,
@@ -44,8 +45,10 @@ import { RateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { addSpend, utcDay } from '@/lib/usage';
 
-// The length limit bounds cost and leaves little room for prompt tricks.
+// The length limits bound cost and the room for prompt tricks. A lesson's
+// follow-up gets more room than a question about an article.
 const question = z.string().trim().min(3).max(300);
+const followupQuestion = z.string().trim().min(3).max(MAX_FOLLOWUP_CHARS);
 
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
@@ -63,7 +66,7 @@ const bodySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('followup'),
     slug: z.string().max(80),
-    question,
+    question: followupQuestion,
     teacher: z.string().max(40).optional(),
   }),
 ]);

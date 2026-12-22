@@ -40,7 +40,7 @@ import type { Kind, LibraryItem } from './library-item';
  * src/lib/sources/sessions.ts, which is server code.
  */
 const MAX_NAME_CHARS = 80;
-const MAX_SUBJECT_CHARS = 120;
+const MAX_SUBJECT_CHARS = 1000;
 
 type Loaded =
   | { state: 'loading' }
@@ -188,7 +188,8 @@ export function RenameDialog({
   onDone: () => void;
   onClose: () => void;
 }): ReactNode {
-  const [name, setName] = useState(item.name);
+  // An unnamed lesson shows its whole subject, longer than a name can be.
+  const [name, setName] = useState(item.name.slice(0, MAX_NAME_CHARS));
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
