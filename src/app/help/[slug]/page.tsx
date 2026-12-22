@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 
 import { ArticleReader } from '@/components/article-reader';
+import { AttachedFile } from '@/components/attached-file';
 import { PartialWarning } from '@/components/partial-warning';
 import { env } from '@/env';
 import { getDb } from '@/lib/db/client';
 import { currentOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
-import { getSession, listTurns } from '@/lib/sources/sessions';
-import type { HelpSession } from '@/lib/sources/sessions';
+import { getSession, listTurns, sessionFileInfo } from '@/lib/sources/sessions';
+import type { HelpSession, SessionFileInfo } from '@/lib/sources/sessions';
 
 import type { Metadata } from 'next';
 
@@ -50,17 +51,20 @@ export async function generateMetadata({
 function SourceNotice({
   session,
   owner,
+  file,
 }: {
   session: HelpSession;
   owner: Owner;
+  file: SessionFileInfo | undefined;
 }): ReactNode {
   return (
     <>
       <PartialWarning
         limits={session.limits}
-        kind={session.source.kind === 'url' ? 'url' : 'text'}
+        kind={session.source.kind === 'lesson' ? 'text' : session.source.kind}
       />
       <SourceLine session={session} owner={owner} />
+      {file && <AttachedFile slug={session.article.slug} file={file} />}
     </>
   );
 }
@@ -88,6 +92,8 @@ function SourceLine({
             </a>
             .
           </>
+        ) : session.source.kind === 'file' ? (
+          'Read from the file you uploaded.'
         ) : (
           'Text you pasted.'
         )}{' '}
@@ -126,7 +132,11 @@ export default async function HelpSessionPage({
   if (session.source.kind === 'lesson') {
     redirect(`/learn/${session.article.slug}`);
   }
-  const turns = await listTurns(await getDb(), session.id);
+  const db = await getDb();
+  const [turns, file] = await Promise.all([
+    listTurns(db, session.id),
+    sessionFileInfo(db, session.id),
+  ]);
   return (
     <ArticleReader
       article={session.article}
@@ -144,7 +154,7 @@ export default async function HelpSessionPage({
               },
             ],
       )}
-      notice={<SourceNotice session={session} owner={owner} />}
+      notice={<SourceNotice session={session} owner={owner} file={file} />}
       crumb={{ href: '/sessions', label: 'My sessions' }}
       favorite={session.favorite}
       demoMode={env.AI_PROVIDER === 'mock'}

@@ -113,6 +113,7 @@ export function LessonReader({
   notice,
   favorite,
   isAdmin = false,
+  fromFile = false,
   demoMode = false,
   turnstileSiteKey,
 }: {
@@ -143,6 +144,8 @@ export function LessonReader({
   favorite?: boolean;
   /** The reader is an admin, from the server: a higher question limit. */
   isAdmin?: boolean;
+  /** The lesson was made from a file the learner attached. */
+  fromFile?: boolean;
   /** True when no AI model is on (AI_PROVIDER=mock). */
   demoMode?: boolean;
   /** Cloudflare Turnstile site key for the account request form. */
@@ -157,6 +160,7 @@ export function LessonReader({
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
+  const followupLeft = MAX_FOLLOWUP_CHARS - question.length;
   const [turns, setTurns] = useState<LessonTurn[]>(history);
   // Set when the server says the lesson has no questions left, e.g. after
   // another tab used them up.
@@ -700,39 +704,48 @@ export function LessonReader({
       )}
 
       {canAsk && questionsLeft > 0 && (
-        <form
-          onSubmit={handleAsk}
-          className='mt-[19px] mb-3 flex items-end gap-3'
-        >
-          <label htmlFor='followup' className='sr-only'>
-            Ask a follow-up question
-          </label>
-          <textarea
-            ref={followupRef}
-            id='followup'
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            onKeyDown={(event) => {
-              // Enter sends; Shift+Enter starts a new line.
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-            }}
-            minLength={3}
-            maxLength={MAX_FOLLOWUP_CHARS}
-            required
-            rows={1}
-            placeholder='Ask a follow-up question…'
-            className='block field-sizing-content max-h-[150px] min-h-[52px] w-full resize-none rounded-xl border border-[#d6d5db] bg-white px-4 py-[13px] text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none'
-          />
-          <button
-            type='submit'
-            disabled={busy || switching}
-            className={`${PRIMARY} min-h-[52px]! px-[27px]! max-[700px]:px-[15px]`}
+        <form onSubmit={handleAsk} className='mt-[19px] mb-3'>
+          <div className='flex items-end gap-3'>
+            <label htmlFor='followup' className='sr-only'>
+              Ask a follow-up question
+            </label>
+            <textarea
+              ref={followupRef}
+              id='followup'
+              aria-describedby='followup-count'
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter sends; Shift+Enter starts a new line.
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              minLength={3}
+              maxLength={MAX_FOLLOWUP_CHARS}
+              required
+              rows={1}
+              placeholder='Ask a follow-up question…'
+              className='block field-sizing-content max-h-[300px] min-h-[52px] w-full resize-y rounded-xl border border-[#d6d5db] bg-white px-4 py-[13px] text-base leading-[1.55] placeholder:text-[#71717c] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] focus:outline-none'
+            />
+            <button
+              type='submit'
+              disabled={busy || switching}
+              className={`${PRIMARY} min-h-[52px]! px-[27px]! max-[700px]:px-[15px]`}
+            >
+              Send
+            </button>
+          </div>
+          <p
+            id='followup-count'
+            className={`mt-1.5 text-sm tabular-nums ${
+              followupLeft <= 50 ? 'font-semibold text-[#992b33]' : 'text-dim'
+            }`}
           >
-            Send
-          </button>
+            {followupLeft.toLocaleString('en-US')}{' '}
+            {followupLeft === 1 ? 'character' : 'characters'} left
+          </p>
         </form>
       )}
 
@@ -741,8 +754,10 @@ export function LessonReader({
           <p>
             {`${questionsLeft} of ${questionLimit} questions left for this lesson.`}{' '}
             Ask for a quiz any time, such as &ldquo;Quiz me with 5
-            questions.&rdquo; The AI teaches from what it knows. It has no
-            sources to check, so check important facts elsewhere.
+            questions.&rdquo;{' '}
+            {fromFile
+              ? 'The AI teaches from your file and what it knows. Check important facts against your file.'
+              : 'The AI teaches from what it knows. It has no sources to check, so check important facts elsewhere.'}
           </p>
         )}
         {usage && usageLine(usage) && <p>{usageLine(usage)}</p>}

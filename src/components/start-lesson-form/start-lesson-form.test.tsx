@@ -1188,3 +1188,138 @@ describe('Request a teacher', () => {
     });
   });
 });
+
+describe('StartLessonForm: the counter and a file', () => {
+  it('counts the characters left in the subject', async () => {
+    render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+    const field = screen.getByLabelText('What would you like to learn?');
+    expect(screen.getByText('1,000 characters left')).toBeInTheDocument();
+    await userEvent.type(field, 'Volcanoes');
+    expect(screen.getByText('991 characters left')).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription(
+      expect.stringContaining('991 characters left') as unknown as string,
+    );
+  });
+
+  describe('an attached file', () => {
+    const pdf = (): File =>
+      new File(['%PDF-1.4 made-up'], 'Homework.pdf', {
+        type: 'application/pdf',
+      });
+
+    it('starts a lesson on the file with no subject, as a form', async () => {
+      fetchMock.mockReturnValue(reply(201, { slug: 'homework-abc123' }));
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const field = screen.getByLabelText('What would you like to learn?');
+      expect(field).toBeRequired();
+
+      const input = document.querySelector<HTMLInputElement>('#lesson-file');
+      if (!input) throw new Error('no file input');
+      const file = pdf();
+      await userEvent.upload(input, file);
+      expect(screen.getByText('Homework.pdf')).toBeInTheDocument();
+      // With a file, the subject may stay empty.
+      expect(field).not.toBeRequired();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Start lesson' }),
+      );
+
+      const init = sessionCalls()[0]?.[1];
+      const form = init?.body as FormData;
+      expect(form.get('type')).toBe('lesson');
+      expect(form.get('subject')).toBe('');
+      expect(form.get('teacher')).toBe('general');
+      expect(form.get('file')).toBe(file);
+      expect(push).toHaveBeenCalledWith('/learn/homework-abc123');
+    });
+
+    it('refuses another type, keeps the attached file, and says so', async () => {
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const input = document.querySelector<HTMLInputElement>('#lesson-file');
+      if (!input) throw new Error('no file input');
+      await userEvent.upload(
+        input,
+        new File(['hello'], 'song.mp3', { type: 'audio/mpeg' }),
+        { applyAccept: false },
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Choose a PDF, PNG, JPG or WebP file.',
+      );
+      expect(screen.getByRole('alert')).not.toHaveTextContent('We kept');
+
+      await userEvent.upload(input, pdf());
+      await userEvent.upload(
+        input,
+        new File(['hello'], 'song.mp3', { type: 'audio/mpeg' }),
+        { applyAccept: false },
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Choose a PDF, PNG, JPG or WebP file. We kept Homework.pdf.',
+      );
+      expect(screen.getByText('Homework.pdf')).toBeInTheDocument();
+    });
+
+    it('lets the learner remove a wrong file, or change it, before the lesson starts', async () => {
+      fetchMock.mockReturnValue(reply(201, { slug: 'homework-abc123' }));
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const input = document.querySelector<HTMLInputElement>('#lesson-file');
+      if (!input) throw new Error('no file input');
+      const wrong = new File(['%PDF-1.4 wrong'], 'Wrong.pdf', {
+        type: 'application/pdf',
+      });
+      const other = new File(['%PDF-1.4 other'], 'Other.pdf', {
+        type: 'application/pdf',
+      });
+      const right = pdf();
+
+      await userEvent.upload(input, wrong);
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Remove Wrong.pdf' }),
+      );
+      expect(screen.queryByText('Wrong.pdf')).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Attach a file' }),
+      ).toHaveFocus();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      // Change file: the new one takes the old one's place.
+      await userEvent.upload(input, other);
+      expect(
+        screen.getByRole('button', { name: 'Change file' }),
+      ).toBeInTheDocument();
+      await userEvent.upload(input, right);
+      expect(screen.queryByText('Other.pdf')).not.toBeInTheDocument();
+      expect(screen.getByText('Homework.pdf')).toBeInTheDocument();
+
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Start lesson' }),
+      );
+      const init = sessionCalls()[0]?.[1];
+      expect((init?.body as FormData).get('file')).toBe(right);
+    });
+
+    it('attaches a file dropped on the subject box', () => {
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const box = screen.getByLabelText(
+        'What would you like to learn?',
+      ).parentElement;
+      if (!box) throw new Error('no box');
+      const dataTransfer = { files: [pdf()], types: ['Files'] };
+      fireEvent.dragEnter(box, { dataTransfer });
+      fireEvent.drop(box, { dataTransfer });
+      expect(screen.getByText('Homework.pdf')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Remove Homework.pdf' }),
+      ).toBeInTheDocument();
+    });
+
+    it('leaves text dragged into the field alone', () => {
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const field = screen.getByLabelText('What would you like to learn?');
+      const dataTransfer = { files: [], types: ['text/plain'] };
+      const drop = createEvent.drop(field, { dataTransfer });
+      fireEvent(field, drop);
+      expect(drop.defaultPrevented).toBe(false);
+    });
+  });
+});

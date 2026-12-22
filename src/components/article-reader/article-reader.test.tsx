@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { articles } from '@/content/articles';
@@ -69,6 +69,27 @@ describe('ArticleReader', () => {
       { kind: 'summary', slug: article.slug },
       expect.any(Function),
       expect.any(AbortSignal),
+    );
+  });
+
+  it('counts the characters left in the question', async () => {
+    render(<ArticleReader article={article} />);
+    const box = screen.getByLabelText('Ask a question about this article');
+    expect(box).toHaveAttribute('maxLength', '300');
+    expect(screen.getByText('300 characters left')).toBeInTheDocument();
+    await userEvent.type(box, 'Why?');
+    expect(screen.getByText('296 characters left')).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription('296 characters left');
+  });
+
+  it('shows the question count in red when 50 or fewer are left', () => {
+    render(<ArticleReader article={article} />);
+    fireEvent.change(
+      screen.getByLabelText('Ask a question about this article'),
+      { target: { value: 'x'.repeat(250) } },
+    );
+    expect(screen.getByText('50 characters left')).toHaveClass(
+      'text-[#992b33]',
     );
   });
 

@@ -19,11 +19,12 @@ export interface LessonExchange {
 }
 
 /**
- * Learn tasks. There is no document: the lesson comes from the model's own
- * knowledge, so it has no citations. `teacher` is the whole teacher, read
- * from the teachers table; unset is General AI.
+ * Learn tasks. The lesson comes from the model's own knowledge, so it has no
+ * citations. `teacher` is the whole teacher, read from the teachers table;
+ * unset is General AI. `material` is the text of a file the learner
+ * attached: the lesson explains it. Untrusted input, like the subject.
  */
-export type LessonTask = { teacher?: TeacherProfile } & (
+export type LessonTask = { teacher?: TeacherProfile; material?: string } & (
   | { kind: 'lesson'; subject: string }
   | {
       kind: 'followup';
@@ -105,7 +106,18 @@ export interface RouteAnswer {
   advanced: number;
 }
 
-export type AiTask = ArticleTask | LessonTask | TeacherTask | TeacherRouteTask;
+/**
+ * Writes down the text in an image a visitor uploaded, once, so the image
+ * becomes a document the other tasks read. `data` is the image in base64.
+ * Untrusted input, like any document.
+ */
+export interface ReadImageTask {
+  kind: 'read_image';
+  image: { type: 'image/png' | 'image/jpeg' | 'image/webp'; data: string };
+}
+
+export type AiTask =
+  ArticleTask | LessonTask | TeacherTask | TeacherRouteTask | ReadImageTask;
 
 export function isLessonTask(task: AiTask): task is LessonTask {
   return task.kind === 'lesson' || task.kind === 'followup';

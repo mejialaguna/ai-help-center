@@ -216,4 +216,26 @@ describe('runAi', () => {
     // First lesson, the lesson on another subject, and both follow-ups.
     expect(provider.run).toHaveBeenCalledTimes(4);
   });
+
+  it('never caches a lesson on an attached file, or an image read: each is one person’s file', async () => {
+    const provider = fakeProvider(async () => result({ text: 'A lesson.' }));
+    const lesson: AiTask = {
+      kind: 'lesson',
+      subject: 'My homework',
+      material: 'Question 3: what is 7 times 8?',
+    };
+    const image: AiTask = {
+      kind: 'read_image',
+      image: { type: 'image/png', data: 'iVBORw0KGgo=' },
+    };
+
+    await runAi(lesson, { provider });
+    const again = await runAi(lesson, { provider });
+    await runAi(image, { provider });
+    const imageAgain = await runAi(image, { provider });
+
+    expect(again.cached).toBe(false);
+    expect(imageAgain.cached).toBe(false);
+    expect(provider.run).toHaveBeenCalledTimes(4);
+  });
 });

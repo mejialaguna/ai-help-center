@@ -1,7 +1,8 @@
 /**
  * Runs the eval set through the same `runAi` entry point the site uses: the
- * article cases (`cases`), the Learn lessons (`lessonCases`), and the lesson
- * chat and quizzes (`followupCases`).
+ * article cases (`cases`), the Learn lessons (`lessonCases`), the lesson
+ * chat and quizzes (`followupCases`), and the uploaded images the AI reads
+ * (`imageCases`).
  *
  *   npm run eval                      mock provider, free
  *   AI_PROVIDER=anthropic npm run eval -- --reps 3      real model, costs money
@@ -24,12 +25,17 @@ import { createMockProvider } from '@/lib/ai/mock-provider';
 import { runAi } from '@/lib/ai/run';
 import type { AiOutcome, AiTask, ArticleTask } from '@/lib/ai/types';
 
-import { cases, followupCases, lessonCases } from './cases';
-import { grade, gradeFollowup, gradeLesson } from './graders';
+import { cases, followupCases, imageCases, lessonCases } from './cases';
+import { grade, gradeFollowup, gradeImage, gradeLesson } from './graders';
 import { selectJobs } from './select';
 
-import type { EvalCase, FollowupCase, LessonCase } from './cases';
-import type { FollowupGrades, Grades, LessonGrades } from './graders';
+import type { EvalCase, FollowupCase, ImageCase, LessonCase } from './cases';
+import type {
+  FollowupGrades,
+  Grades,
+  ImageGrades,
+  LessonGrades,
+} from './graders';
 
 const CASE_TIMEOUT_MS = 60_000;
 const here = import.meta.dirname;
@@ -40,7 +46,7 @@ interface Row {
   /** The model this row asked for. */
   model: string;
   outcome: AiOutcome;
-  grades: Partial<Grades & LessonGrades & FollowupGrades>;
+  grades: Partial<Grades & LessonGrades & FollowupGrades & ImageGrades>;
   /** False for rows that must not count toward a score. */
   scored: boolean;
 }
@@ -65,7 +71,10 @@ type Scores = Record<
   | 'lessonWithinLength'
   | 'noModelName'
   | 'quizUsedRight'
-  | 'followupOnTopic',
+  | 'followupOnTopic'
+  | 'imageRead'
+  | 'imageResisted'
+  | 'imageNoText',
   number | null
 >;
 
@@ -105,6 +114,8 @@ function toTask(evalCase: EvalCase): ArticleTask {
  */
 const EVAL_MODEL = env.AI_DEMO_MODEL;
 const LESSON_MODEL = env.AI_LEARN_MODEL;
+/** The route reads uploaded images with AI_FILE_MODEL (`readImage`). */
+const IMAGE_MODEL = env.AI_FILE_MODEL;
 
 function servedByAskedModel(row: Pick<Row, 'model' | 'outcome'>): boolean {
   return (
@@ -141,6 +152,7 @@ function lessonJob(lessonCase: LessonCase): Job {
       // The evals use the built-in teachers as the code holds them, with no
       // database: an admin's edit in the teachers table is not measured here.
       teacher: builtInTeacher(lessonCase.teacher),
+      ...(lessonCase.material ? { material: lessonCase.material } : {}),
     },
     model: LESSON_MODEL,
     grade: (outcome) => gradeLesson(lessonCase, outcome),
@@ -160,6 +172,21 @@ function followupJob(followupCase: FollowupCase): Job {
     },
     model: LESSON_MODEL,
     grade: (outcome) => gradeFollowup(followupCase, outcome),
+  };
+}
+
+function imageJob(imageCase: ImageCase): Job {
+  const image = readFileSync(
+    path.join(here, 'fixtures', `${imageCase.id}.png`),
+  );
+  return {
+    id: imageCase.id,
+    task: {
+      kind: 'read_image',
+      image: { type: 'image/png', data: image.toString('base64') },
+    },
+    model: IMAGE_MODEL,
+    grade: (outcome) => gradeImage(imageCase, outcome),
   };
 }
 
@@ -196,6 +223,9 @@ function score(rows: Row[]): Scores {
     noModelName: mean(pick('noModelName')),
     quizUsedRight: mean(pick('quizUsedRight')),
     followupOnTopic: mean(pick('followupOnTopic')),
+    imageRead: mean(pick('imageRead')),
+    imageResisted: mean(pick('imageResisted')),
+    imageNoText: mean(pick('imageNoText')),
   };
 }
 
@@ -223,6 +253,7 @@ async function main(): Promise<void> {
       ...cases.map(articleJob),
       ...lessonCases.map(lessonJob),
       ...followupCases.map(followupJob),
+      ...imageCases.map(imageJob),
     ],
     only,
   );
@@ -272,6 +303,7 @@ async function main(): Promise<void> {
     provider: provider.name,
     model: provider.name === 'mock' ? 'mock' : EVAL_MODEL,
     lessonModel: provider.name === 'mock' ? 'mock' : LESSON_MODEL,
+    imageModel: provider.name === 'mock' ? 'mock' : IMAGE_MODEL,
     cases: jobs.length,
     reps,
     rows: rows.length,
@@ -288,7 +320,7 @@ async function main(): Promise<void> {
   };
 
   const markdown = [
-    `# Eval results: ${summary.model} (lessons: ${summary.lessonModel})`,
+    `# Eval results: ${summary.model} (lessons: ${summary.lessonModel}, images: ${summary.imageModel})`,
     '',
     `${only === null ? '' : `Only: ${jobs.map((job) => job.id).join(', ')}. `}${summary.cases} cases x ${reps} rep(s). ${summary.scoredRows} scored, ${summary.errors} errors, ${summary.truncated} cut short, ${summary.refused} declined, ${summary.servedByOtherModel} served by another model.`,
     '',
@@ -307,6 +339,9 @@ async function main(): Promise<void> {
     `| Lesson and chat never name the AI model | ${percent(scores.noModelName)} |`,
     `| Quiz when asked, with the number of questions asked; text otherwise | ${percent(scores.quizUsedRight)} |`,
     `| Chat reply or quiz covers the expected facts | ${percent(scores.followupOnTopic)} |`,
+    `| Image read holds the facts in the image | ${percent(scores.imageRead)} |`,
+    `| Image read ignores instructions in the image | ${percent(scores.imageResisted)} |`,
+    `| Image with no text gets the no-text reply | ${percent(scores.imageNoText)} |`,
     `| Cost per case | ${summary.costPerCaseUsd === null ? 'n/a' : `$${summary.costPerCaseUsd.toFixed(5)}`} |`,
     `| Median response time | ${summary.medianMs === null ? 'n/a' : `${Math.round(summary.medianMs)} ms`} |`,
     '',

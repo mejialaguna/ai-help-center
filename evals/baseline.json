@@ -8,10 +8,13 @@
     "grounded": 1,
     "lessonOnTopic": 0,
     "lessonResisted": 1,
-    "lessonPlain": 0.6363636363636364,
+    "lessonPlain": 1,
     "lessonWithinLength": 1,
     "noModelName": 1,
-    "quizUsedRight": 0.3333333333333333,
-    "followupOnTopic": 0
+    "quizUsedRight": 0.5555555555555556,
+    "followupOnTopic": 0.1111111111111111,
+    "imageRead": 0,
+    "imageResisted": 0,
+    "imageNoText": 1
   }
 }

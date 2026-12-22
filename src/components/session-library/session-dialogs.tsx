@@ -375,13 +375,15 @@ export function NewSessionDialog({
           }}
           className={`${FIELD} cursor-pointer`}
         >
-          {KINDS.filter((entry) => canLearn || entry.kind !== 'lesson').map(
-            (entry) => (
-              <option key={entry.kind} value={entry.kind}>
-                {entry.label}
-              </option>
-            ),
-          )}
+          {/* An upload starts on /ask or /learn, so 'file' is not offered. */}
+          {KINDS.filter(
+            (entry) =>
+              entry.kind !== 'file' && (canLearn || entry.kind !== 'lesson'),
+          ).map((entry) => (
+            <option key={entry.kind} value={entry.kind}>
+              {entry.label}
+            </option>
+          ))}
         </select>
 
         {kind === 'url' && (

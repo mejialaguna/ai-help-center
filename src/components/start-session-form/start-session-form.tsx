@@ -5,10 +5,12 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { FILE_HINT, FilePicker, useFileDrop } from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { Modal, PRIMARY, SECONDARY } from '@/components/modal';
 import { getArticle } from '@/content/articles';
 import {
+  fileProblem,
   MAX_DOCUMENT_CHARS,
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
@@ -18,7 +20,7 @@ function count(value: number): string {
   return value.toLocaleString('en-US');
 }
 
-type Mode = 'url' | 'text';
+type Mode = 'url' | 'text' | 'file';
 
 /** The sample: the refunds article of the made-up Fernhill help center. */
 const SAMPLE_TEXT = (getArticle('refunds-credit-notes')?.paragraphs ?? []).join(
@@ -29,23 +31,50 @@ const TEXT_BUTTON =
   'cursor-pointer font-[550] underline underline-offset-[3px] hover:text-rose-ink';
 
 /**
- * Starts a session from a web page or pasted text, then opens it. A page
- * that cannot be read offers the paste box; a read in progress can be
- * cancelled.
+ * Starts a session from a web page, pasted text or an uploaded file (a PDF
+ * or an image), then opens it. A page that cannot be read offers the paste
+ * box; a read in progress can be cancelled. A file dropped anywhere on the
+ * form opens the File tab with it.
  */
 export function StartSessionForm(): ReactNode {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('url');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmSample, setConfirmSample] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const urlRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const fileSubmitRef = useRef<HTMLButtonElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+
+  function takeFile(next: File): void {
+    const fromOtherTab = mode !== 'file';
+    setMode('file');
+    const problem = fileProblem(next);
+    // A refused file leaves the one attached before, and says so.
+    setError(problem && file ? `${problem} We kept ${file.name}.` : problem);
+    if (!problem) {
+      setFile(next);
+    }
+    if (fromOtherTab) {
+      // A file dropped on another tab: the field that had focus goes away
+      // with it. After the render, focus goes to Open file, or to the file
+      // button when the file was refused (Open file is then disabled).
+      setTimeout(() =>
+        (problem
+          ? pickerRef.current?.querySelector('button')
+          : fileSubmitRef.current
+        )?.focus(),
+      );
+    }
+  }
+  const drop = useFileDrop(takeFile, busy);
 
   function choose(next: Mode, focus = false): void {
     setMode(next);
@@ -70,7 +99,11 @@ export function StartSessionForm(): ReactNode {
     controllerRef.current?.abort();
     controllerRef.current = null;
     setBusy(false);
-    urlRef.current?.focus();
+    // The Cancel button goes away. After the render, the submit button is
+    // enabled again and can take focus.
+    setTimeout(() =>
+      (mode === 'file' ? fileSubmitRef.current : urlRef.current)?.focus(),
+    );
   }
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -81,12 +114,30 @@ export function StartSessionForm(): ReactNode {
     setBusy(true);
     setError(null);
     try {
+      let init: RequestInit;
+      if (mode === 'file') {
+        if (!file) {
+          setError('Choose a PDF or an image first.');
+          controllerRef.current = null;
+          setBusy(false);
+          return;
+        }
+        // A form, not JSON: the browser sets the type and its boundary.
+        const form = new FormData();
+        form.append('type', 'file');
+        form.append('file', file);
+        init = { method: 'POST', body: form };
+      } else {
+        init = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(
+            mode === 'url' ? { type: 'url', url } : { type: 'text', text },
+          ),
+        };
+      }
       const response = await fetch('/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          mode === 'url' ? { type: 'url', url } : { type: 'text', text },
-        ),
+        ...init,
         signal: controller.signal,
       });
       const payload = (await response.json().catch(() => null)) as {
@@ -115,7 +166,10 @@ export function StartSessionForm(): ReactNode {
       <form
         onSubmit={(event) => void start(event)}
         aria-busy={busy}
-        className='@container rounded-2xl border border-line bg-white shadow-[0_6px_24px_#21132709]'
+        {...drop.handlers}
+        className={`@container rounded-2xl border bg-white shadow-[0_6px_24px_#21132709] ${
+          drop.dragging ? 'border-rose ring-3 ring-[#dc006e22]' : 'border-line'
+        }`}
       >
         <div className='flex items-center justify-between gap-2.5 border-b border-line px-[26px] max-[640px]:px-[15px] max-[380px]:gap-[3px] max-[380px]:px-2.5'>
           <div
@@ -127,6 +181,7 @@ export function StartSessionForm(): ReactNode {
               [
                 { value: 'url', label: 'Web page', icon: 'web' },
                 { value: 'text', label: 'Paste text', icon: 'text' },
+                { value: 'file', label: 'File', icon: 'file' },
               ] as const
             ).map(({ value, label, icon }) => (
               <button
@@ -219,6 +274,59 @@ export function StartSessionForm(): ReactNode {
                 </button>
                 .
               </p>
+            </>
+          ) : mode === 'file' ? (
+            <>
+              <p
+                id='source-file-label'
+                className='block text-[0.96875rem] leading-[1.4] font-semibold'
+              >
+                Your file
+              </p>
+              <div
+                className={`mt-2.5 rounded-[10px] border border-dashed px-5 py-6 text-center max-[640px]:px-3.5 max-[640px]:py-5 ${
+                  drop.dragging
+                    ? 'border-rose bg-[#fff6fb]'
+                    : error
+                      ? 'border-danger'
+                      : 'border-[#8f8d99]'
+                }`}
+              >
+                <p className='mb-3.5 text-[0.9375rem] text-[#53515d]'>
+                  Drag a PDF or an image here, or
+                </p>
+                <div ref={pickerRef} className='flex justify-center'>
+                  <FilePicker
+                    id='source-file'
+                    file={file}
+                    onFile={takeFile}
+                    onRemove={() => {
+                      setFile(null);
+                      setError(null);
+                    }}
+                    disabled={busy}
+                    describedBy='source-file-label source-file-tip'
+                  />
+                </div>
+              </div>
+              <p
+                id='source-file-tip'
+                className='mt-2 text-sm leading-[1.55] text-dim'
+              >
+                {FILE_HINT} We keep the file with the session. A PDF is read for
+                free. An image is read by the AI once, and that uses one of
+                today&rsquo;s AI requests.
+              </p>
+              <div className='mt-3.5 flex justify-end'>
+                <button
+                  ref={fileSubmitRef}
+                  type='submit'
+                  disabled={busy || !file}
+                  className={PRIMARY}
+                >
+                  {busy ? 'Reading…' : 'Open file'}
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -317,12 +425,12 @@ export function StartSessionForm(): ReactNode {
               )}
             </p>
           )}
-          {busy && mode === 'url' && (
+          {busy && mode !== 'text' && (
             <p
               role='status'
               className='mt-3.5 rounded-[9px] bg-[#f6f5fa] px-3.5 py-[11px] text-sm leading-[1.55] text-dim'
             >
-              Reading the page…{' '}
+              {mode === 'url' ? 'Reading the page…' : 'Reading the file…'}{' '}
               <button type='button' onClick={cancel} className={TEXT_BUTTON}>
                 Cancel
               </button>

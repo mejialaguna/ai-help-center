@@ -75,6 +75,7 @@ const FEATURES: Record<MetricEvent['kind'], string> = {
   teacher_route: 'Teacher request first look',
   teacher_review: 'Teacher request review',
   teacher_build: 'New teacher',
+  read_image: 'Uploaded image read',
 };
 
 const FAILURES: Record<Exclude<MetricEvent['status'], 'ok'>, string> = {

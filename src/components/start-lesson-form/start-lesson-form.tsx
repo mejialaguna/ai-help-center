@@ -5,8 +5,10 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { FILE_HINT, FilePicker, useFileDrop } from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { GENERAL } from '@/lib/ai/teachers';
+import { fileProblem } from '@/lib/sources/limits';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 
 import { RequestTeacher } from './request-teacher';
@@ -51,6 +53,19 @@ export function StartLessonForm({
     teachers.find((card) => card.slug === teacher)?.starters ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A PDF or an image the lesson explains. With one, the subject may be
+  // empty: the file name stands in.
+  const [file, setFile] = useState<File | null>(null);
+  function takeFile(next: File): void {
+    const problem = fileProblem(next);
+    // A refused file leaves the one attached before, and says so.
+    setError(problem && file ? `${problem} We kept ${file.name}.` : problem);
+    if (!problem) {
+      setFile(next);
+    }
+  }
+  const drop = useFileDrop(takeFile, busy);
+  const left = MAX_SUBJECT_CHARS - subject.length;
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -62,11 +77,23 @@ export function StartLessonForm({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch('/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'lesson', subject, teacher }),
-      });
+      let init: RequestInit;
+      if (file) {
+        // A form, not JSON: the browser sets the type and its boundary.
+        const form = new FormData();
+        form.append('type', 'lesson');
+        form.append('subject', subject);
+        form.append('teacher', teacher);
+        form.append('file', file);
+        init = { method: 'POST', body: form };
+      } else {
+        init = {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'lesson', subject, teacher }),
+        };
+      }
+      const response = await fetch('/api/sessions', init);
       const payload = (await response.json().catch(() => null)) as {
         slug?: string;
         error?: string;
@@ -111,7 +138,15 @@ export function StartLessonForm({
           The box shows the focus of the field. The button has its own row
           below the field, so a subject that wraps to more lines is never
           under it. */}
-        <div className='rounded-xl border border-[#d6d5db] bg-white has-[textarea:focus]:border-rose has-[textarea:focus]:shadow-[0_0_0_3px_#dc006e12]'>
+        {/* A file dropped on the box is attached to the lesson. */}
+        <div
+          {...drop.handlers}
+          className={`rounded-xl border has-[textarea:focus]:border-rose has-[textarea:focus]:shadow-[0_0_0_3px_#dc006e12] ${
+            drop.dragging
+              ? 'border-rose bg-[#fff6fb] ring-3 ring-[#dc006e22]'
+              : 'border-[#d6d5db] bg-white'
+          }`}
+        >
           <textarea
             ref={field}
             id='lesson-subject'
@@ -126,15 +161,30 @@ export function StartLessonForm({
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            required
-            minLength={2}
+            required={!file}
+            minLength={file ? undefined : 2}
             maxLength={MAX_SUBJECT_CHARS}
             rows={2}
-            aria-describedby='lesson-starters'
-            placeholder='Enter a topic or ask a question…'
+            aria-describedby='lesson-subject-count lesson-file-tip lesson-starters'
+            placeholder={
+              file
+                ? 'Ask about the file, or leave this empty…'
+                : 'Enter a topic or ask a question…'
+            }
             className='block field-sizing-content max-h-[200px] min-h-[70px] w-full resize-none rounded-t-xl bg-transparent px-[18px] pt-4 pb-1 text-base leading-[1.55] placeholder:text-[#71717c] focus:outline-hidden max-[700px]:px-[13px] max-[700px]:pt-[13px]'
           />
-          <div className='flex justify-end px-2.5 pb-2.5'>
+          {/* Only text before the button, so Tab still goes from the field
+              straight to Start lesson. The file control is below the box. */}
+          <div className='flex items-center justify-between gap-2.5 pr-2.5 pb-2.5 pl-[18px] max-[700px]:pl-[13px]'>
+            <span
+              id='lesson-subject-count'
+              className={`text-sm tabular-nums ${
+                left <= 50 ? 'font-semibold text-[#992b33]' : 'text-dim'
+              }`}
+            >
+              {left.toLocaleString('en-US')}{' '}
+              {left === 1 ? 'character' : 'characters'} left
+            </span>
             <button
               type='submit'
               disabled={busy}
@@ -144,6 +194,30 @@ export function StartLessonForm({
             </button>
           </div>
         </div>
+        <div className='mt-3'>
+          <FilePicker
+            id='lesson-file'
+            file={file}
+            onFile={takeFile}
+            onRemove={() => {
+              setFile(null);
+              setError(null);
+            }}
+            disabled={busy}
+            label='Attach a file'
+            describedBy='lesson-file-tip'
+          />
+        </div>
+        <p
+          id='lesson-file-tip'
+          className='mt-2 text-sm leading-[1.55] text-dim'
+        >
+          {file
+            ? 'The lesson explains the attached file. We keep the file with the lesson.'
+            : `You can attach a file or drop it on the box: ${FILE_HINT}`}{' '}
+          An image is read by the AI once, and that uses one of today&rsquo;s AI
+          requests.
+        </p>
         <TeacherSuggestion
           teachers={teachers}
           subject={subject}
@@ -192,8 +266,9 @@ export function StartLessonForm({
         <p className='mt-2 flex items-start gap-2 text-sm text-dim'>
           <Icon name='info' size={16} className='mt-0.5' />
           <span>
-            Lessons come from the AI&rsquo;s own knowledge. They have no sources
-            to check, so check important facts elsewhere.
+            {file
+              ? 'The lesson explains your file, and adds the AI’s own knowledge. Check important facts elsewhere.'
+              : 'Lessons come from the AI’s own knowledge. They have no sources to check, so check important facts elsewhere.'}
           </span>
         </p>
       </form>

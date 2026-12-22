@@ -32,7 +32,7 @@ import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import type { Identity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
-import { MAX_FOLLOWUP_CHARS } from '@/lib/sources/limits';
+import { MAX_FOLLOWUP_CHARS, MAX_QUESTION_CHARS } from '@/lib/sources/limits';
 import {
   addTurn,
   listTurns,
@@ -47,7 +47,7 @@ import { addSpend, utcDay } from '@/lib/usage';
 
 // The length limits bound cost and the room for prompt tricks. A lesson's
 // follow-up gets more room than a question about an article.
-const question = z.string().trim().min(3).max(300);
+const question = z.string().trim().min(3).max(MAX_QUESTION_CHARS);
 const followupQuestion = z.string().trim().min(3).max(MAX_FOLLOWUP_CHARS);
 
 const bodySchema = z.discriminatedUnion('kind', [
@@ -184,6 +184,10 @@ async function prepareLesson(
       turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
   const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
+  // The text of a file the learner attached, kept as the lesson's
+  // paragraphs. Every request of the lesson sends it.
+  const paragraphs = document.session.article.paragraphs;
+  const material = paragraphs.length > 0 ? paragraphs.join('\n\n') : undefined;
   const model = env.AI_LEARN_MODEL;
 
   if (body.kind === 'lesson') {
@@ -203,7 +207,12 @@ async function prepareLesson(
     }
     // No await between the check and this line, so a second request sees it.
     writingLessons.add(document.session.id);
-    const task: LessonTask = { kind: 'lesson', subject, teacher: profile };
+    const task: LessonTask = {
+      kind: 'lesson',
+      subject,
+      teacher: profile,
+      ...(material === undefined ? {} : { material }),
+    };
     return {
       task,
       model,
@@ -244,6 +253,7 @@ async function prepareLesson(
     kind: 'followup',
     subject,
     teacher: profile,
+    ...(material === undefined ? {} : { material }),
     lesson: lesson.answer,
     history,
     question: body.question,

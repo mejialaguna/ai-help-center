@@ -121,6 +121,27 @@ describe('SessionLibrary', () => {
     expect(screen.queryByText('General AI teacher')).not.toBeInTheDocument();
   });
 
+  it('shows an uploaded file as type File, by its name, and filters on it', async () => {
+    render(
+      <SessionLibrary
+        items={[
+          ...ITEMS,
+          item('Refunds', { kind: 'file', name: 'Refunds.pdf' }, 3),
+        ]}
+      />,
+    );
+    const row = screen
+      .getAllByRole('article')
+      .find((article) => article.textContent?.includes('Refunds.pdf'));
+    if (!row) throw new Error('no file row');
+    expect(within(row).getByText('File')).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Filter by type' }),
+      'file',
+    );
+    expect(rows()).toEqual(['Refunds']);
+  });
+
   it('filters by type, searches by name, and clears the filters', async () => {
     render(<SessionLibrary items={ITEMS} />);
     await userEvent.selectOptions(

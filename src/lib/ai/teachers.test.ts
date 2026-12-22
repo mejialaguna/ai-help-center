@@ -18,6 +18,7 @@ import {
 } from './teachers';
 
 import type { TeacherCard } from './teachers';
+import type { LessonTask } from './types';
 
 const SLUGS = BUILT_IN_TEACHERS.map((teacher) => teacher.slug);
 
@@ -172,6 +173,24 @@ describe('lesson request size for the cost hold', () => {
     expect(reserveCostUsd(chars, 2048, 'claude-sonnet-5-5')).toBeGreaterThan(
       reserveCostUsd('Tides'.length, 2048, 'claude-sonnet-5-5'),
     );
+  });
+
+  it('counts an attached file, for a lesson and a follow-up', () => {
+    const material = 'x'.repeat(1000);
+    expect(
+      lessonInputChars({ kind: 'lesson', subject: 'Tides', material }) -
+        lessonInputChars({ kind: 'lesson', subject: 'Tides' }),
+    ).toBe(1000);
+    const followup: LessonTask = {
+      kind: 'followup',
+      subject: 'Tides',
+      lesson: 'Twelve chars',
+      history: [],
+      question: 'Why?',
+    };
+    expect(
+      lessonInputChars({ ...followup, material }) - lessonInputChars(followup),
+    ).toBe(1000);
   });
 
   it('uses General AI when the task names no teacher', () => {

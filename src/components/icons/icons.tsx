@@ -32,6 +32,10 @@ const PATHS = {
       <path d='M14 3v5.5h5M8 12h8M8 16h6' />
     </>
   ),
+  // A paperclip: a file the reader uploaded.
+  file: (
+    <path d='m20 11.5-8.2 8.2a5.2 5.2 0 0 1-7.4-7.4l8.7-8.7a3.5 3.5 0 0 1 4.9 4.9l-8.6 8.6a1.7 1.7 0 0 1-2.5-2.5l7.9-7.9' />
+  ),
   lesson: (
     <path d='M12 6c-3-2-7-2-10-1v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14' />
   ),

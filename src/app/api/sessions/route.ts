@@ -18,8 +18,22 @@ import {
 } from '@/lib/sources/extract';
 import type { ExtractedDocument } from '@/lib/sources/extract';
 import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
-import { MAX_PASTE_CHARS, MIN_DOCUMENT_CHARS } from '@/lib/sources/limits';
+import {
+  cleanFileName,
+  extractFromPdf,
+  FileReadError,
+  fileTitle,
+  imageTextToDocument,
+  sniffFileType,
+} from '@/lib/sources/file';
+import type { UploadedFile } from '@/lib/sources/file';
+import {
+  MAX_FILE_BYTES,
+  MAX_PASTE_CHARS,
+  MIN_DOCUMENT_CHARS,
+} from '@/lib/sources/limits';
 import type { PageFetchErrorCode } from '@/lib/sources/fetch-page';
+import { readImage } from '@/lib/sources/read-image';
 import {
   createLesson,
   createSession,
@@ -27,6 +41,8 @@ import {
   MAX_NEW_SESSIONS_PER_DAY,
   MAX_SEARCH_CHARS,
   MAX_SUBJECT_CHARS,
+  removeSession,
+  saveSessionFile,
   searchSessions,
 } from '@/lib/sources/sessions';
 import type { HelpSession, SessionSource } from '@/lib/sources/sessions';
@@ -58,6 +74,90 @@ const bodySchema = z.discriminatedUnion('type', [
 
 /** Enough for MAX_PASTE_CHARS of any text, with JSON escapes. */
 const MAX_BODY_BYTES = 1024 * 1024;
+
+/**
+ * An upload is a form (multipart/form-data): a file, `type` ('file' for a
+ * session on /ask, 'lesson' for /learn), and for a lesson an optional
+ * subject and teacher. The subject may be empty: the file name stands in.
+ */
+const uploadSchema = z
+  .object({
+    type: z.enum(['file', 'lesson']),
+    subject: z.string().trim().max(MAX_SUBJECT_CHARS).optional(),
+    teacher: z.string().max(40).optional(),
+  })
+  .strict();
+
+/** The file, plus room for the other fields and the form's own lines. */
+const MAX_UPLOAD_BYTES = MAX_FILE_BYTES + 64 * 1024;
+
+type Upload =
+  | { type: 'file'; file: UploadedFile }
+  | { type: 'lesson'; subject: string; teacher?: string; file: UploadedFile };
+
+const UPLOAD_HELP = `Choose one PDF, PNG, JPG or WebP file of up to ${MAX_FILE_BYTES / 1024 / 1024} MB.`;
+
+function isMultipart(request: Request): boolean {
+  return (request.headers.get('content-type') ?? '')
+    .toLowerCase()
+    .startsWith('multipart/form-data');
+}
+
+/** The upload, checked: one file, of a type its bytes prove, and the fields. */
+async function parseUpload(
+  request: Request,
+): Promise<Upload | { status: number; message: string }> {
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return { status: 400, message: UPLOAD_HELP };
+  }
+  const fields: Record<string, string> = {};
+  let file: File | undefined;
+  for (const [key, value] of form.entries()) {
+    if (key === 'file') {
+      if (typeof value === 'string' || file) {
+        return { status: 400, message: UPLOAD_HELP };
+      }
+      file = value;
+    } else if (typeof value !== 'string' || key in fields) {
+      return { status: 400, message: UPLOAD_HELP };
+    } else {
+      fields[key] = value;
+    }
+  }
+  const parsed = uploadSchema.safeParse(fields);
+  if (!parsed.success || !file) {
+    return { status: 400, message: UPLOAD_HELP };
+  }
+  if (file.size === 0 || file.size > MAX_FILE_BYTES) {
+    return { status: 413, message: UPLOAD_HELP };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = sniffFileType(bytes);
+  if (!type) {
+    return { status: 415, message: UPLOAD_HELP };
+  }
+  const uploaded: UploadedFile = {
+    name: cleanFileName(file.name),
+    type,
+    bytes,
+  };
+  if (parsed.data.type === 'file') {
+    return { type: 'file', file: uploaded };
+  }
+  // No subject: the lesson is about the file, named for it.
+  const subject = parsed.data.subject || fileTitle(uploaded.name);
+  return {
+    type: 'lesson',
+    subject: subject.length >= 2 ? subject : `${subject} (file)`,
+    ...(parsed.data.teacher === undefined
+      ? {}
+      : { teacher: parsed.data.teacher }),
+    file: uploaded,
+  };
+}
 
 // Each session can fetch a page from the internet, so the limit is lower
 // than the one for AI requests.
@@ -144,6 +244,24 @@ async function log(
   });
 }
 
+/**
+ * Saves the uploaded file with its new session. Neon over HTTP has no
+ * transaction, so a failed save deletes the session again: a session never
+ * says it has a file that is not there.
+ */
+async function keepFile(
+  db: Db,
+  sessionId: string,
+  file: UploadedFile,
+): Promise<void> {
+  try {
+    await saveSessionFile(db, sessionId, file);
+  } catch (caught) {
+    await removeSession(db, sessionId).catch(() => undefined);
+    throw caught;
+  }
+}
+
 function withCookies(cookies: string[]): Headers {
   const headers = new Headers();
   for (const cookie of cookies) {
@@ -190,16 +308,122 @@ async function lessonSuggestionFor(
   }
 }
 
+/** A file read into text, ready to save with its session or lesson. */
+interface ReadUpload {
+  document: ExtractedDocument;
+  pageCut: boolean;
+  file: UploadedFile;
+}
+
+const NO_FILE_TEXT =
+  'We found no text in that file. A scanned PDF has none: upload a photo of the page, or paste the text.';
+
+/**
+ * The text of an uploaded file. A PDF is read on the server, for free. An
+ * image is read by the AI once (`readImage`): one AI request, paid like any
+ * other, refused in demo mode.
+ */
+async function readUpload(
+  request: Request,
+  file: UploadedFile,
+  /** Who pays for an image read. Unset: read from the request. */
+  who?: Identity,
+): Promise<ReadUpload | Response> {
+  if (file.type === 'application/pdf') {
+    try {
+      const { pageCut, ...document } = await extractFromPdf(
+        file.bytes,
+        file.name,
+      );
+      return { document, pageCut, file };
+    } catch (caught) {
+      const reason =
+        caught instanceof FileReadError ? caught.code : 'unexpected';
+      if (!(caught instanceof FileReadError)) {
+        // eslint-disable-next-line no-console -- server log for a failed PDF read
+        console.error('Reading an uploaded PDF failed', caught);
+      }
+      await log('failed', { source: 'file', reason });
+      return error(
+        422,
+        'We could not read that PDF. It may be damaged or protected. Try another file, or paste the text.',
+      );
+    }
+  }
+  let identity: Identity;
+  let result: Awaited<ReturnType<typeof readImage>>;
+  try {
+    const db = await getDb();
+    identity = who ?? (await resolveIdentity(db, request)).identity;
+    result = await readImage(
+      db,
+      identity,
+      { type: file.type, data: Buffer.from(file.bytes).toString('base64') },
+      { signal: request.signal },
+    );
+  } catch (caught) {
+    // eslint-disable-next-line no-console -- server log for a database failure
+    console.error('Database unavailable', caught);
+    await log('failed', { source: 'file', reason: 'database' });
+    return error(503, 'The service is not available right now. Try again.');
+  }
+  if (!result.ok) {
+    await log(
+      result.reason === 'cap' ? 'cap_reached' : 'failed',
+      { source: 'file', reason: result.reason },
+      actorOf(identity),
+    );
+    switch (result.reason) {
+      case 'demo':
+        return error(
+          422,
+          'Reading an image needs the AI, and demo mode has none. Upload a PDF, or paste the text.',
+        );
+      case 'budget':
+        return error(
+          429,
+          'The site has used its AI budget for today, so it cannot read images until midnight UTC. Upload a PDF, or paste the text.',
+        );
+      case 'cap':
+        return Response.json(
+          {
+            error:
+              'Reading an image uses one AI request, and you have none left today. They refill at midnight UTC.',
+            code: 'cap_reached',
+            usage: result.usage,
+          },
+          { status: 429 },
+        );
+      case 'failed':
+        return error(
+          502,
+          'The AI could not read that image. Try again, or upload a PDF.',
+        );
+    }
+  }
+  return {
+    document: imageTextToDocument(result.text, file.name),
+    pageCut: result.truncated,
+    file,
+  };
+}
+
+type Resolved = Awaited<ReturnType<typeof resolveIdentity>>;
+
 async function saveLesson(
   request: Request,
   subject: string,
   teacher?: Teacher,
+  attached?: ReadUpload,
+  /** Who the lesson is for, when the caller already looked it up. */
+  resolved?: Resolved,
 ): Promise<Response> {
   let session: HelpSession;
   let cookies: string[];
   try {
     const db = await getDb();
-    const { identity, setCookies } = await resolveIdentity(db, request);
+    const { identity, setCookies } =
+      resolved ?? (await resolveIdentity(db, request));
     // Learn is for signed-in accounts only. An account on a temporary
     // password counts as a visitor until it chooses its own.
     if (identity.kind !== 'user') {
@@ -213,12 +437,22 @@ async function saveLesson(
     session = await createLesson(db, ownerOf(identity), subject, {
       ...(teacher ? { teacher } : {}),
       ...(suggestedTeacher ? { suggestedTeacher } : {}),
+      ...(attached
+        ? { material: attached.document, materialCut: attached.pageCut }
+        : {}),
     });
+    if (attached) {
+      await keepFile(db, session.id, attached.file);
+    }
     cookies = setCookies;
     await cleanupIfDue(db).catch(() => false);
     await log(
       'ok',
-      { source: 'lesson', chars: subject.length },
+      {
+        source: 'lesson',
+        chars: subject.length,
+        ...(attached ? { file: attached.file.type } : {}),
+      },
       actorOf(identity),
     );
   } catch (caught) {
@@ -240,24 +474,40 @@ async function saveLesson(
  * /learn/<slug>.
  */
 export async function POST(request: Request): Promise<Response> {
-  // Only this site's own JSON requests: see the same check in /api/ai.
-  if (!isSameOrigin(request) || !isJson(request)) {
+  // Only this site's own requests: JSON, or the upload form. A form is a
+  // request another site can send, so the Origin check is what stops it, as
+  // in /api/ai.
+  const upload = isMultipart(request);
+  if (!isSameOrigin(request) || !(upload || isJson(request))) {
     await log('invalid', { reason: 'origin' });
     return error(403, 'Request refused.');
   }
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+  if (
+    Number(request.headers.get('content-length') ?? 0) >
+    (upload ? MAX_UPLOAD_BYTES : MAX_BODY_BYTES)
+  ) {
     await log('invalid', { reason: 'too_large' });
-    return error(413, 'That is too much text.');
+    return error(413, upload ? UPLOAD_HELP : 'That is too much text.');
   }
-  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) {
-    await log('invalid');
-    return error(
-      400,
-      `Enter a URL, paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text, or enter a subject of up to ${MAX_SUBJECT_CHARS} characters.`,
-    );
+  let body: z.infer<typeof bodySchema> | Upload;
+  if (upload) {
+    const parsedUpload = await parseUpload(request);
+    if ('status' in parsedUpload) {
+      await log('invalid', { source: 'file' });
+      return error(parsedUpload.status, parsedUpload.message);
+    }
+    body = parsedUpload;
+  } else {
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) {
+      await log('invalid');
+      return error(
+        400,
+        `Enter a URL, paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text, or enter a subject of up to ${MAX_SUBJECT_CHARS} characters.`,
+      );
+    }
+    body = parsed.data;
   }
-  const body = parsed.data;
 
   const limit = limiter.check(clientKey(request));
   if (!limit.allowed) {
@@ -316,34 +566,83 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (body.type === 'lesson') {
-    return saveLesson(request, body.subject, body.teacher);
+    if (!('file' in body)) {
+      return saveLesson(request, body.subject, body.teacher);
+    }
+    // The learner is looked up once: an image read is paid by the person
+    // the lesson is saved for.
+    let learner: Resolved;
+    try {
+      learner = await resolveIdentity(await getDb(), request);
+    } catch (caught) {
+      // eslint-disable-next-line no-console -- server log for a database failure
+      console.error('Database unavailable', caught);
+      return error(503, 'The service is not available right now. Try again.');
+    }
+    if (learner.identity.kind !== 'user') {
+      return error(401, 'Sign in to start a lesson.');
+    }
+    const read = await readUpload(request, body.file, learner.identity);
+    if (read instanceof Response) {
+      return read;
+    }
+    // A lesson can be about a short text, such as one sum in a photo.
+    if (documentLength(read.document) === 0) {
+      await log('failed', { source: 'lesson', reason: 'no_text' });
+      return error(422, NO_FILE_TEXT);
+    }
+    return saveLesson(request, body.subject, body.teacher, read, learner);
   }
 
   let result: Created;
-  try {
-    result =
-      body.type === 'url'
-        ? await fromUrl(body.url, request.signal)
-        : {
-            document: extractFromText(body.text),
-            source: { kind: 'text' },
-            pageCut: false,
-          };
-  } catch (caught) {
-    if (caught instanceof PageFetchError) {
-      const { status, message } = FETCH_ERRORS[caught.code];
-      await log('failed', { source: body.type, reason: caught.code });
-      return error(status, message);
+  let file: UploadedFile | undefined;
+  // An image read is paid by the person the session is saved for, so a new
+  // visitor's id is made once, here, and used for both.
+  let resolved: Resolved | undefined;
+  if (body.type === 'file') {
+    try {
+      resolved = await resolveIdentity(await getDb(), request);
+    } catch (caught) {
+      // eslint-disable-next-line no-console -- server log for a database failure
+      console.error('Database unavailable', caught);
+      return error(503, 'The service is not available right now. Try again.');
     }
-    // eslint-disable-next-line no-console -- server log for a failed page read
-    console.error('Session creation failed', caught);
-    await log('failed', { source: body.type, reason: 'unexpected' });
-    return error(502, FETCH_ERRORS.network.message);
+    const read = await readUpload(request, body.file, resolved.identity);
+    if (read instanceof Response) {
+      return read;
+    }
+    result = {
+      document: read.document,
+      source: { kind: 'file', name: read.file.name },
+      pageCut: read.pageCut,
+    };
+    file = read.file;
+  } else {
+    try {
+      result =
+        body.type === 'url'
+          ? await fromUrl(body.url, request.signal)
+          : {
+              document: extractFromText(body.text),
+              source: { kind: 'text' },
+              pageCut: false,
+            };
+    } catch (caught) {
+      if (caught instanceof PageFetchError) {
+        const { status, message } = FETCH_ERRORS[caught.code];
+        await log('failed', { source: body.type, reason: caught.code });
+        return error(status, message);
+      }
+      // eslint-disable-next-line no-console -- server log for a failed page read
+      console.error('Session creation failed', caught);
+      await log('failed', { source: body.type, reason: 'unexpected' });
+      return error(502, FETCH_ERRORS.network.message);
+    }
   }
 
   if (documentLength(result.document) < MIN_DOCUMENT_CHARS) {
     await log('failed', { source: body.type, reason: 'no_text' });
-    return error(422, NO_TEXT);
+    return error(422, file ? NO_FILE_TEXT : NO_TEXT);
   }
 
   // Sessions are saved for their owner: a signed-in user, or this browser.
@@ -355,7 +654,8 @@ export async function POST(request: Request): Promise<Response> {
   };
   try {
     const db = await getDb();
-    const { identity, setCookies } = await resolveIdentity(db, request);
+    const { identity, setCookies } =
+      resolved ?? (await resolveIdentity(db, request));
     const session = await createSession(
       db,
       ownerOf(identity),
@@ -363,6 +663,9 @@ export async function POST(request: Request): Promise<Response> {
       result.source,
       { pageCut: result.pageCut },
     );
+    if (file) {
+      await keepFile(db, session.id, file);
+    }
     // Deletes expired sessions (and other old rows), at most once an hour.
     // Here because new sessions are what fills the table.
     await cleanupIfDue(db).catch(() => false);
@@ -378,6 +681,7 @@ export async function POST(request: Request): Promise<Response> {
         source: body.type,
         partial: saved.partial,
         chars: session.limits.keptChars,
+        ...(file ? { file: file.type } : {}),
       },
       saved.actor,
     );

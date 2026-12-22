@@ -38,4 +38,35 @@ describe('PartialWarning', () => {
       'larger than the 2 MB download limit',
     );
   });
+
+  it('uses lesson words on a lesson page', () => {
+    render(
+      <PartialWarning
+        kind='file'
+        lesson
+        limits={{ keptChars: 19_950, totalChars: 80_000, pageCut: false }}
+      />,
+    );
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('Only part of this file is here.');
+    expect(note).toHaveTextContent(
+      'The lesson uses only the first 19,950 (24%).',
+    );
+    expect(note).toHaveTextContent('start a new lesson');
+    expect(note).not.toHaveTextContent('does not say');
+    expect(note).not.toHaveTextContent('Text you paste');
+  });
+
+  it('gives the file reason, not the download limit, when a file was cut', () => {
+    render(
+      <PartialWarning
+        kind='file'
+        limits={{ keptChars: 9_000, totalChars: 9_000, pageCut: true }}
+      />,
+    );
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('Only part of this file is here.');
+    expect(note).toHaveTextContent('We read the first 60 pages of a PDF');
+    expect(note).not.toHaveTextContent('2 MB');
+  });
 });

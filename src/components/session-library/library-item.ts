@@ -29,13 +29,18 @@ interface KindInfo {
 const KIND_INFO: Record<Kind, KindInfo> = {
   url: { kind: 'url', label: 'Web page', icon: 'web' },
   text: { kind: 'text', label: 'Text', icon: 'text' },
+  file: { kind: 'file', label: 'File', icon: 'file' },
   lesson: { kind: 'lesson', label: 'Lesson', icon: 'lesson' },
 };
 
-/** In the order the filter and the New session form list them. */
+/**
+ * In the order the filter and the New session form list them. The form
+ * leaves out 'file': an upload starts on /ask.
+ */
 export const KINDS: KindInfo[] = [
   KIND_INFO.url,
   KIND_INFO.text,
+  KIND_INFO.file,
   KIND_INFO.lesson,
 ];
 
@@ -70,6 +75,8 @@ export function sourceLabel(
       return domainOf(source.url);
     case 'text':
       return 'Pasted text';
+    case 'file':
+      return source.name;
     case 'lesson':
       return source.teacher === GENERAL || item.teacherName === undefined
         ? (item.teacherName ?? 'General AI')

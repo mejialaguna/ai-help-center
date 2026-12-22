@@ -49,7 +49,9 @@ const otherSubject = `This lesson keeps one subject. If a follow-up message asks
  */
 export function lessonInputChars(task: LessonTask): number {
   const base =
-    task.subject.length + teacherPrompt(task.teacher ?? GENERAL_PROFILE).length;
+    task.subject.length +
+    (task.material?.length ?? 0) +
+    teacherPrompt(task.teacher ?? GENERAL_PROFILE).length;
   if (task.kind === 'lesson') {
     return base;
   }

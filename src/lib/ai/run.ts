@@ -34,7 +34,14 @@ function cacheKey(
     case 'teacher_review':
     case 'teacher_build':
       return null;
+    // An uploaded image, or a lesson on an uploaded file, is one person's
+    // private file: its answer is never shared.
+    case 'read_image':
+      return null;
     case 'lesson':
+      if (task.material !== undefined) {
+        return null;
+      }
       // A subject is prose: "Black holes" and "black  holes" share one paid
       // lesson. Each teacher writes its own, and an edited teacher (a new
       // version) writes it again.

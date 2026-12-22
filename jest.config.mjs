@@ -38,6 +38,7 @@ const ESM_PACKAGES = [
   'htmlparser2',
   'nth-check',
   'uhyphen',
+  'unpdf',
 ];
 
 const jestConfig = createJestConfig(config);

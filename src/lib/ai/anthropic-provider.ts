@@ -8,6 +8,8 @@ import { locateParagraph } from './citations';
 import {
   followupPrompt,
   lessonPrompt,
+  READ_IMAGE_PROMPT,
+  READ_IMAGE_SYSTEM_PROMPT,
   SYSTEM_PROMPT,
   userPrompt,
 } from './prompts';
@@ -32,6 +34,7 @@ import type {
   LessonTask,
   ProviderOptions,
   ProviderResult,
+  ReadImageTask,
   TeacherTask,
 } from './types';
 import type { Quiz } from './quiz';
@@ -251,7 +254,27 @@ function articleRequest(task: ArticleTask): MessageParams {
  */
 function lessonRequest(task: LessonTask): MessageParams {
   const messages: Anthropic.Beta.BetaMessageParam[] = [
-    { role: 'user', content: lessonPrompt(task) },
+    {
+      role: 'user',
+      // An attached file goes first, as a document, so it is part of the
+      // cached start of every request in the lesson. No citations: the
+      // lesson page has no paragraphs to point at.
+      content:
+        task.material === undefined
+          ? lessonPrompt(task)
+          : [
+              {
+                type: 'document',
+                source: {
+                  type: 'text',
+                  media_type: 'text/plain',
+                  data: task.material,
+                },
+                title: 'Attached file',
+              },
+              { type: 'text', text: lessonPrompt(task) },
+            ],
+    },
   ];
   if (task.kind === 'followup') {
     messages.push({ role: 'assistant', content: task.lesson });
@@ -321,7 +344,37 @@ function teacherRequest(task: TeacherTask): MessageParams {
   };
 }
 
+/**
+ * Reads an uploaded image once: a fixed system prompt, the image in the user
+ * turn, plain text back. Low effort: copying text needs care, not thought.
+ */
+function readImageRequest(task: ReadImageTask): MessageParams {
+  return {
+    output_config: { effort: 'low' },
+    system: READ_IMAGE_SYSTEM_PROMPT,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: task.image.type,
+              data: task.image.data,
+            },
+          },
+          { type: 'text', text: READ_IMAGE_PROMPT },
+        ],
+      },
+    ],
+  };
+}
+
 function requestFor(task: AiTask): MessageParams {
+  if (task.kind === 'read_image') {
+    return readImageRequest(task);
+  }
   if (task.kind === 'teacher_route') {
     // Typed questions, not a prompt: only the router (jev-provider.ts) runs it.
     throw new Error('Claude does not run teacher_route.');
