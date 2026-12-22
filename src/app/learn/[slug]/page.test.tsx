@@ -9,7 +9,7 @@ import { extractFromText } from '@/lib/sources/extract';
 import { createLesson, saveSessionFile } from '@/lib/sources/sessions';
 import { makeUser } from '@/test/server';
 
-import LessonPage from './page';
+import LessonPage, { generateMetadata } from './page';
 
 // requireUser has its own tests. Here it throws as its redirect does, and
 // nothing after it may run: no database read, no lesson.
@@ -56,6 +56,23 @@ describe('Lesson page', () => {
       params: Promise.resolve({ slug: old.article.slug }),
     })) as ReactElement<{ suggestedTeacher?: string }>;
     expect(oldPage.props).not.toHaveProperty('suggestedTeacher');
+  });
+
+  it('puts only the start of a very long subject in the tab title', async () => {
+    const { getDb } = jest.requireActual<typeof DbClient>('@/lib/db/client');
+    const db = await getDb();
+    mockGetDb.mockImplementation(getDb);
+    const { user } = await makeUser(db, 'page-title@example.com');
+    jest.mocked(currentUser).mockResolvedValue(user);
+    const lesson = await createLesson(
+      db,
+      { kind: 'user', userId: user.id },
+      'x'.repeat(5000),
+    );
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ slug: lesson.article.slug }),
+    });
+    expect(metadata.title).toBe(`${'x'.repeat(200)}…`);
   });
 
   it('shows the file the lesson was made from, with a link that opens it', async () => {

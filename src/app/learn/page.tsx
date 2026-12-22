@@ -10,6 +10,7 @@ import {
 import { env } from '@/env';
 import { requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
+import { textLimitsOf, uploadLimitsOf } from '@/lib/sources/limits';
 import { listMyTeacherRequests } from '@/lib/teachers/request-queries';
 import { listActiveCards } from '@/lib/teachers/store';
 
@@ -57,6 +58,8 @@ export default async function LearnPage(): Promise<ReactNode> {
             createdAt: request.createdAt.getTime(),
           }))}
           demoMode={env.AI_PROVIDER === 'mock'}
+          maxFileBytes={uploadLimitsOf(user).maxBytes}
+          maxSubjectChars={textLimitsOf(user).subject}
         />
         <div className='mt-[26px] border-t border-line pt-[19px] text-sm leading-[1.7] text-dim'>
           <p>

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 
-import { MAX_PDF_PAGES } from '@/lib/sources/limits';
 import type { SessionLimits } from '@/lib/sources/sessions';
 
 function count(value: number): string {
@@ -60,9 +59,9 @@ export function PartialWarning({
       )}
       {limits.pageCut && kind === 'file' && (
         <p className='mt-1'>
-          The file was too long to read to the end. We read the first{' '}
-          {MAX_PDF_PAGES} pages of a PDF, and the text of a long image can be
-          cut off. It may have more text than this.
+          The file was too long to read to the end. We read only the first pages
+          of a long PDF, and the text of a long image can be cut off. It may
+          have more text than this.
         </p>
       )}
       {lesson ? (

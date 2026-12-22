@@ -89,7 +89,10 @@ it('changes the preset answer and numbered source locally', async () => {
           'Missing paragraph',
       );
     }
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only the upload form's own request, for the reader's file limit.
+    expect(fetchMock.mock.calls.map(([url]: [string]) => url)).toEqual([
+      '/api/usage',
+    ]);
   } finally {
     global.fetch = original;
   }

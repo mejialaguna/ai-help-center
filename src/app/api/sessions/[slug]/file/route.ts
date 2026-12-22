@@ -8,7 +8,8 @@ interface RouteContext {
   params: Promise<{ slug: string }>;
 }
 
-// Opening the file of a session reads up to 4 MB from the database.
+// Opening the file of a session reads all of it from the database: up to
+// 4 MB, or 25 MB for a user with a raised upload cap.
 const READS_PER_MINUTE = 20;
 const limiter = new SharedRateLimiter('session-file', READS_PER_MINUTE, 60_000);
 
@@ -18,6 +19,26 @@ const GONE = { error: 'That file does not exist.' };
 function disposition(name: string): string {
   const plain = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
   return `inline; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
+const CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * The file as a stream. Vercel refuses a response over 4.5 MB unless it is
+ * streamed, and a user with a raised upload cap can have a bigger file.
+ */
+function inChunks(data: Buffer): ReadableStream<Uint8Array> {
+  let at = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (at >= data.length) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(new Uint8Array(data.subarray(at, at + CHUNK_BYTES)));
+      at += CHUNK_BYTES;
+    },
+  });
 }
 
 /**
@@ -55,7 +76,7 @@ export async function GET(
     if (!file) {
       return Response.json(GONE, { status: 404 });
     }
-    return new Response(new Uint8Array(file.data), {
+    return new Response(inChunks(file.data), {
       headers: {
         'Content-Type': file.type,
         'Content-Length': String(file.data.length),

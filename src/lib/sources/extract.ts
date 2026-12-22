@@ -188,9 +188,13 @@ export async function extractFromHtml(
 /**
  * Splits pasted text into paragraphs. Blank lines separate paragraphs when
  * there are any. With none, each line is a paragraph. A short first line
- * that does not end like a sentence is a heading, and becomes the title.
+ * that does not end like a sentence is a heading, and becomes the title. The
+ * first `maxChars` characters are kept.
  */
-export function extractFromText(input: string): ExtractedDocument {
+export function extractFromText(
+  input: string,
+  maxChars: number = MAX_DOCUMENT_CHARS,
+): ExtractedDocument {
   const text = input.replace(/\r\n?/g, '\n').trim();
   const blocks = /\n\s*\n/.test(text)
     ? text.split(/\n\s*\n/)
@@ -207,7 +211,7 @@ export function extractFromText(input: string): ExtractedDocument {
     title = first;
     all.shift();
   }
-  return { title, ...limitParagraphs(all) };
+  return { title, ...limitParagraphs(all, maxChars) };
 }
 
 export function documentLength(document: ExtractedDocument): number {

@@ -10,6 +10,7 @@ import type { RouteAnswer, TeacherRouteTask } from '@/lib/ai/types';
 import { budgetReached, chargePerson, holdPersonSpend } from '@/lib/caps';
 import type { Db } from '@/lib/db/client';
 import type { Identity } from '@/lib/identity';
+import { MAX_SUBJECT_CHARS } from '@/lib/sources/limits';
 import { addSpend, utcDay } from '@/lib/usage';
 
 import { ROUTE_THRESHOLDS, routeProvider, routeSchema } from './requests';
@@ -113,12 +114,17 @@ export interface SuggestOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * The teacher for a subject. Only the first MAX_SUBJECT_CHARS are read: enough
+ * to know what it is about, and a learner with a higher limit costs no more.
+ */
 export async function suggestTeacherFor(
   db: Db,
-  subject: string,
+  wholeSubject: string,
   teachers: TeacherCard[],
   { identity, signal }: SuggestOptions,
 ): Promise<Suggestion> {
+  const subject = wholeSubject.slice(0, MAX_SUBJECT_CHARS);
   const byKeywords: Suggestion = {
     teacher: suggestTeacher(subject, teachers),
     by: 'keywords',

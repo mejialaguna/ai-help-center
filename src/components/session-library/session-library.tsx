@@ -10,6 +10,7 @@ import { Icon } from '@/components/icons';
 import { PRIMARY, SECONDARY } from '@/components/modal';
 import type { IconName } from '@/components/icons';
 import type { TeacherCard } from '@/lib/ai/teachers';
+import { MAX_SUBJECT_CHARS } from '@/lib/sources/limits';
 
 import {
   domainOf,
@@ -74,6 +75,7 @@ export function SessionLibrary({
   savedFirst = false,
   canLearn = false,
   teachers = [],
+  maxSubjectChars = MAX_SUBJECT_CHARS,
 }: {
   items: LibraryItem[];
   /** The teachers a learner can pick, for a new lesson. */
@@ -82,6 +84,8 @@ export function SessionLibrary({
   savedFirst?: boolean;
   /** A signed-in account: New session offers a lesson. */
   canLearn?: boolean;
+  /** The longest lesson subject this person can type. */
+  maxSubjectChars?: number;
 }): ReactNode {
   const router = useRouter();
   const [query, setQuery] = useState('');
@@ -420,6 +424,7 @@ export function SessionLibrary({
         <NewSessionDialog
           canLearn={canLearn}
           teachers={teachers}
+          maxSubjectChars={maxSubjectChars}
           onClose={() => setDialog(null)}
         />
       )}

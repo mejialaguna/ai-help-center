@@ -4,6 +4,7 @@
  * module holds only their shape and the rules that use it. It has no
  * database code: the browser uses it too.
  */
+import { MAX_FOLLOWUP_CHARS, MAX_SUBJECT_CHARS } from '@/lib/sources/limits';
 
 /** A teacher's slug, such as 'math'. */
 export type Teacher = string;
@@ -154,12 +155,15 @@ function keywordMatch(
  * The teacher that fits a subject, among `teachers` (the ones a learner can
  * pick now). First a teacher's own keywords, then the rules for the six
  * built-in teachers. No fit: General AI. A wrong suggestion is worse than
- * none: General AI may switch to it, and the session then keeps it.
+ * none: General AI may switch to it, and the session then keeps it. Only the
+ * start of a long subject is read, as for the AI's pick: the form asks on
+ * each keystroke.
  */
 export function suggestTeacher(
-  subject: string,
+  wholeSubject: string,
   teachers: readonly Pick<TeacherCard, 'slug' | 'keywords'>[],
 ): Teacher {
+  const subject = wholeSubject.slice(0, MAX_SUBJECT_CHARS);
   const byKeyword = keywordMatch(subject, teachers);
   if (byKeyword !== undefined) {
     return byKeyword;
@@ -208,9 +212,13 @@ export function isOtherSubjectReply(answer: string): boolean {
  * It must read as a request ("Can you…", "I want…", "Switch…") and name the
  * teacher near the verb, so a real question such as "What are the different
  * agents of erosion?" still goes to the AI. A missed request is fine: the
- * teacher then answers it, and stays the same.
+ * teacher then answers it, and stays the same. A long message is a pasted
+ * text, which can hold "a new teacher" anywhere: it goes to the AI.
  */
 export function asksForAnotherTeacher(message: string): boolean {
+  if (message.length > MAX_FOLLOWUP_CHARS) {
+    return false;
+  }
   const request =
     /^\s*(?:please|can|could|would|will|may|i|i'd|i'm|let|let's|switch|change|swap|replace|use|give|get)\b/i;
   const switchTo =

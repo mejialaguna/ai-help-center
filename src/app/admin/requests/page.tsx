@@ -112,6 +112,12 @@ export default async function AdminRequestsPage({
           dailyBudgetUsd: person.dailyBudgetUsd,
           customBudget: person.customBudget,
           spentTodayUsd: person.spentTodayUsd,
+          uploadCapped: person.uploadCapped,
+          uploadMaxBytes: person.uploadMaxBytes,
+          uploadMaxChars: person.uploadMaxChars,
+          questionMaxChars: person.questionMaxChars,
+          subjectMaxChars: person.subjectMaxChars,
+          followupMaxChars: person.followupMaxChars,
           self: person.id === admin.id,
           pendingResetId:
             person.role === 'admin'

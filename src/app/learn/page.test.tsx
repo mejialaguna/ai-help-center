@@ -57,6 +57,20 @@ describe('Learn page', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the file size and the subject length this learner has', async () => {
+    mockedRequireUser.mockResolvedValue({
+      id: 'u1',
+      role: 'user',
+      uploadCapped: true,
+      uploadMaxBytes: 10 * 1024 * 1024,
+      uploadMaxChars: null,
+      subjectMaxChars: 2500,
+    } as Awaited<ReturnType<typeof requireUser>>);
+    render(await LearnPage());
+    expect(screen.getByText(/PDF up to 10\.0 MB/)).toBeInTheDocument();
+    expect(screen.getByText('2,500 characters left')).toBeInTheDocument();
+  });
+
   it('says lessons have no sources to check', async () => {
     render(await LearnPage());
     expect(screen.getByText(/no sources to check/)).toBeInTheDocument();

@@ -82,6 +82,45 @@ describe('LessonReader', () => {
     ).toHaveClass(size);
   });
 
+  it('folds a very long subject and question, and shows all on request', async () => {
+    const subject = 's'.repeat(5000);
+    const question = 'q'.repeat(3000);
+    render(
+      <LessonReader
+        slug='pasted-abc'
+        subject={subject}
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn, { ...lessonTurn, kind: 'ask', question }]}
+      />,
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading).not.toHaveTextContent(subject);
+    expect(screen.queryByText(new RegExp(question))).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show all 5,000 characters of the subject',
+      }),
+    );
+    expect(heading).toHaveTextContent(subject);
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show all 3,000 characters of question 1',
+      }),
+    );
+    expect(screen.getByText(new RegExp(question))).toBeInTheDocument();
+    // Two are open: each name says which text it folds.
+    expect(
+      screen.getByRole('button', { name: 'Show less of question 1' }),
+    ).toBeInTheDocument();
+    const less = screen.getByRole('button', {
+      name: 'Show less of the subject',
+    });
+    expect(less).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(less);
+    expect(heading).not.toHaveTextContent(subject);
+  });
+
   it('limits the follow-up length', () => {
     render(
       <LessonReader
@@ -95,6 +134,34 @@ describe('LessonReader', () => {
     expect(screen.getByLabelText('Ask a follow-up question')).toHaveAttribute(
       'maxLength',
       '1000',
+    );
+  });
+
+  it('counts a follow-up against this learner’s own limit', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 1, subject: 2, followup: 2500 },
+        }),
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    expect(
+      await screen.findByText('2,500 characters left'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveAttribute(
+      'maxLength',
+      '2500',
     );
   });
 
@@ -344,6 +411,128 @@ describe('LessonReader', () => {
     // One request: the paid answer still streaming is not cancelled.
     expect(mockedRequestAi).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Lava is')).toBeInTheDocument();
+  });
+
+  it('keeps a long question open, with its focus, when its answer is done', async () => {
+    let finish: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Some of it' });
+      await new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({
+            type: 'done',
+            outcome: { ...outcome, text: 'All of it.' },
+          });
+          resolve();
+        };
+      });
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 1, subject: 2, followup: 5000 },
+        }),
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    await screen.findByText('5,000 characters left');
+    fireEvent.change(screen.getByLabelText('Ask a follow-up question'), {
+      target: { value: 'q'.repeat(3000) },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const toggle = await screen.findByRole('button', {
+      name: 'Show all 3,000 characters of question 1',
+    });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Show less of question 1');
+
+    await act(async () => finish());
+    expect(await screen.findByText('All of it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Show less/ })).toBe(toggle);
+    expect(toggle).toHaveFocus();
+  });
+
+  it.each<[string, AiStreamEvent | null, 'box' | 'lesson']>([
+    ['the request fails', null, 'box'],
+    ['the server fails', { type: 'error', message: 'No.' }, 'box'],
+    [
+      'the daily limit is reached',
+      { type: 'error', message: 'No.', code: 'cap_reached' },
+      'box',
+    ],
+    [
+      'the lesson is full',
+      { type: 'error', message: 'No.', code: 'lesson_full' },
+      'lesson',
+    ],
+    [
+      'another tab switched the teacher',
+      { type: 'error', message: 'No.', code: 'teacher_changed' },
+      'lesson',
+    ],
+    [
+      'the teacher changed while it streamed',
+      { type: 'done', outcome, teacherChanged: true },
+      'lesson',
+    ],
+  ])('keeps the focus on the page when %s', async (_why, event, place) => {
+    let fail: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Some of it' });
+      await new Promise<void>((resolve, reject) => {
+        fail = () => {
+          if (event) {
+            onEvent(event);
+            resolve();
+          } else {
+            reject(new Error('offline'));
+          }
+        };
+      });
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 1, subject: 2, followup: 5000 },
+        }),
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    await screen.findByText('5,000 characters left');
+    fireEvent.change(screen.getByLabelText('Ask a follow-up question'), {
+      target: { value: 'q'.repeat(3000) },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Show all 3,000/ }),
+    );
+    await act(async () => fail());
+    expect(screen.queryByRole('button', { name: /^Show less/ })).toBeNull();
+    expect(
+      place === 'box'
+        ? screen.getByLabelText('Ask a follow-up question')
+        : screen.getByRole('region', { name: 'Lesson' }),
+    ).toHaveFocus();
   });
 
   it('keeps text typed while the answer streamed', async () => {

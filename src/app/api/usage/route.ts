@@ -1,6 +1,7 @@
 import { usageStatus } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import { resolveIdentity } from '@/lib/identity';
+import { textLimitsOf, uploadLimitsOf } from '@/lib/sources/limits';
 import { utcDay } from '@/lib/usage';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,8 @@ export async function GET(request: Request): Promise<Response> {
       request,
     );
     const usage = await usageStatus(db, identity, utcDay());
+    const user = identity.kind === 'user' ? identity.user : null;
+    const limits = uploadLimitsOf(user);
     const headers = new Headers({ 'Cache-Control': 'no-store' });
     for (const cookie of setCookies) {
       headers.append('Set-Cookie', cookie);
@@ -28,6 +31,11 @@ export async function GET(request: Request): Promise<Response> {
               mustChangePassword: sessionUser.mustChangePassword,
             }
           : null,
+        // For the form on /ask, a page that is the same for everyone.
+        maxFileBytes: limits.maxBytes,
+        maxTextChars: limits.maxChars,
+        // For the question boxes on /help/<slug> and /learn/<slug>.
+        textLimits: textLimitsOf(user),
       },
       { headers },
     );

@@ -16,6 +16,7 @@ import {
   users,
 } from '@/lib/db/schema';
 import { sendEmail } from '@/lib/email';
+import type { TextCap, UploadCap } from '@/lib/sources/limits';
 import { tokenSchema } from '@/lib/validation';
 
 /** The signed-in admin, or null. Works from a request's Cookie header. */
@@ -245,6 +246,15 @@ export interface UserRow {
   customBudget: boolean;
   /** AI spend so far on `day`, against the allowance. */
   spentTodayUsd: number;
+  /** False: this user has no upload cap. */
+  uploadCapped: boolean;
+  /** The caps an admin set for this user. Null: the default. */
+  uploadMaxBytes: number | null;
+  uploadMaxChars: number | null;
+  /** The longest text they can type in each place. Null: the default. */
+  questionMaxChars: number | null;
+  subjectMaxChars: number | null;
+  followupMaxChars: number | null;
 }
 
 const MICRO = 1_000_000;
@@ -261,6 +271,12 @@ export async function listUsers(db: Db, day: string): Promise<UserRow[]> {
       deactivatedAt: users.deactivatedAt,
       createdAt: users.createdAt,
       dailyBudgetMicroUsd: users.dailyBudgetMicroUsd,
+      uploadCapped: users.uploadCapped,
+      uploadMaxBytes: users.uploadMaxBytes,
+      uploadMaxChars: users.uploadMaxChars,
+      questionMaxChars: users.questionMaxChars,
+      subjectMaxChars: users.subjectMaxChars,
+      followupMaxChars: users.followupMaxChars,
       spentMicroUsd: usageDaily.count,
     })
     .from(users)
@@ -313,6 +329,50 @@ export async function setDailyBudget(
     .set({ dailyBudgetMicroUsd: usd === null ? null : Math.round(usd * MICRO) })
     .where(eq(users.id, userId));
   return 'ok';
+}
+
+/**
+ * Sets one account's file upload cap, from its next upload. The route has
+ * checked the sizes. Admin accounts have one too: unlike the seat or the
+ * password, it cannot lock anyone out.
+ */
+export async function setUploadCap(
+  db: Db,
+  userId: string,
+  cap: UploadCap,
+): Promise<SeatChangeResult> {
+  const changed = await db
+    .update(users)
+    .set({
+      uploadCapped: cap.uploadCapped,
+      uploadMaxBytes: cap.uploadMaxBytes,
+      uploadMaxChars: cap.uploadMaxChars,
+    })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  return changed.length > 0 ? 'ok' : 'not_found';
+}
+
+/**
+ * Sets the longest text one account can type in each place, from its next
+ * request. The route has checked the numbers. Admin accounts have it too, as
+ * for the upload cap.
+ */
+export async function setTextCap(
+  db: Db,
+  userId: string,
+  cap: TextCap,
+): Promise<SeatChangeResult> {
+  const changed = await db
+    .update(users)
+    .set({
+      questionMaxChars: cap.questionMaxChars,
+      subjectMaxChars: cap.subjectMaxChars,
+      followupMaxChars: cap.followupMaxChars,
+    })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
+  return changed.length > 0 ? 'ok' : 'not_found';
 }
 
 /**

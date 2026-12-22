@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { randomUUID } from 'node:crypto';
+
 import { articles } from '@/content/articles';
 import { env } from '@/env';
 import { getDb } from '@/lib/db/client';
@@ -16,6 +18,7 @@ import {
 import { GET as searchSessions, POST as createSession } from './sessions/route';
 import { POST as requestTeacher } from './teacher-requests/route';
 import { POST as suggestTeacher } from './teacher-suggestion/route';
+import { POST as uploadPart } from './uploads/route';
 
 const API = 'http://localhost/api';
 const SLUG = 'refund-rules-0123456789abcdef';
@@ -99,6 +102,23 @@ const LIMITS: {
     max: 30,
     call: (ip) =>
       suggestTeacher(send('/teacher-suggestion', { subject: 'Chess' }, ip)),
+  },
+  {
+    name: 'upload-part',
+    route: 'POST /api/uploads',
+    max: 60,
+    call: (ip) =>
+      uploadPart(
+        new Request(`${API}/uploads?id=${randomUUID()}&size=1&part=0`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            origin: 'http://localhost',
+            'x-forwarded-for': ip,
+          },
+          body: 'x',
+        }),
+      ),
   },
 ];
 

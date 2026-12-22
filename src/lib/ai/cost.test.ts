@@ -41,6 +41,20 @@ describe('budget costs', () => {
     ).toBe(0);
   });
 
+  it('charges Haiku its higher rate for a prompt over 100K tokens', () => {
+    const at = { ...usage, inputTokens: 100_000, outputTokens: 1000 };
+    expect(budgetCostUsd(at, 'claude-haiku-5-5')).toBeCloseTo(0.0105, 6);
+    // Cached tokens are part of the prompt.
+    expect(
+      budgetCostUsd({ ...at, cacheReadTokens: 100_000 }, 'claude-haiku-5-5'),
+    ).toBeCloseTo(0.0575, 6);
+    // 500,000 characters, the most a file can keep, is held at that rate.
+    expect(reserveCostUsd(500_000, 0, 'claude-haiku-5-5')).toBeCloseTo(
+      (167_667 * 0.5) / 1_000_000,
+      6,
+    );
+  });
+
   it('reserves the input and the full output cap', () => {
     // 3,000 characters is about 1,000 tokens, plus 1,000 for the prompt.
     expect(reserveCostUsd(3000, 4096, 'claude-opus-5-5')).toBeCloseTo(

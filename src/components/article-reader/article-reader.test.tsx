@@ -82,6 +82,132 @@ describe('ArticleReader', () => {
     expect(box).toHaveAccessibleDescription('296 characters left');
   });
 
+  it('counts against this person’s own limit', async () => {
+    const before = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 2500, subject: 1, followup: 2 },
+        }),
+    });
+    try {
+      render(<ArticleReader article={article} />);
+      expect(
+        await screen.findByText('2,500 characters left'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText('Ask a question about this article'),
+      ).toHaveAttribute('maxLength', '2500');
+    } finally {
+      global.fetch = before;
+    }
+  });
+
+  it('folds a very long question, also in the history list', async () => {
+    const question = 'q'.repeat(3000);
+    render(
+      <ArticleReader
+        article={article}
+        history={[
+          {
+            kind: 'ask',
+            question,
+            answer: 'Yes.',
+            citedParagraphs: [],
+            refused: false,
+          },
+        ]}
+      />,
+    );
+    const log = screen.getByRole('log', { name: 'Article conversation' });
+    expect(log).toHaveTextContent('Yes.');
+    expect(log).not.toHaveTextContent(question);
+    expect(
+      screen.getByRole('option', { name: `1. ${'q'.repeat(300)}…` }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', {
+        name: 'Show all 3,000 characters of question 1',
+      }),
+    );
+    expect(log).toHaveTextContent(question);
+  });
+
+  it('keeps a long question open, with its focus, when its answer is done', async () => {
+    let finish: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Some of it' });
+      await new Promise<void>((resolve) => {
+        finish = () => {
+          onEvent({
+            type: 'done',
+            outcome: { ...outcome, text: 'All of it.' },
+          });
+          resolve();
+        };
+      });
+    });
+    render(<ArticleReader article={article} />);
+    fireEvent.change(
+      screen.getByLabelText('Ask a question about this article'),
+      { target: { value: 'q'.repeat(3000) } },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    const toggle = await screen.findByRole('button', {
+      name: 'Show all 3,000 characters of question 1',
+    });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName('Show less of question 1');
+
+    await act(async () => finish());
+    expect(await screen.findByText('All of it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Show less/ })).toBe(toggle);
+    expect(toggle).toHaveFocus();
+  });
+
+  it.each<[string, AiStreamEvent | null]>([
+    ['the request fails', null],
+    ['the server fails', { type: 'error', message: 'No.' }],
+    [
+      'the daily limit is reached',
+      { type: 'error', message: 'No.', code: 'cap_reached' },
+    ],
+  ])('keeps the focus on the page when %s', async (_why, event) => {
+    let fail: () => void = () => undefined;
+    mockedRequestAi.mockImplementation(async (_body, onEvent) => {
+      onEvent({ type: 'text', text: 'Some of it' });
+      await new Promise<void>((resolve, reject) => {
+        fail = () => {
+          if (event) {
+            onEvent(event);
+            resolve();
+          } else {
+            reject(new Error('offline'));
+          }
+        };
+      });
+    });
+    render(<ArticleReader article={article} />);
+    fireEvent.change(
+      screen.getByLabelText('Ask a question about this article'),
+      {
+        target: { value: 'q'.repeat(3000) },
+      },
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Show all 3,000/ }),
+    );
+    await act(async () => fail());
+    expect(screen.queryByRole('button', { name: /^Show less/ })).toBeNull();
+    expect(
+      screen.getByLabelText('Ask a question about this article'),
+    ).toHaveFocus();
+  });
+
   it('shows the question count in red when 50 or fewer are left', () => {
     render(<ArticleReader article={article} />);
     fireEvent.change(

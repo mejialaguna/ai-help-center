@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { eq } from 'drizzle-orm';
 
+import { setUploadCap } from '@/lib/admin';
 import { runAi } from '@/lib/ai/run';
 import type * as RunModule from '@/lib/ai/run';
 import { getDb } from '@/lib/db/client';
@@ -298,6 +299,41 @@ describe('POST /api/sessions with a file', () => {
       { type: 'image/png', data: Buffer.from(PNG_BYTES).toString('base64') },
       expect.anything(),
     );
+  });
+
+  it('cuts the text of an image at the user’s own character cap', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'imagecap@example.com');
+    await setUploadCap(db, user.id, {
+      uploadCapped: true,
+      uploadMaxBytes: null,
+      uploadMaxChars: 1000,
+    });
+    readImageMock.mockResolvedValueOnce({
+      ok: true,
+      text: Array.from(
+        { length: 40 },
+        (_, index) => `Line ${index + 1} of the made-up letter is here.`,
+      ).join('\n\n'),
+      truncated: false,
+    });
+    const response = await upload(
+      { type: 'file' },
+      [{ name: 'letter.png', bytes: PNG_BYTES }],
+      { cookie },
+    );
+    expect(response.status).toBe(201);
+    const answer = (await response.json()) as {
+      slug: string;
+      partial: boolean;
+    };
+    expect(answer.partial).toBe(true);
+    const session = await getSession(db, answer.slug, {
+      kind: 'user',
+      userId: user.id,
+    });
+    expect(session?.limits.keptChars).toBeLessThanOrEqual(1000);
+    expect(session?.limits.keptChars).toBeGreaterThan(900);
   });
 
   it('passes on a cap the image read reached', async () => {

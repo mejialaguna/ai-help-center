@@ -13,7 +13,13 @@ import type { Teacher } from '@/lib/ai/teachers';
 import { currentUser, requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
-import { getSession, listTurns, sessionFileInfo } from '@/lib/sources/sessions';
+import { shortText } from '@/lib/short-text';
+import {
+  getSession,
+  listTurns,
+  sessionFileInfo,
+  SHORT_TITLE_CHARS,
+} from '@/lib/sources/sessions';
 import { getTeacherProfile, lessonCards } from '@/lib/teachers/store';
 import type { HelpSession } from '@/lib/sources/sessions';
 
@@ -57,7 +63,9 @@ export async function generateMetadata({
   const found = await load((await params).slug);
   return found
     ? {
-        title: found.session.name ?? found.session.article.title,
+        title:
+          found.session.name ??
+          shortText(found.session.article.title, SHORT_TITLE_CHARS),
         robots: { index: false, follow: false },
       }
     : {};

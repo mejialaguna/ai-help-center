@@ -5,13 +5,20 @@ import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { FILE_HINT, FilePicker, useFileDrop } from '@/components/file-picker';
+import {
+  fileHint,
+  FilePicker,
+  UploadError,
+  uploadForm,
+  useFileDrop,
+} from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { Modal, PRIMARY, SECONDARY } from '@/components/modal';
 import { getArticle } from '@/content/articles';
 import {
   fileProblem,
   MAX_DOCUMENT_CHARS,
+  MAX_FILE_BYTES,
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
 } from '@/lib/sources/limits';
@@ -36,7 +43,15 @@ const TEXT_BUTTON =
  * box; a read in progress can be cancelled. A file dropped anywhere on the
  * form opens the File tab with it.
  */
-export function StartSessionForm(): ReactNode {
+export function StartSessionForm({
+  maxFileBytes = MAX_FILE_BYTES,
+  maxTextChars = MAX_DOCUMENT_CHARS,
+}: {
+  /** The largest file this person can upload. */
+  maxFileBytes?: number | undefined;
+  /** The most characters of their pasted text the AI reads. */
+  maxTextChars?: number | undefined;
+}): ReactNode {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('url');
   const [url, setUrl] = useState('');
@@ -56,7 +71,7 @@ export function StartSessionForm(): ReactNode {
   function takeFile(next: File): void {
     const fromOtherTab = mode !== 'file';
     setMode('file');
-    const problem = fileProblem(next);
+    const problem = fileProblem(next, maxFileBytes);
     // A refused file leaves the one attached before, and says so.
     setError(problem && file ? `${problem} We kept ${file.name}.` : problem);
     if (!problem) {
@@ -122,11 +137,10 @@ export function StartSessionForm(): ReactNode {
           setBusy(false);
           return;
         }
-        // A form, not JSON: the browser sets the type and its boundary.
-        const form = new FormData();
-        form.append('type', 'file');
-        form.append('file', file);
-        init = { method: 'POST', body: form };
+        init = {
+          method: 'POST',
+          body: await uploadForm({ type: 'file' }, file, controller.signal),
+        };
       } else {
         init = {
           method: 'POST',
@@ -152,9 +166,13 @@ export function StartSessionForm(): ReactNode {
         return;
       }
       router.push(`/help/${payload.slug}`);
-    } catch {
+    } catch (caught) {
       if (!controller.signal.aborted) {
-        setError('The request failed. Check your connection and try again.');
+        setError(
+          caught instanceof UploadError
+            ? caught.message
+            : 'The request failed. Check your connection and try again.',
+        );
         controllerRef.current = null;
         setBusy(false);
       }
@@ -313,9 +331,9 @@ export function StartSessionForm(): ReactNode {
                 id='source-file-tip'
                 className='mt-2 text-sm leading-[1.55] text-dim'
               >
-                {FILE_HINT} We keep the file with the session. A PDF is read for
-                free. An image is read by the AI once, and that uses one of
-                today&rsquo;s AI requests.
+                {fileHint(maxFileBytes)} We keep the file with the session. A
+                PDF is read for free. An image is read by the AI once, and that
+                uses one of today&rsquo;s AI requests.
               </p>
               <div className='mt-3.5 flex justify-end'>
                 <button
@@ -341,7 +359,7 @@ export function StartSessionForm(): ReactNode {
                   id='source-text-count'
                   className='text-sm text-dim tabular-nums max-[380px]:text-[0.8125rem]'
                 >
-                  {count(text.length)} / {count(MAX_DOCUMENT_CHARS)}
+                  {count(text.length)} / {count(maxTextChars)}
                 </span>
               </div>
               <textarea
@@ -373,15 +391,15 @@ export function StartSessionForm(): ReactNode {
               >
                 A blank line starts a new paragraph.
               </p>
-              {text.length > MAX_DOCUMENT_CHARS && (
+              {text.length > maxTextChars && (
                 <p
                   role='status'
                   className='mt-3 border-l-[3px] border-rose pl-3 text-sm leading-[1.55] text-[#53515d]'
                 >
-                  This text is longer than the {count(MAX_DOCUMENT_CHARS)}
+                  This text is longer than the {count(maxTextChars)}
                   -character limit. The AI reads only about the first{' '}
-                  {count(MAX_DOCUMENT_CHARS)} characters. To use a later part,
-                  paste only that part.
+                  {count(maxTextChars)} characters. To use a later part, paste
+                  only that part.
                 </p>
               )}
               <div className='mt-3.5 flex items-center justify-between gap-3.5'>

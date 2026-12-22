@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   act,
   createEvent,
@@ -278,6 +280,21 @@ describe('StartLessonForm', () => {
         await screen.findByRole('button', { name: 'Use the Reading teacher' }),
       ).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
+    });
+
+    it('sends only the start of a very long subject', async () => {
+      serverSays('general');
+      render(
+        <StartLessonForm
+          teachers={BUILT_IN_TEACHERS}
+          maxSubjectChars={500_000}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText('What would you like to learn?'), {
+        target: { value: 'x'.repeat(500_000) },
+      });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toEqual([{ subject: 'x'.repeat(1000) }]);
     });
 
     it("marks only the AI's suggestion with the AI badge", async () => {
@@ -1231,6 +1248,78 @@ describe('StartLessonForm: the counter and a file', () => {
       expect(form.get('teacher')).toBe('general');
       expect(form.get('file')).toBe(file);
       expect(push).toHaveBeenCalledWith('/learn/homework-abc123');
+    });
+
+    describe('over 4 MB, for a learner with a raised cap', () => {
+      const MB = 1024 * 1024;
+
+      beforeAll(() => {
+        // Browsers have it on https and localhost; jsdom does not.
+        Object.defineProperty(globalThis.crypto, 'randomUUID', {
+          value: randomUUID,
+          configurable: true,
+        });
+      });
+
+      async function startWithBigFile(): Promise<void> {
+        render(
+          <StartLessonForm
+            teachers={BUILT_IN_TEACHERS}
+            maxFileBytes={10 * MB}
+          />,
+        );
+        const input = document.querySelector<HTMLInputElement>('#lesson-file');
+        if (!input) throw new Error('no file input');
+        await userEvent.upload(
+          input,
+          new File([new Uint8Array(5 * MB)], 'Book.pdf', {
+            type: 'application/pdf',
+          }),
+        );
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Start lesson' }),
+        );
+      }
+
+      function paths(): (string | undefined)[] {
+        return (fetchMock.mock.calls as [string][]).map(
+          ([url]) => url.split('?')[0],
+        );
+      }
+
+      it('is sent in pieces, then starts the lesson', async () => {
+        fetchMock.mockImplementation((url: string) =>
+          url === '/api/sessions'
+            ? reply(201, { slug: 'book-abc123' })
+            : reply(200, { ok: true }),
+        );
+        await startWithBigFile();
+        expect(push).toHaveBeenCalledWith('/learn/book-abc123');
+        expect(paths()).toEqual([
+          '/api/uploads',
+          '/api/uploads',
+          '/api/sessions',
+        ]);
+        const form = sessionCalls()[0]?.[1].body as FormData;
+        expect(form.get('type')).toBe('lesson');
+        expect(form.get('teacher')).toBe('general');
+        expect(form.get('name')).toBe('Book.pdf');
+      });
+
+      it('shows why a piece was refused, and starts no lesson', async () => {
+        fetchMock.mockImplementation(() =>
+          reply(413, { error: 'The limit is 4.0 MB.' }),
+        );
+        await startWithBigFile();
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+          'The limit is 4.0 MB.',
+        );
+        expect(paths()).toEqual(['/api/uploads']);
+        expect(push).not.toHaveBeenCalled();
+        expect(
+          screen.getByRole('button', { name: 'Start lesson' }),
+        ).toBeEnabled();
+      });
     });
 
     it('refuses another type, keeps the attached file, and says so', async () => {

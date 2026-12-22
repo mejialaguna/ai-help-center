@@ -5,12 +5,14 @@ import { getDb } from '@/lib/db/client';
 import { resolveIdentity } from '@/lib/identity';
 import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
-import { MAX_SUBJECT_CHARS } from '@/lib/sources/sessions';
+import { TEXT_CEILING_CHARS } from '@/lib/sources/limits';
 import { listActiveCards } from '@/lib/teachers/store';
 import { suggestTeacherFor } from '@/lib/teachers/suggest';
 
+// The most any learner's own limit can be. `suggestTeacherFor` reads only the
+// start of a long subject, so a high limit does not make this call cost more.
 const bodySchema = z
-  .object({ subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS) })
+  .object({ subject: z.string().trim().min(2).max(TEXT_CEILING_CHARS) })
   .strict();
 
 // The page asks once the learner stops typing for a moment. A person who
@@ -46,7 +48,7 @@ export async function POST(request: Request): Promise<Response> {
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success) {
     return Response.json(
-      { error: `Type 2 to ${MAX_SUBJECT_CHARS} characters.` },
+      { error: `Type 2 to ${TEXT_CEILING_CHARS} characters.` },
       { status: 400 },
     );
   }

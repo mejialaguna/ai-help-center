@@ -85,7 +85,7 @@ describe('POST /api/teacher-suggestion', () => {
     for (const body of [
       {},
       { subject: 'x' },
-      { subject: 'x'.repeat(1001) },
+      { subject: 'x'.repeat(500_001) },
       { subject: 'Fractions', extra: true },
     ]) {
       expect((await POST(jsonRequest(URL, body, { cookie }))).status).toBe(400);

@@ -1,7 +1,12 @@
 import { getDocumentProxy } from 'unpdf';
 
 import { limitParagraphs } from './extract';
-import { MAX_FILE_NAME_CHARS, MAX_PASTE_CHARS, MAX_PDF_PAGES } from './limits';
+import {
+  MAX_DOCUMENT_CHARS,
+  MAX_FILE_NAME_CHARS,
+  MAX_PDF_PAGES,
+  MAX_PDF_PAGES_RAISED,
+} from './limits';
 
 import type { ExtractedDocument } from './extract';
 import type { FileType } from './limits';
@@ -16,7 +21,11 @@ export interface UploadedFile {
   bytes: Uint8Array;
 }
 
+/** Where reading a PDF stops, for everyone whose own cap is not higher. */
+const PDF_READ_CHARS = 200_000;
 const PDF_TIMEOUT_MS = 15_000;
+/** For a user whose character cap is above the default. */
+const PDF_TIMEOUT_RAISED_MS = 60_000;
 
 function startsWith(bytes: Uint8Array, prefix: number[], at = 0): boolean {
   return prefix.every((byte, index) => bytes[at + index] === byte);
@@ -72,13 +81,14 @@ export function fileTitle(name: string): string {
 export function imageTextToDocument(
   text: string,
   name: string,
+  maxChars: number = MAX_DOCUMENT_CHARS,
 ): ExtractedDocument {
   const paragraphs = text
     .replace(/\r\n?/g, '\n')
     .split(/\n\s*\n/)
     .map((block) => block.replace(/\s+/g, ' ').trim())
     .filter((block) => block !== '');
-  return { title: fileTitle(name), ...limitParagraphs(paragraphs) };
+  return { title: fileTitle(name), ...limitParagraphs(paragraphs, maxChars) };
 }
 
 const SENTENCE_END = /[.!?:;"”’)\]]$/;
@@ -162,16 +172,22 @@ export class FileReadError extends Error {
 }
 
 /**
- * The text of a PDF, cut into paragraphs. Reads at most MAX_PDF_PAGES pages
- * and stops at MAX_PASTE_CHARS, so a huge file costs bounded time. Only the
- * text is read: nothing is drawn, and the pdf.js build in unpdf has no code
- * path that runs a font as code. A scanned PDF has no text layer and gives
- * no paragraphs.
+ * The text of a PDF, cut into paragraphs, of which the first `maxChars`
+ * characters are kept. Reads at most MAX_PDF_PAGES pages and stops at
+ * PDF_READ_CHARS, so a huge file costs bounded time. For a user with a
+ * character cap above the default, all three bounds are higher, or the page
+ * limit would end the text before their cap does. Only the text is read:
+ * nothing is drawn, and the pdf.js build in unpdf has no code path that runs
+ * a font as code. A scanned PDF has no text layer and gives no paragraphs.
  */
 export async function extractFromPdf(
   bytes: Uint8Array,
   name: string,
+  maxChars: number = MAX_DOCUMENT_CHARS,
 ): Promise<ExtractedDocument & { pageCut: boolean }> {
+  const raised = maxChars > MAX_DOCUMENT_CHARS;
+  const maxPages = raised ? MAX_PDF_PAGES_RAISED : MAX_PDF_PAGES;
+  const stopAtChars = Math.max(PDF_READ_CHARS, maxChars);
   // When the time is up, the open document is closed at once, so a slow PDF
   // does not keep the server busy after the reader got their answer: pdf.js
   // then drops the page it is reading, and the loop stops.
@@ -189,7 +205,7 @@ export async function extractFromPdf(
       if (timedOut) {
         throw new FileReadError('timeout');
       }
-      const pages = Math.min(pdf.numPages, MAX_PDF_PAGES);
+      const pages = Math.min(pdf.numPages, maxPages);
       const lines: string[] = [];
       let chars = 0;
       let stoppedEarly = pdf.numPages > pages;
@@ -203,7 +219,7 @@ export async function extractFromPdf(
         // A blank line between pages: a paragraph never runs across one.
         lines.push(...found, '');
         chars += found.join('\n').length;
-        if (chars > MAX_PASTE_CHARS) {
+        if (chars > stopAtChars) {
           stoppedEarly = number < pdf.numPages;
           break;
         }
@@ -211,7 +227,7 @@ export async function extractFromPdf(
       const paragraphs = linesToParagraphs(lines);
       return {
         title: fileTitle(name),
-        ...limitParagraphs(paragraphs),
+        ...limitParagraphs(paragraphs, maxChars),
         pageCut: stoppedEarly,
       };
     } finally {
@@ -223,11 +239,14 @@ export async function extractFromPdf(
     return await Promise.race([
       work(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          timedOut = true;
-          void stop?.().catch(() => undefined);
-          reject(new FileReadError('timeout'));
-        }, PDF_TIMEOUT_MS);
+        timer = setTimeout(
+          () => {
+            timedOut = true;
+            void stop?.().catch(() => undefined);
+            reject(new FileReadError('timeout'));
+          },
+          raised ? PDF_TIMEOUT_RAISED_MS : PDF_TIMEOUT_MS,
+        );
       }),
     ]);
   } catch (caught) {

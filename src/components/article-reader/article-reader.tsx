@@ -13,6 +13,7 @@ import {
   useBookmarks,
 } from '@/components/help-articles';
 import { Icon } from '@/components/icons';
+import { LongText } from '@/components/long-text';
 import { PRIMARY, SECONDARY, useToast } from '@/components/modal';
 import { SaveSessionButton } from '@/components/save-session-button';
 import { usageLine, useUsage } from '@/components/use-usage';
@@ -20,6 +21,7 @@ import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
 import type { ArticleRequest } from '@/lib/ai/client';
 import type { AiOutcome } from '@/lib/ai/types';
+import { shortText } from '@/lib/short-text';
 import { MAX_QUESTION_CHARS } from '@/lib/sources/limits';
 
 import { AnswerActions } from './answer-actions';
@@ -116,7 +118,9 @@ export function ArticleReader({
   /** Cloudflare Turnstile site key for the account request form. */
   turnstileSiteKey?: string;
 }): ReactNode {
-  const { usage, setUsage } = useUsage();
+  const { usage, setUsage, textLimits } = useUsage();
+  // This person's own limit. Until it is here, the default holds.
+  const maxQuestion = textLimits?.question ?? MAX_QUESTION_CHARS;
   const bookmarks = useBookmarks();
   const [toast, showToast] = useToast();
   const [capOpen, setCapOpen] = useState(false);
@@ -127,7 +131,7 @@ export function ArticleReader({
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
-  const questionLeft = MAX_QUESTION_CHARS - question.length;
+  const questionLeft = maxQuestion - question.length;
   const [highlight, setHighlight] = useState<number | null>(null);
   // The paragraph the browser's voice is reading.
   const [reading, setReading] = useState<number | null>(null);
@@ -139,8 +143,21 @@ export function ArticleReader({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The citation that showed a paragraph, for 'Return to answer'.
   const citedFrom = useRef('');
+  // The question being answered now.
+  const pendingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+
+  /**
+   * Call before a question with no answer leaves the page. If the keyboard
+   * focus is on its "Show all" button, it goes to the question box, or on
+   * mobile to the conversation, so the on-screen keyboard stays closed.
+   */
+  function keepFocus(): void {
+    if (pendingRef.current?.contains(document.activeElement)) {
+      (sheet.current ? logRef : inputRef).current?.focus();
+    }
+  }
 
   function showLatest(): void {
     const log = logRef.current;
@@ -210,10 +227,12 @@ export function ArticleReader({
             if (known) {
               setUsage(known);
             }
+            keepFocus();
             setCapOpen(true);
             setPending(null);
             setPhase('idle');
           } else {
+            keepFocus();
             setError(event.message);
             setPhase('error');
           }
@@ -222,6 +241,7 @@ export function ArticleReader({
       );
     } catch {
       if (!controller.signal.aborted) {
+        keepFocus();
         setError('The request failed. Check your connection and try again.');
         setPhase('error');
       }
@@ -329,6 +349,9 @@ export function ArticleReader({
   }
 
   const busy = phase === 'streaming';
+  // The question being answered now. Null for a summary too.
+  const asking = busy && pending?.kind === 'ask' ? pending.question : null;
+  const chat = busy && pending ? [...turns, null] : turns;
   const refused = outcome?.status === 'refused';
   const asked = new Set(turns.map((turn) => turn.question));
   const ideas = (article.suggestions ?? []).filter(
@@ -564,7 +587,7 @@ export function ArticleReader({
                   // Turns are append-only.
                   // eslint-disable-next-line react/no-array-index-key
                   <option key={index} value={`turn-${index}`}>
-                    {index + 1}. {turn.question ?? 'Summary'}
+                    {index + 1}. {shortText(turn.question ?? 'Summary', 300)}
                   </option>
                 ))}
               </select>
@@ -597,50 +620,30 @@ export function ArticleReader({
               aria-live='polite'
               className='not-empty:mt-2'
             >
-              {turns.map((turn, index) => (
-                <Turn
-                  // Turns only grow at the end.
+              {chat.map((turn, index) => {
+                const query = turn ? turn.question : asking;
+                return (
+                  // Turns only grow at the end. The one being answered (null)
+                  // has the place its finished turn gets, so a long question
+                  // that the reader opened stays open, with its focus.
                   // eslint-disable-next-line react/no-array-index-key
-                  key={index}
-                  id={`turn-${index}`}
-                  turn={turn}
-                  cite={cite}
-                />
-              ))}
-              {busy && pending && (
-                <>
-                  {pending.kind === 'ask' && <Query text={pending.question} />}
-                  <section className='mb-3 [overflow-wrap:anywhere]'>
-                    <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
-                      <Icon
-                        name='sparkle'
-                        size={16}
-                        className='text-[#c50060]'
+                  <div key={index} ref={turn ? undefined : pendingRef}>
+                    {query && (
+                      <Query text={query} what={`question ${index + 1}`} />
+                    )}
+                    {turn ? (
+                      <Answer id={`turn-${index}`} turn={turn} cite={cite} />
+                    ) : (
+                      <PendingAnswer
+                        title={
+                          pending?.kind === 'summary' ? 'Summary' : 'Answer'
+                        }
+                        text={text}
                       />
-                      {pending.kind === 'summary' ? 'Summary' : 'Answer'}
-                    </h3>
-                    <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
-                      {text === '' ? (
-                        <span className='block text-dim'>
-                          Reading the article…
-                          <span
-                            aria-hidden='true'
-                            className='mt-2 block h-3 w-4/5 rounded-full bg-line motion-safe:animate-pulse'
-                          />
-                        </span>
-                      ) : (
-                        <>
-                          <span>{text}</span>
-                          <span
-                            aria-hidden='true'
-                            className='ml-1 inline-block h-4 w-1 bg-rose motion-safe:animate-pulse'
-                          />
-                        </>
-                      )}
-                    </p>
-                  </section>
-                </>
-              )}
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {phase === 'done' && budgetReached && (
@@ -733,7 +736,7 @@ export function ArticleReader({
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={onKeyDown}
               minLength={3}
-              maxLength={MAX_QUESTION_CHARS}
+              maxLength={maxQuestion}
               required
               aria-describedby='question-count'
               placeholder='Ask about this article…'
@@ -782,16 +785,53 @@ export function ArticleReader({
   );
 }
 
-function Query({ text }: { text: string }): ReactNode {
+function Query({ text, what }: { text: string; what: string }): ReactNode {
   return (
     <div className='my-1.5 mb-3 ml-auto w-fit max-w-[94%] rounded-[12px_12px_2px_12px] bg-[#f3f2f6] px-3 py-2.5 text-[0.9375rem] [overflow-wrap:anywhere]'>
-      {text}
+      <LongText text={text} what={what} />
     </div>
   );
 }
 
-/** A question and its answer, or a summary, with its sources. */
-function Turn({
+/** The answer or summary that is coming in now. */
+function PendingAnswer({
+  title,
+  text,
+}: {
+  title: string;
+  text: string;
+}): ReactNode {
+  return (
+    <section className='mb-3 [overflow-wrap:anywhere]'>
+      <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
+        <Icon name='sparkle' size={16} className='text-[#c50060]' />
+        {title}
+      </h3>
+      <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
+        {text === '' ? (
+          <span className='block text-dim'>
+            Reading the article…
+            <span
+              aria-hidden='true'
+              className='mt-2 block h-3 w-4/5 rounded-full bg-line motion-safe:animate-pulse'
+            />
+          </span>
+        ) : (
+          <>
+            <span>{text}</span>
+            <span
+              aria-hidden='true'
+              className='ml-1 inline-block h-4 w-1 bg-rose motion-safe:animate-pulse'
+            />
+          </>
+        )}
+      </p>
+    </section>
+  );
+}
+
+/** A finished answer or summary, with its sources. */
+function Answer({
   id,
   turn,
   cite,
@@ -801,28 +841,25 @@ function Turn({
   cite: (index: number, turnId: string) => ReactNode;
 }): ReactNode {
   return (
-    <div>
-      {turn.kind === 'ask' && turn.question && <Query text={turn.question} />}
-      <section id={id} tabIndex={-1} className='mb-3 [overflow-wrap:anywhere]'>
-        <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
-          <Icon name='sparkle' size={16} className='text-[#c50060]' />
-          {turn.kind === 'summary' ? 'Summary' : 'Answer'}
-        </h3>
-        {turn.fallback === true && !turn.refused && (
-          <p className='mb-1 text-[0.8125rem] font-semibold text-[#a90c53]'>
-            Quoted from the article: no AI wrote this answer.
-          </p>
-        )}
-        <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
-          {turn.refused ? 'The AI declined this request.' : turn.answer}
+    <section id={id} tabIndex={-1} className='mb-3 [overflow-wrap:anywhere]'>
+      <h3 className='mb-1.5 flex items-center gap-[7px] text-[0.9375rem] font-semibold'>
+        <Icon name='sparkle' size={16} className='text-[#c50060]' />
+        {turn.kind === 'summary' ? 'Summary' : 'Answer'}
+      </h3>
+      {turn.fallback === true && !turn.refused && (
+        <p className='mb-1 text-[0.8125rem] font-semibold text-[#a90c53]'>
+          Quoted from the article: no AI wrote this answer.
         </p>
-        {turn.citedParagraphs.length > 0 && (
-          <div className='mt-[9px] flex flex-wrap items-center gap-1.5'>
-            {turn.citedParagraphs.map((source) => cite(source, id))}
-          </div>
-        )}
-        {!turn.refused && <AnswerActions answer={turn.answer} />}
-      </section>
-    </div>
+      )}
+      <p className='text-[0.9375rem] leading-[1.55] whitespace-pre-line text-[#36353d]'>
+        {turn.refused ? 'The AI declined this request.' : turn.answer}
+      </p>
+      {turn.citedParagraphs.length > 0 && (
+        <div className='mt-[9px] flex flex-wrap items-center gap-1.5'>
+          {turn.citedParagraphs.map((source) => cite(source, id))}
+        </div>
+      )}
+      {!turn.refused && <AnswerActions answer={turn.answer} />}
+    </section>
   );
 }

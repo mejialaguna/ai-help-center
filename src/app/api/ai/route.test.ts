@@ -1,5 +1,10 @@
 /** @jest-environment node */
+import { inspect } from 'node:util';
+
+import { sql } from 'drizzle-orm';
+
 import { env } from '@/env';
+import { setTextCap } from '@/lib/admin';
 import { chargePerson } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import {
@@ -267,6 +272,47 @@ describe('POST /api/ai with saved sessions', () => {
     );
   }
 
+  it('prints none of the question in the server log when its answer cannot be saved', async () => {
+    const db = await getDb();
+    const owner = 'c9c9c9c9-9999-4999-8999-999999999999';
+    const session = await createSession(
+      db,
+      { kind: 'visitor', visitorId: owner },
+      {
+        title: 'Refund rules',
+        paragraphs: ['Refunds take 5 days.'],
+        totalChars: 20,
+        truncated: false,
+      },
+      { kind: 'text' },
+    );
+    const secret = 'made-up private words of a person';
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    // A real failed query: the table is not there for a moment.
+    await db.execute(
+      sql`alter table help_session_turns rename to gone_for_now`,
+    );
+    try {
+      const response = await postAs(
+        { kind: 'ask', slug: session.article.slug, question: secret },
+        owner,
+        '10.0.8.60',
+      );
+      // The reader still gets the answer.
+      expect((await readEvents(response)).at(-1)?.type).toBe('done');
+      const printed = log.mock.calls
+        .map((call) => call.map((one) => inspect(one)).join(' '))
+        .join('\n');
+      expect(printed).toContain('Saving the answer failed');
+      expect(printed).not.toContain(secret);
+    } finally {
+      log.mockRestore();
+      await db.execute(
+        sql`alter table gone_for_now rename to help_session_turns`,
+      );
+    }
+  });
+
   it("answers 404 for another owner's session and uses none of the daily cap", async () => {
     const db = await getDb();
     const session = await createSession(
@@ -457,6 +503,62 @@ describe('POST /api/ai with Learn lessons', () => {
     expect(tooLong.status).toBe(400);
   });
 
+  it('refuses a follow-up when the whole chat is too long for the AI', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'longchat@example.com');
+    await setTextCap(db, user.id, {
+      questionMaxChars: null,
+      subjectMaxChars: null,
+      followupMaxChars: 500_000,
+    });
+    const lesson = await createLesson(
+      db,
+      { kind: 'user', userId: user.id },
+      'Long chats',
+    );
+    const turn = {
+      answer: 'An answer.',
+      citedParagraphs: [],
+      status: 'ok',
+      fallback: false,
+    };
+    await addTurn(db, lesson.id, { ...turn, kind: 'lesson', question: null });
+    const follow = (length: number): Promise<Response> =>
+      POST(
+        new Request('http://localhost/api/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            origin: 'http://localhost',
+            'x-forwarded-for': '10.0.8.50',
+            cookie,
+          },
+          body: JSON.stringify({
+            kind: 'followup',
+            slug: lesson.article.slug,
+            question: 'y'.repeat(length),
+          }),
+        }),
+      );
+    for (let index = 0; index < 3; index += 1) {
+      await addTurn(db, lesson.id, {
+        ...turn,
+        kind: 'ask',
+        question: 'z'.repeat(500_000),
+      });
+    }
+    // The three questions, this one, the lesson and the prompt: over the most.
+    const refused = await follow(500_000);
+    expect(refused.status).toBe(409);
+    const body = (await refused.json()) as { error: string; code?: string };
+    expect(body.error).toMatch(/^This chat is too long for the AI\./);
+    // Not `lesson_full`: a shorter question still works.
+    expect(body.code).toBeUndefined();
+    const shorter = await follow(400_000);
+    expect(shorter.status).toBe(200);
+    await readEvents(shorter);
+  });
+
   it('keeps a question about an article at 300 characters', async () => {
     const response = await postAs(
       { kind: 'ask', slug: 'team-roles', question: 'x'.repeat(301) },
@@ -464,6 +566,59 @@ describe('POST /api/ai with Learn lessons', () => {
       '10.0.8.10',
     );
     expect(response.status).toBe(400);
+  });
+
+  it('holds each person to their own question limits, each place apart', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'ownlimits@example.com');
+    await setTextCap(db, user.id, {
+      questionMaxChars: 500,
+      subjectMaxChars: null,
+      followupMaxChars: 2000,
+    });
+    const send = (body: object, ip: string): Promise<Response> =>
+      POST(
+        new Request('http://localhost/api/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            origin: 'http://localhost',
+            'x-forwarded-for': ip,
+            cookie,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const ask = (length: number): Promise<Response> =>
+      send(
+        { kind: 'ask', slug: 'team-roles', question: 'x'.repeat(length) },
+        '10.0.8.40',
+      );
+    const asked = await ask(500);
+    expect(asked.status).toBe(200);
+    await readEvents(asked);
+    const refused = await ask(501);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      'Your question can have up to 500 characters.',
+    );
+
+    const lesson = await createLesson(
+      db,
+      { kind: 'user', userId: user.id },
+      'Tides',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await send({ kind: 'lesson', slug }, '10.0.8.41'));
+    const follow = (length: number): Promise<Response> =>
+      send(
+        { kind: 'followup', slug, question: 'y'.repeat(length) },
+        '10.0.8.41',
+      );
+    const answered = await follow(2000);
+    expect(answered.status).toBe(200);
+    await readEvents(answered);
+    expect((await follow(2001)).status).toBe(400);
   });
 
   it('drops a General AI answer when another tab switched the teacher, and says so', async () => {

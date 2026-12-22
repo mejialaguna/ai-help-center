@@ -22,6 +22,12 @@ function user(mustChangePassword: boolean): User {
     role: 'user',
     mustChangePassword,
     dailyBudgetMicroUsd: null,
+    uploadCapped: true,
+    uploadMaxBytes: null,
+    uploadMaxChars: null,
+    questionMaxChars: null,
+    subjectMaxChars: null,
+    followupMaxChars: null,
   };
 }
 

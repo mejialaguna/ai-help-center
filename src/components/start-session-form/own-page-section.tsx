@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { Icon } from '@/components/icons';
 import { HowSavingWorks } from '@/components/start-lesson-form';
 
-import { StartSessionForm } from './start-session-form';
+import { MySessionForm } from './my-session-form';
 
 /**
  * Bring your own web page or text: a title with its picture, the form, and
@@ -53,7 +53,7 @@ export function OwnPageSection({
           />
         </div>
       )}
-      <StartSessionForm />
+      <MySessionForm />
       <div className='mx-0.5 mt-[15px] flex items-start gap-[9px] text-sm leading-[1.55] text-dim max-[380px]:text-[0.8125rem]'>
         <Icon name='lock' size={16} className='mt-0.5' />
         <p>

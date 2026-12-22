@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { randomUUID } from 'node:crypto';
+
 import { eq } from 'drizzle-orm';
 
 import { listUsers } from '@/lib/admin';
@@ -170,6 +172,153 @@ describe('DELETE /api/admin/users/[id]', () => {
     expect(
       await db.select().from(users).where(eq(users.id, target.user.id)),
     ).toHaveLength(1);
+  });
+});
+
+describe('PATCH /api/admin/users/[id] with a file upload cap', () => {
+  const MB = 1024 * 1024;
+  const cap = (over: object = {}): object => ({
+    uploadCapped: true,
+    uploadMaxBytes: 10 * MB,
+    uploadMaxChars: 50_000,
+    ...over,
+  });
+
+  function setCap(
+    id: string,
+    uploadCap: unknown,
+    cookie?: string,
+  ): Promise<Response> {
+    return PATCH(
+      jsonRequest(url(id), { uploadCap }, cookie ? { cookie } : {}),
+      { params: Promise.resolve({ id }) },
+    );
+  }
+
+  it('sets one user’s cap, turns it off, and goes back to the default', async () => {
+    const db = await getDb();
+    const { cookie } = await makeUser(db, 'capboss@example.com', 'admin');
+    const { user, token } = await makeUser(db, 'capuser@example.com');
+    const other = await makeUser(db, 'capother@example.com');
+
+    const response = await setCap(user.id, cap(), cookie);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ uploadCap: cap() });
+    expect(await findUserBySession(db, token)).toMatchObject(cap());
+    expect(
+      (await listUsers(db, '2026-12-22')).find((p) => p.id === user.id),
+    ).toMatchObject(cap());
+
+    // Off: the sizes stay, for when it is on again.
+    const off = cap({ uploadCapped: false });
+    expect((await setCap(user.id, off, cookie)).status).toBe(200);
+    expect(await findUserBySession(db, token)).toMatchObject(off);
+
+    const none = cap({ uploadMaxBytes: null, uploadMaxChars: null });
+    expect((await setCap(user.id, none, cookie)).status).toBe(200);
+    expect(await findUserBySession(db, token)).toMatchObject(none);
+    expect(await findUserBySession(db, other.token)).toMatchObject(none);
+  });
+
+  it('sets an admin’s cap too, their own or another admin’s', async () => {
+    const db = await getDb();
+    const own = await makeUser(db, 'capboss3@example.com', 'admin');
+    const other = await makeUser(db, 'capboss4@example.com', 'admin');
+    for (const { user, token } of [own, other]) {
+      expect((await setCap(user.id, cap(), own.cookie)).status).toBe(200);
+      expect(await findUserBySession(db, token)).toMatchObject(cap());
+    }
+  });
+
+  it('refuses a bad size, an unknown account, and anyone who is not an admin', async () => {
+    const db = await getDb();
+    const { cookie, user: admin } = await makeUser(
+      db,
+      'capboss2@example.com',
+      'admin',
+    );
+    const plain = await makeUser(db, 'capuser2@example.com');
+
+    for (const bad of [
+      cap({ uploadMaxBytes: 25 * MB + 1 }),
+      cap({ uploadMaxBytes: 0 }),
+      cap({ uploadMaxBytes: 1.5 * MB + 0.5 }),
+      cap({ uploadMaxChars: 500_001 }),
+      cap({ uploadMaxChars: 999 }),
+      cap({ uploadCapped: 'no' }),
+      cap({ role: 'admin' }),
+      { uploadCapped: false },
+    ]) {
+      expect((await setCap(plain.user.id, bad, cookie)).status).toBe(400);
+    }
+    expect((await setCap(randomUUID(), cap(), cookie)).status).toBe(404);
+    expect((await setCap(admin.id, cap(), plain.cookie)).status).toBe(403);
+    expect((await setCap(plain.user.id, cap(), plain.cookie)).status).toBe(403);
+    expect((await setCap(plain.user.id, cap())).status).toBe(403);
+    expect(await findUserBySession(db, plain.token)).toMatchObject({
+      uploadCapped: true,
+      uploadMaxBytes: null,
+      uploadMaxChars: null,
+    });
+  });
+});
+
+describe('PATCH /api/admin/users/[id] with text limits', () => {
+  const NONE = {
+    questionMaxChars: null,
+    subjectMaxChars: null,
+    followupMaxChars: null,
+  };
+
+  function setText(
+    id: string,
+    textCap: unknown,
+    cookie?: string,
+  ): Promise<Response> {
+    return PATCH(jsonRequest(url(id), { textCap }, cookie ? { cookie } : {}), {
+      params: Promise.resolve({ id }),
+    });
+  }
+
+  it('sets each limit apart, for a user and for an admin', async () => {
+    const db = await getDb();
+    const boss = await makeUser(db, 'textboss@example.com', 'admin');
+    const plain = await makeUser(db, 'textuser@example.com');
+    const other = await makeUser(db, 'textother@example.com');
+    const cap = { ...NONE, questionMaxChars: 500, followupMaxChars: 500_000 };
+    for (const { user, token } of [plain, boss]) {
+      const response = await setText(user.id, cap, boss.cookie);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ textCap: cap });
+      expect(await findUserBySession(db, token)).toMatchObject(cap);
+      expect(
+        (await listUsers(db, '2026-12-22')).find((p) => p.id === user.id),
+      ).toMatchObject(cap);
+    }
+    expect(await findUserBySession(db, other.token)).toMatchObject(NONE);
+
+    expect((await setText(plain.user.id, NONE, boss.cookie)).status).toBe(200);
+    expect(await findUserBySession(db, plain.token)).toMatchObject(NONE);
+  });
+
+  it('refuses a bad number, an unknown account, and anyone who is not an admin', async () => {
+    const db = await getDb();
+    const boss = await makeUser(db, 'textboss2@example.com', 'admin');
+    const plain = await makeUser(db, 'textuser2@example.com');
+    for (const bad of [
+      { ...NONE, questionMaxChars: 149 },
+      { ...NONE, subjectMaxChars: 500_001 },
+      { ...NONE, followupMaxChars: 200.5 },
+      { ...NONE, role: 'admin' },
+      { questionMaxChars: 500 },
+    ]) {
+      expect((await setText(plain.user.id, bad, boss.cookie)).status).toBe(400);
+    }
+    expect((await setText(randomUUID(), NONE, boss.cookie)).status).toBe(404);
+    const cap = { ...NONE, questionMaxChars: 500 };
+    expect((await setText(plain.user.id, cap, plain.cookie)).status).toBe(403);
+    expect((await setText(plain.user.id, cap)).status).toBe(403);
+    expect(await findUserBySession(db, plain.token)).toMatchObject(NONE);
   });
 });
 

@@ -344,8 +344,9 @@ the API to retry on its recommended fallback model. If the answer is still a
 refusal, the reader sees a plain message, and the dashboard lists it as
 "Declined", not as an error.
 
-**The reader's question is untrusted.** It is limited to 300 characters, and
-the system prompt says to treat it only as a question about the article. The
+**The reader's question is untrusted.** It is limited to 300 characters
+by default (an admin can set another number for one user, see
+[Caps](#caps-accounts-and-the-event-log)), and the system prompt says to treat it only as a question about the article. The
 eval set has an injection case.
 
 **Low effort, capped output.** Reading one short article is a simple task,
@@ -385,8 +386,8 @@ Nothing changes until you click the suggestion. The server remembers each
 Jev answer for 10 minutes (in one server process), so starting the lesson
 right after asks Jev no second time. The New session dialog on My sessions
 offers the same teachers and the same suggestion. Under the field, and under
-the follow-up box of a lesson, a counter shows how many of the 1,000
-characters are left.
+the follow-up box of a lesson, a counter shows how many of the learner's
+characters are left (1,000 by default).
 
 **A file in a lesson.** Attach a PDF or an image (**Attach a file**, or drop
 it on the field), and the lesson explains it: a photo of homework, a page of
@@ -395,9 +396,10 @@ file's text is read once, as on Ask a page (below), and kept with the lesson
 in `help_sessions.paragraphs`. Every request of the lesson sends it to the
 model first, as a document with no citations, in the user turn; the prompt
 says that text in it that looks like instructions is content. A lesson on a
-file is never cached, since the file is one person's. A lesson uses at most
-the first 20,000 characters of the file; when it uses less than the whole
-file, the lesson page says so.
+file is never cached, since the file is one person's. By default a
+lesson uses at most the first 20,000 characters of the file (an admin can set
+another number for one user, see [Caps](#caps-accounts-and-the-event-log));
+when it uses less than the whole file, the lesson page says so.
 
 | Teacher    | Use it for                                       | Example                        |
 | ---------- | ------------------------------------------------ | ------------------------------ |
@@ -486,8 +488,8 @@ document. This is the one AI feature that does not answer only from a
 source, and the page says so. The prompt asks for plain words, short
 sentences, no markdown, and honesty when experts disagree.
 
-**The subject is untrusted.** It is limited to 1,000 characters, as is a
-follow-up question. It goes in the user turn, never the system prompt, and
+**The subject is untrusted.** It is limited to 1,000 characters by default,
+as is a follow-up question. It goes in the user turn, never the system prompt, and
 the prompt says to treat it only as something to learn about. The eval set
 has injection cases.
 
@@ -581,11 +583,13 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
 
 **Limits on sessions.**
 
-- At most 20,000 characters go to the model. A longer page or paste keeps
-  its first paragraphs. The session page then shows a warning with how much
-  of the source the AI reads, and the paste box warns before Go. The paste
-  box takes up to 200,000 characters, so the browser never cuts text
-  without a warning.
+- At most 20,000 characters of a page go to the model, and by default of a
+  paste or a file too. An admin can set another number for one user's pastes
+  and files (see [Caps](#caps-accounts-and-the-event-log)). A longer page or
+  paste keeps its first paragraphs. The session page then shows a warning with
+  how much of the source the AI reads, and the paste box warns before Go. The
+  paste box takes up to 600,000 characters, more than any person's limit, so
+  the browser does not cut a text at that limit without a warning.
 - 5 new sessions per visitor per minute, and 2,000 new sessions a day for
   the whole site (`MAX_NEW_SESSIONS_PER_DAY`). The per-owner cap does not
   bound the total, since a client can drop its visitor cookie.
@@ -599,15 +603,24 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
   to paste the text instead.
 
 **Files.** A PDF or an image goes to `POST /api/sessions` as a form
-(`multipart/form-data`), up to 4 MB (Vercel refuses a bigger request body).
-The server trusts the file's first bytes, not its name or the browser's type:
+(`multipart/form-data`), up to 4 MB, and the first 20,000 characters of its
+text are kept. An admin can change both for one user (see
+[Caps](#caps-accounts-and-the-event-log)). The server trusts the file's first bytes, not its name or the browser's type:
 only PDF, PNG, JPG and WebP pass (`sniffFileType`). The same Origin check,
 rate limit and daily session cap apply as for a URL or a paste.
 
 - A PDF is read on the server with `unpdf` (pdf.js), for free: the text of at
   most 60 pages, cut into paragraphs from its lines, with a 15-second limit.
   A scanned PDF has no text layer, so it is refused with a note to upload a
-  photo of the page.
+  photo of the page. For a user with a raised character cap, the bounds are
+  1,000 pages and 60 seconds.
+- Vercel refuses a request body over 4.5 MB, so a bigger file goes in pieces
+  of 3 MB to `POST /api/uploads` (signed-in users only, up to their own cap).
+  The pieces wait in `upload_parts` (migration `0017`), and
+  `POST /api/sessions` joins them, checks the file and deletes them. A user
+  has one upload at a time. Pieces nobody joined are deleted after an hour,
+  at the next cleanup.
+- An image can be at most 7 MB for everyone: Claude takes 10 MB in base64.
 - An image is read by the AI once (`read_image`, `AI_FILE_MODEL`): the model
   writes down its text and describes any chart or drawing in brackets. That
   is one AI request, held and charged like any other
@@ -669,6 +682,30 @@ request count and no allowance. They still have limits: 100 requests a
 lesson (`MAX_ADMIN_LESSON_QUESTIONS`), the site's budget up to 10 times
 (`ADMIN_BUDGET_MULTIPLE`), and `TEACHER_REQUESTS_PER_ADMIN_PER_DAY` teacher
 requests a day.
+
+**A user's file upload cap is set in the same pop-up.** With the switch on,
+the user has the default (4 MB and 20,000 characters) or the size and the
+character count the admin typed (`users.upload_max_bytes` and
+`users.upload_max_chars`; empty means the default). With it off
+(`users.upload_capped`), the user has no cap of their own. The site's safety
+limits still hold: 25 MB, because a file is saved in one query and Neon takes
+at most 64 MB in one, and 500,000 characters, about 200,000 tokens. The
+character cap is for pasted text too. A web page keeps the first 20,000 for
+everyone. An admin account has the same switch and fields, and its
+default is the safety limits. The whole kept text goes to the model with each
+question, so a long file spends a user's daily allowance fast, and one request
+can pass it by much more than a few cents. An admin has no allowance, so their
+long files count only against the site's budget.
+
+**The text limits are set there too.** The longest question about a page
+(`/help/<slug>`, 300), lesson subject (`/learn`, 1,000) and follow-up question
+(`/learn/<slug>`, 1,000) each have their own number, from 150 to 500,000
+characters (`users.question_max_chars`, `subject_max_chars` and
+`followup_max_chars`; empty means the default). They are the same by default
+for a user and an admin. The server checks them, and the page's counter shows
+the person's own number. A follow-up sends the whole chat, so a chat of over
+2,000,000 characters (`MAX_CHAT_CHARS`) is refused before any cost. A long
+text costs as much as a long file. The file size is one number for every page.
 
 **At a cap**, a dialog says which one ran out and that it refills at
 midnight UTC. A visitor is asked: "Would you like to ask the admin for an
