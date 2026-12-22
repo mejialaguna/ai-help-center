@@ -538,6 +538,16 @@ describe('POST /api/sessions with a file for a lesson', () => {
       userId: user.id,
     });
     expect(session?.limits.pageCut).toBe(true);
+    // The image read is paid by the learner the lesson is saved for.
+    expect(readImageMock).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        kind: 'user',
+        user: expect.objectContaining({ id: user.id }) as unknown,
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
   });
 
   it('says try again when the database fails during an image read', async () => {

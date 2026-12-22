@@ -408,17 +408,22 @@ async function readUpload(
   };
 }
 
+type Resolved = Awaited<ReturnType<typeof resolveIdentity>>;
+
 async function saveLesson(
   request: Request,
   subject: string,
   teacher?: Teacher,
   attached?: ReadUpload,
+  /** Who the lesson is for, when the caller already looked it up. */
+  resolved?: Resolved,
 ): Promise<Response> {
   let session: HelpSession;
   let cookies: string[];
   try {
     const db = await getDb();
-    const { identity, setCookies } = await resolveIdentity(db, request);
+    const { identity, setCookies } =
+      resolved ?? (await resolveIdentity(db, request));
     // Learn is for signed-in accounts only. An account on a temporary
     // password counts as a visitor until it chooses its own.
     if (identity.kind !== 'user') {
@@ -564,7 +569,20 @@ export async function POST(request: Request): Promise<Response> {
     if (!('file' in body)) {
       return saveLesson(request, body.subject, body.teacher);
     }
-    const read = await readUpload(request, body.file);
+    // The learner is looked up once: an image read is paid by the person
+    // the lesson is saved for.
+    let learner: Resolved;
+    try {
+      learner = await resolveIdentity(await getDb(), request);
+    } catch (caught) {
+      // eslint-disable-next-line no-console -- server log for a database failure
+      console.error('Database unavailable', caught);
+      return error(503, 'The service is not available right now. Try again.');
+    }
+    if (learner.identity.kind !== 'user') {
+      return error(401, 'Sign in to start a lesson.');
+    }
+    const read = await readUpload(request, body.file, learner.identity);
     if (read instanceof Response) {
       return read;
     }
@@ -573,14 +591,14 @@ export async function POST(request: Request): Promise<Response> {
       await log('failed', { source: 'lesson', reason: 'no_text' });
       return error(422, NO_FILE_TEXT);
     }
-    return saveLesson(request, body.subject, body.teacher, read);
+    return saveLesson(request, body.subject, body.teacher, read, learner);
   }
 
   let result: Created;
   let file: UploadedFile | undefined;
   // An image read is paid by the person the session is saved for, so a new
   // visitor's id is made once, here, and used for both.
-  let resolved: Awaited<ReturnType<typeof resolveIdentity>> | undefined;
+  let resolved: Resolved | undefined;
   if (body.type === 'file') {
     try {
       resolved = await resolveIdentity(await getDb(), request);
