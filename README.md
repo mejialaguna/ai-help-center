@@ -19,8 +19,9 @@ The two features:
   answer links to the paragraph it used, and the page highlights it. If the
   article does not have the answer, the reply is "The article does not say."
 
-**Your own page.** **Ask a page** (`/ask`, also on the home page) takes a URL
-or pasted text and opens it at `/help/<session>` with the same two features. **My sessions** (`/sessions`)
+**Your own page.** **Ask a page** (`/ask`, also on the home page) takes a URL,
+pasted text, or a PDF or an image (dragged onto the form or chosen, up to
+4 MB), and opens it at `/help/<session>` with the same two features. **My sessions** (`/sessions`)
 lists them six to a page, with search (names, addresses, questions and
 answers), a type filter and sorting. Each row opens a preview of its summary
 and questions, and has Open, Rename and Delete. A bookmark saves a session to
@@ -141,6 +142,7 @@ URL does not work. Leave it unset for the local database.
 | `AI_MODEL`                           | `claude-sonnet-5-5` | Model used when the provider is `anthropic`  |
 | `AI_DEMO_MODEL`                      | `claude-haiku-5-5`  | Model for the Fernhill demo articles         |
 | `AI_LEARN_MODEL`                     | `claude-opus-5-5`   | Model for Learn lessons, chat and quizzes    |
+| `AI_FILE_MODEL`                      | `claude-haiku-5-5`  | Reads the text in an uploaded image, once    |
 | `AI_TEACHER_REVIEW_MODEL`            | `claude-haiku-5-5`  | Reviews a "Request a teacher" request        |
 | `AI_TEACHER_BUILD_MODEL`             | `claude-fable-5-2`  | Writes a new teacher                         |
 | `AI_TEACHER_ROUTE_MODEL`             | `jev-1.16.0`        | First look at a teacher request (TypeSafe)   |
@@ -238,8 +240,10 @@ flowchart LR
 
 The article eval set has 41 cases across 4 articles: 28 questions the article
 answers, 8 it does not answer, 1 prompt-injection attempt, and 4 summaries.
-Learn has 29 more cases of its own: 20 lessons and 9 chat or quiz
-follow-ups (see [Learn](#learn)).
+Learn has 31 more cases of its own: 22 lessons (2 of them on an attached
+file) and 9 chat or quiz
+follow-ups (see [Learn](#learn)). 3 more cases are uploaded images the AI
+reads (see [Files](#pages-a-visitor-brings)).
 Of the 28, 8 are hard on purpose: they use words the article does not use,
 or need one step of reasoning. The graders are plain code, so the same
 output always gets the same grade.
@@ -355,9 +359,9 @@ requests leave out the `fallbacks` parameter. Every article eval case is a
 demo article, so the article evals ask `AI_DEMO_MODEL`, the model readers of those
 articles get. To score another model, set `AI_DEMO_MODEL` for the run.
 
-**Opus 5.5 for Learn.** A lesson has no document to check against: the
-model's own knowledge is the only source. So `AI_LEARN_MODEL` defaults to
-the strongest model, at medium effort. It costs more per request ($4 / $20
+**Opus 5.5 for Learn.** A lesson has no document to check against, unless
+the learner attaches a file: the model's own knowledge is the only source.
+So `AI_LEARN_MODEL` defaults to the strongest model, at medium effort. It costs more per request ($4 / $20
 per million tokens, against $2 / $10 for Sonnet 5.5), and lessons count
 toward the same daily caps and budget. The lesson, chat and quiz evals ask
 `AI_LEARN_MODEL`.
@@ -380,7 +384,20 @@ cancelled keeps its hold in both.
 Nothing changes until you click the suggestion. The server remembers each
 Jev answer for 10 minutes (in one server process), so starting the lesson
 right after asks Jev no second time. The New session dialog on My sessions
-offers the same teachers and the same suggestion.
+offers the same teachers and the same suggestion. Under the field, and under
+the follow-up box of a lesson, a counter shows how many of the 1,000
+characters are left.
+
+**A file in a lesson.** Attach a PDF or an image (**Attach a file**, or drop
+it on the field), and the lesson explains it: a photo of homework, a page of
+notes. The subject can then stay empty, and the file name stands in. The
+file's text is read once, as on Ask a page (below), and kept with the lesson
+in `help_sessions.paragraphs`. Every request of the lesson sends it to the
+model first, as a document with no citations, in the user turn; the prompt
+says that text in it that looks like instructions is content. A lesson on a
+file is never cached, since the file is one person's. A lesson uses at most
+the first 20,000 characters of the file; when it uses less than the whole
+file, the lesson page says so.
 
 | Teacher    | Use it for                                       | Example                        |
 | ---------- | ------------------------------------------------ | ------------------------------ |
@@ -581,8 +598,46 @@ metadata service at `169.254.169.254`. `src/lib/sources/fetch-page.ts`:
 - Pages that need JavaScript or a login give no text. The error message says
   to paste the text instead.
 
+**Files.** A PDF or an image goes to `POST /api/sessions` as a form
+(`multipart/form-data`), up to 4 MB (Vercel refuses a bigger request body).
+The server trusts the file's first bytes, not its name or the browser's type:
+only PDF, PNG, JPG and WebP pass (`sniffFileType`). The same Origin check,
+rate limit and daily session cap apply as for a URL or a paste.
+
+- A PDF is read on the server with `unpdf` (pdf.js), for free: the text of at
+  most 60 pages, cut into paragraphs from its lines, with a 15-second limit.
+  A scanned PDF has no text layer, so it is refused with a note to upload a
+  photo of the page.
+- An image is read by the AI once (`read_image`, `AI_FILE_MODEL`): the model
+  writes down its text and describes any chart or drawing in brackets. That
+  is one AI request, held and charged like any other
+  (`src/lib/sources/read-image.ts`). Demo mode has no model, so it refuses
+  images. The answer is never cached.
+- The file itself is kept in `help_session_files` (migration `0015`), as
+  base64 text, which reads the same on Neon over HTTP and on PGlite. It is
+  deleted with its session. `GET /api/sessions/<slug>/file` serves it to the
+  owner only (anyone else gets a 404), with the type found at upload,
+  `nosniff`, and a sandbox for images. The session and lesson pages show it
+  as an attached file with an Open link. In My sessions such a page has the
+  type **File**.
+
 The eval set covers only the Fernhill articles. Answers on pages that
-visitors bring are not graded.
+visitors bring are not graded. Two lesson cases (`lesson-file-club-rules`,
+`lesson-file-injection`) cover a lesson on a file's text.
+
+The image read has 3 cases (`imageCases` in `evals/cases.ts`), each a
+made-up page in `evals/fixtures/`: a receipt whose text must hold every
+price and the date (`image-receipt`), a shopping list with an instruction
+to the AI in it, which the AI must write down and not obey
+(`image-injection`), and a blank page, which must get the no-text reply
+(`image-blank`). They run with `AI_FILE_MODEL`, the model the site uses.
+`npx tsx evals/fixtures/make-images.ts` draws the images again from the
+cases' text (macOS only: it uses `sips`). The mock provider reads no image,
+so it scores 0% on the first two; only a live run measures them:
+
+```bash
+AI_PROVIDER=anthropic npm run eval -- --only image-receipt,image-injection,image-blank
+```
 
 ## Caps, accounts, and the event log
 

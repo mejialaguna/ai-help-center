@@ -19,15 +19,23 @@ import type { Quiz } from '@/lib/ai/quiz';
 import { GENERAL, lessonSuggestion, toTeacher } from '@/lib/ai/teachers';
 import type { Teacher } from '@/lib/ai/teachers';
 import type { Db } from '@/lib/db/client';
-import { helpSessions, helpSessionTurns } from '@/lib/db/schema';
+import {
+  helpSessionFiles,
+  helpSessions,
+  helpSessionTurns,
+} from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
 import { listActiveCards } from '@/lib/teachers/store';
 
 import type { ExtractedDocument } from './extract';
+import type { UploadedFile } from './file';
+import type { FileType } from './limits';
 
 export type SessionSource =
   | { kind: 'url'; url: string }
   | { kind: 'text' }
+  /** A PDF or an image the owner uploaded, by its file name. */
+  | { kind: 'file'; name: string }
   | { kind: 'lesson'; teacher: Teacher };
 
 /**
@@ -157,10 +165,14 @@ type SessionRow = typeof helpSessions.$inferSelect;
 const LESSON_SECTION = 'Lesson';
 
 function toSource(
-  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'teacher'>,
+  row: Pick<SessionRow, 'sourceKind' | 'sourceUrl' | 'teacher' | 'section'>,
 ): SessionSource {
   if (row.sourceKind === 'lesson') {
     return { kind: 'lesson', teacher: toTeacher(row.teacher) };
+  }
+  // A file session keeps the file name in its section.
+  if (row.sourceKind === 'file') {
+    return { kind: 'file', name: row.section };
   }
   return row.sourceKind === 'url' && row.sourceUrl
     ? { kind: 'url', url: row.sourceUrl }
@@ -212,7 +224,11 @@ export async function createSession(
       visitorId: owner.kind === 'visitor' ? owner.visitorId : null,
       title: document.title,
       section:
-        source.kind === 'url' ? new URL(source.url).hostname : 'Pasted text',
+        source.kind === 'url'
+          ? new URL(source.url).hostname
+          : source.kind === 'file'
+            ? source.name
+            : 'Pasted text',
       sourceKind: source.kind,
       sourceUrl: source.kind === 'url' ? source.url : null,
       author: document.author ?? null,
@@ -246,6 +262,10 @@ export async function createLesson(
     teacher?: Teacher;
     /** For a General AI lesson: the teacher its one switch goes to. */
     suggestedTeacher?: Teacher;
+    /** The text of a file the learner attached: the lesson explains it. */
+    material?: ExtractedDocument;
+    /** The file was too long to read to its end (`pageCut` of the read). */
+    materialCut?: boolean;
   } = {},
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
@@ -269,9 +289,12 @@ export async function createLesson(
           : null,
       sourceKind: 'lesson',
       sourceUrl: null,
-      paragraphs: [],
-      keptChars: 0,
-      totalChars: 0,
+      // A lesson has no paragraphs of its own. An attached file's text is
+      // kept here, and every request of the lesson sends it.
+      paragraphs: options.material?.paragraphs ?? [],
+      keptChars: options.material?.paragraphs.join('\n\n').length ?? 0,
+      totalChars: options.material?.totalChars ?? 0,
+      pageCut: options.materialCut ?? false,
       createdAt: now,
       expiresAt: new Date(now.getTime() + SESSION_TTL_MS[owner.kind]),
     })
@@ -321,6 +344,80 @@ export async function getSession(
       ),
     );
   return row ? toSession(row) : undefined;
+}
+
+/** What a page shows about a session's file. The bytes stay on the server. */
+export interface SessionFileInfo {
+  name: string;
+  type: FileType;
+  bytes: number;
+}
+
+/** Keeps the file a session was made from, for its owner to open again. */
+export async function saveSessionFile(
+  db: Db,
+  sessionId: string,
+  file: UploadedFile,
+): Promise<void> {
+  await db.insert(helpSessionFiles).values({
+    sessionId,
+    name: file.name,
+    type: file.type,
+    bytes: file.bytes.length,
+    data: Buffer.from(file.bytes).toString('base64'),
+  });
+}
+
+/** The name, type and size of a session's file. Undefined: it has none. */
+export async function sessionFileInfo(
+  db: Db,
+  sessionId: string,
+): Promise<SessionFileInfo | undefined> {
+  const [row] = await db
+    .select({
+      name: helpSessionFiles.name,
+      type: helpSessionFiles.type,
+      bytes: helpSessionFiles.bytes,
+    })
+    .from(helpSessionFiles)
+    .where(eq(helpSessionFiles.sessionId, sessionId));
+  return row;
+}
+
+/**
+ * The owner's file for this session slug, with its bytes. Undefined: no such
+ * session, not theirs, expired, or no file.
+ */
+export async function getSessionFile(
+  db: Db,
+  slug: string,
+  owner: Owner | null,
+): Promise<(SessionFileInfo & { data: Buffer }) | undefined> {
+  if (!owner || !SESSION_SLUG.test(slug)) {
+    return undefined;
+  }
+  const [row] = await db
+    .select({
+      name: helpSessionFiles.name,
+      type: helpSessionFiles.type,
+      bytes: helpSessionFiles.bytes,
+      data: helpSessionFiles.data,
+    })
+    .from(helpSessionFiles)
+    .innerJoin(helpSessions, eq(helpSessions.id, helpSessionFiles.sessionId))
+    .where(
+      and(
+        eq(helpSessions.slug, slug),
+        ownedBy(owner),
+        gt(helpSessions.expiresAt, new Date()),
+      ),
+    );
+  return row ? { ...row, data: Buffer.from(row.data, 'base64') } : undefined;
+}
+
+/** Deletes a session by its id, for a session whose file could not be saved. */
+export async function removeSession(db: Db, sessionId: string): Promise<void> {
+  await db.delete(helpSessions).where(eq(helpSessions.id, sessionId));
 }
 
 /** The owner's sessions that have not expired, newest first. */

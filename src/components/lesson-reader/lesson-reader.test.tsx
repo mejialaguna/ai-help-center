@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { requestAi } from '@/lib/ai/client';
@@ -95,6 +95,69 @@ describe('LessonReader', () => {
     expect(screen.getByLabelText('Ask a follow-up question')).toHaveAttribute(
       'maxLength',
       '1000',
+    );
+  });
+
+  it('says the AI teaches from the file, for a lesson made from one', () => {
+    const { rerender } = render(
+      <LessonReader
+        slug='homework-abc'
+        subject='Homework'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+        fromFile
+      />,
+    );
+    expect(
+      screen.getByText(/The AI teaches from your file and what it knows\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no sources to check/)).not.toBeInTheDocument();
+
+    rerender(
+      <LessonReader
+        slug='homework-abc'
+        subject='Homework'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    expect(screen.getByText(/no sources to check/)).toBeInTheDocument();
+  });
+
+  it('counts the characters left in the follow-up', async () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    const box = screen.getByLabelText('Ask a follow-up question');
+    expect(screen.getByText('1,000 characters left')).toBeInTheDocument();
+    await userEvent.type(box, 'Why?');
+    expect(screen.getByText('996 characters left')).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription('996 characters left');
+  });
+
+  it('shows the count in red when 50 or fewer characters are left', () => {
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText('Ask a follow-up question'), {
+      target: { value: 'x'.repeat(950) },
+    });
+    expect(screen.getByText('50 characters left')).toHaveClass(
+      'text-[#992b33]',
     );
   });
 

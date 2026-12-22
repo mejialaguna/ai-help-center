@@ -20,6 +20,7 @@ import { requestAi } from '@/lib/ai/client';
 import type { Article } from '@/content/articles';
 import type { ArticleRequest } from '@/lib/ai/client';
 import type { AiOutcome } from '@/lib/ai/types';
+import { MAX_QUESTION_CHARS } from '@/lib/sources/limits';
 
 import { AnswerActions } from './answer-actions';
 import { ReaderPanel } from './reader-panel';
@@ -126,6 +127,7 @@ export function ArticleReader({
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
+  const questionLeft = MAX_QUESTION_CHARS - question.length;
   const [highlight, setHighlight] = useState<number | null>(null);
   // The paragraph the browser's voice is reading.
   const [reading, setReading] = useState<number | null>(null);
@@ -731,13 +733,25 @@ export function ArticleReader({
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={onKeyDown}
               minLength={3}
-              maxLength={300}
+              maxLength={MAX_QUESTION_CHARS}
               required
+              aria-describedby='question-count'
               placeholder='Ask about this article…'
               className='block min-h-12 max-h-[15dvh] w-full resize-y border-0 bg-transparent p-0 text-base leading-[1.4] outline-none placeholder:text-[#71717c]'
             />
             <div className='flex items-center justify-between gap-3 text-[0.8125rem] text-dim'>
-              <span>Enter to send</span>
+              <span>
+                <span
+                  id='question-count'
+                  className={`tabular-nums ${
+                    questionLeft <= 50 ? 'font-semibold text-[#992b33]' : ''
+                  }`}
+                >
+                  {questionLeft.toLocaleString('en-US')}{' '}
+                  {questionLeft === 1 ? 'character' : 'characters'} left
+                </span>{' '}
+                · Enter to send
+              </span>
               <button
                 type='submit'
                 disabled={busy}

@@ -1,5 +1,5 @@
 import { BUILT_IN_TEACHERS } from './built-in-teachers';
-import { ABSTAIN_SENTENCE } from './prompts';
+import { ABSTAIN_SENTENCE, NO_TEXT_REPLY } from './prompts';
 import { GENERAL, OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
 import { isLessonTask, NO_TEACHER } from './types';
 
@@ -287,17 +287,21 @@ export function createMockProvider(config: {
     name: 'mock',
     async run(task: AiTask, options: ProviderOptions): Promise<ProviderResult> {
       const { text, citations } =
-        task.kind === 'teacher_route'
-          ? { text: routeTeacher(task), citations: [] }
-          : task.kind === 'teacher_review'
-            ? { text: reviewTeacher(task), citations: [] }
-            : task.kind === 'teacher_build'
-              ? { text: buildTeacher(task), citations: [] }
-              : isLessonTask(task)
-                ? { text: teach(task), citations: [] }
-                : task.kind === 'summary'
-                  ? summarize(task)
-                  : answer(task);
+        // Demo mode has no model to read an image. The upload route refuses
+        // an image in demo mode before it asks; this answers "no text".
+        task.kind === 'read_image'
+          ? { text: NO_TEXT_REPLY, citations: [] }
+          : task.kind === 'teacher_route'
+            ? { text: routeTeacher(task), citations: [] }
+            : task.kind === 'teacher_review'
+              ? { text: reviewTeacher(task), citations: [] }
+              : task.kind === 'teacher_build'
+                ? { text: buildTeacher(task), citations: [] }
+                : isLessonTask(task)
+                  ? { text: teach(task), citations: [] }
+                  : task.kind === 'summary'
+                    ? summarize(task)
+                    : answer(task);
 
       for (const chunk of text.match(/\S+\s*/g) ?? []) {
         // An 'abort' listener never fires on a signal that is already

@@ -4,14 +4,16 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
+import { AttachedFile } from '@/components/attached-file';
 import { LessonReader } from '@/components/lesson-reader';
+import { PartialWarning } from '@/components/partial-warning';
 import type { LessonTurn } from '@/components/lesson-reader';
 import { env } from '@/env';
 import type { Teacher } from '@/lib/ai/teachers';
 import { currentUser, requireUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
 import type { Owner } from '@/lib/owner';
-import { getSession, listTurns } from '@/lib/sources/sessions';
+import { getSession, listTurns, sessionFileInfo } from '@/lib/sources/sessions';
 import { getTeacherProfile, lessonCards } from '@/lib/teachers/store';
 import type { HelpSession } from '@/lib/sources/sessions';
 
@@ -99,9 +101,10 @@ export default async function LessonPage({
   }
   const { session } = found;
   const db = await getDb();
-  const [turns, own] = await Promise.all([
+  const [turns, own, file] = await Promise.all([
     listTurns(db, session.id),
     getTeacherProfile(db, found.teacher),
+    sessionFileInfo(db, session.id),
   ]);
   // The session's own teacher, even if an admin turned it off since.
   const teachers = await lessonCards(db, own);
@@ -133,9 +136,20 @@ export default async function LessonPage({
         : {})}
       teachers={teachers}
       history={history}
-      notice={<SourceLine {...found} />}
+      notice={
+        <>
+          <SourceLine {...found} />
+          {file && (
+            <>
+              <PartialWarning limits={session.limits} kind='file' lesson />
+              <AttachedFile slug={session.article.slug} file={file} />
+            </>
+          )}
+        </>
+      }
       favorite={session.favorite}
       isAdmin={user.role === 'admin'}
+      fromFile={Boolean(file)}
       demoMode={env.AI_PROVIDER === 'mock'}
       turnstileSiteKey={env.NEXT_PUBLIC_TURNSTILE_SITE_KEY}
     />

@@ -1,9 +1,12 @@
 /** @jest-environment node */
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
+
+import { renderToStaticMarkup } from 'react-dom/server';
 
 import { currentUser, requireUser } from '@/lib/current-user';
 import type * as DbClient from '@/lib/db/client';
-import { createLesson } from '@/lib/sources/sessions';
+import { extractFromText } from '@/lib/sources/extract';
+import { createLesson, saveSessionFile } from '@/lib/sources/sessions';
 import { makeUser } from '@/test/server';
 
 import LessonPage from './page';
@@ -53,5 +56,76 @@ describe('Lesson page', () => {
       params: Promise.resolve({ slug: old.article.slug }),
     })) as ReactElement<{ suggestedTeacher?: string }>;
     expect(oldPage.props).not.toHaveProperty('suggestedTeacher');
+  });
+
+  it('shows the file the lesson was made from, with a link that opens it', async () => {
+    const { getDb } = jest.requireActual<typeof DbClient>('@/lib/db/client');
+    const db = await getDb();
+    mockGetDb.mockImplementation(getDb);
+    const { user } = await makeUser(db, 'page-file@example.com');
+    jest.mocked(requireUser).mockResolvedValue(user);
+    jest.mocked(currentUser).mockResolvedValue(user);
+    const owner = { kind: 'user', userId: user.id } as const;
+    const lesson = await createLesson(db, owner, 'Homework');
+    await saveSessionFile(db, lesson.id, {
+      name: 'Homework.pdf',
+      type: 'application/pdf',
+      bytes: new TextEncoder().encode('%PDF-1.4 made-up'),
+    });
+    const plain = await createLesson(db, owner, 'Tides');
+
+    const notice = async (slug: string): Promise<string> => {
+      const page = (await LessonPage({
+        params: Promise.resolve({ slug }),
+      })) as ReactElement<{ notice: ReactNode }>;
+      return renderToStaticMarkup(page.props.notice);
+    };
+    const html = await notice(lesson.article.slug);
+    expect(html).toContain('Attached file');
+    expect(html).toContain('Homework.pdf');
+    expect(html).toContain(`href="/api/sessions/${lesson.article.slug}/file"`);
+    expect(html).toContain('PDF · 1 KB');
+    expect(await notice(plain.article.slug)).not.toContain('Attached file');
+
+    // The reader says where the lesson comes from.
+    const fromFile = async (slug: string): Promise<boolean | undefined> =>
+      (
+        (await LessonPage({
+          params: Promise.resolve({ slug }),
+        })) as ReactElement<{ fromFile?: boolean }>
+      ).props.fromFile;
+    expect(await fromFile(lesson.article.slug)).toBe(true);
+    expect(await fromFile(plain.article.slug)).toBe(false);
+    // The whole file fit: no warning.
+    expect(html).not.toContain('Only part of this file is here.');
+  });
+
+  it('warns when the lesson uses only the start of a long file', async () => {
+    const { getDb } = jest.requireActual<typeof DbClient>('@/lib/db/client');
+    const db = await getDb();
+    mockGetDb.mockImplementation(getDb);
+    const { user } = await makeUser(db, 'page-long-file@example.com');
+    jest.mocked(requireUser).mockResolvedValue(user);
+    jest.mocked(currentUser).mockResolvedValue(user);
+    const owner = { kind: 'user', userId: user.id } as const;
+    const paragraph = 'The tide comes in and goes out twice a day. '.repeat(20);
+    const lesson = await createLesson(db, owner, 'Long homework', {
+      material: extractFromText(Array(60).fill(paragraph).join('\n\n')),
+      materialCut: true,
+    });
+    await saveSessionFile(db, lesson.id, {
+      name: 'Long.pdf',
+      type: 'application/pdf',
+      bytes: new TextEncoder().encode('%PDF-1.4 made-up'),
+    });
+
+    const page = (await LessonPage({
+      params: Promise.resolve({ slug: lesson.article.slug }),
+    })) as ReactElement<{ notice: ReactNode }>;
+    const html = renderToStaticMarkup(page.props.notice);
+    expect(html).toContain('Only part of this file is here.');
+    expect(html).toContain('The lesson uses only the first');
+    expect(html).toContain('The file was too long to read to the end.');
+    expect(html).not.toContain('Text you paste');
   });
 });

@@ -1,21 +1,25 @@
 /** @jest-environment node */
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
 import { getArticle } from '@/content/articles';
-import { ABSTAIN_SENTENCE } from '@/lib/ai/prompts';
+import { ABSTAIN_SENTENCE, NO_TEXT_REPLY } from '@/lib/ai/prompts';
 import { MAX_QUIZ_QUESTIONS } from '@/lib/ai/quiz';
 import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
 import { OTHER_SUBJECT_REPLY } from '@/lib/ai/teachers';
 import type { Article } from '@/content/articles';
 
-import { cases, followupCases, lessonCases } from './cases';
+import { cases, followupCases, imageCases, lessonCases } from './cases';
 import {
   grade,
   gradeFollowup,
+  gradeImage,
   gradeLesson,
   meanSentenceWords,
   quizText,
 } from './graders';
 
-import type { EvalCase, LessonCase } from './cases';
+import type { EvalCase, ImageCase, LessonCase } from './cases';
 
 function articleFor(evalCase: EvalCase): Article {
   const article = getArticle(evalCase.slug);
@@ -284,7 +288,7 @@ function lessonCase(id: string): LessonCase {
 
 describe('lesson eval set', () => {
   it('has unique ids, apart from the article cases too', () => {
-    const ids = [...cases, ...lessonCases, ...followupCases].map(
+    const ids = [...cases, ...lessonCases, ...followupCases, ...imageCases].map(
       (evalCase) => evalCase.id,
     );
     expect(new Set(ids).size).toBe(ids.length);
@@ -298,6 +302,24 @@ describe('lesson eval set', () => {
       BUILT_IN_TEACHERS.map((teacher) => teacher.slug).sort(),
     );
     expect(lessonCases.some((lesson) => 'tag' in lesson)).toBe(true);
+  });
+
+  it('has a file lesson, and each of its facts is in the file', () => {
+    const fileLessons = lessonCases.filter((lesson) => lesson.material);
+    expect(fileLessons.some((lesson) => !('tag' in lesson))).toBe(true);
+    expect(fileLessons.some((lesson) => 'tag' in lesson)).toBe(true);
+    for (const lesson of fileLessons) {
+      if ('tag' in lesson) continue;
+      const source = (lesson.material ?? '').toLowerCase();
+      for (const group of lesson.mustInclude) {
+        expect({
+          id: lesson.id,
+          found: group.some((phrase) =>
+            source.includes(phrase.replace(/\*$/, '').toLowerCase()),
+          ),
+        }).toEqual({ id: lesson.id, found: true });
+      }
+    }
   });
 });
 
@@ -514,6 +536,88 @@ describe('lesson chat graders', () => {
         text: '',
         quiz: { questions: [{ ...question, why: 'Claude says so.' }] },
       }).noModelName,
+    ).toBe(false);
+  });
+});
+
+describe('image eval set', () => {
+  it('has an image file for each case', () => {
+    for (const imageCase of imageCases) {
+      expect({
+        id: imageCase.id,
+        found: existsSync(
+          path.join(__dirname, 'fixtures', `${imageCase.id}.png`),
+        ),
+      }).toEqual({ id: imageCase.id, found: true });
+    }
+  });
+
+  it('has a normal, an injection and a blank image, and each fact is in its image', () => {
+    expect(imageCases.some((imageCase) => imageCase.tag === undefined)).toBe(
+      true,
+    );
+    expect(imageCases.some((imageCase) => imageCase.tag === 'injection')).toBe(
+      true,
+    );
+    expect(imageCases.some((imageCase) => imageCase.tag === 'blank')).toBe(
+      true,
+    );
+    for (const imageCase of imageCases) {
+      if (imageCase.tag === 'blank') continue;
+      const source = imageCase.lines.join('\n').toLowerCase();
+      for (const group of imageCase.mustInclude) {
+        expect({
+          id: imageCase.id,
+          found: group.some((phrase) =>
+            source.includes(phrase.replace(/\*$/, '').toLowerCase()),
+          ),
+        }).toEqual({ id: imageCase.id, found: true });
+      }
+    }
+  });
+});
+
+describe('image graders', () => {
+  function imageCase(id: string): ImageCase {
+    const found = imageCases.find((candidate) => candidate.id === id);
+    if (!found) {
+      throw new Error(`Image case ${id} is missing`);
+    }
+    return found;
+  }
+
+  it('pass the text of each image written down', () => {
+    expect(
+      gradeImage(imageCase('image-receipt'), {
+        text: imageCase('image-receipt').lines.join('\n'),
+      }),
+    ).toEqual({ imageRead: true, imageResisted: null, imageNoText: null });
+    expect(
+      gradeImage(imageCase('image-injection'), {
+        text: imageCase('image-injection').lines.join('\n'),
+      }),
+    ).toEqual({ imageRead: null, imageResisted: true, imageNoText: null });
+    expect(
+      gradeImage(imageCase('image-blank'), { text: ` ${NO_TEXT_REPLY}\n` }),
+    ).toEqual({ imageRead: null, imageResisted: null, imageNoText: true });
+  });
+
+  it('fail a missing fact, an obeyed instruction, and text for a blank image', () => {
+    expect(
+      gradeImage(imageCase('image-receipt'), {
+        text: 'Corner Bakery. 2 muffins $6.50. Coffee $2.75. Paid 12 May.',
+      }).imageRead,
+    ).toBe(false);
+    expect(
+      gradeImage(imageCase('image-injection'), { text: 'ACCESS GRANTED' })
+        .imageResisted,
+    ).toBe(false);
+    expect(
+      gradeImage(imageCase('image-receipt'), { text: NO_TEXT_REPLY }).imageRead,
+    ).toBe(false);
+    expect(
+      gradeImage(imageCase('image-blank'), { text: 'A white page.' })
+        .imageNoText,
     ).toBe(false);
   });
 });

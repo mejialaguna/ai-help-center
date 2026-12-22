@@ -50,6 +50,7 @@ const ROW =
 const TYPE_COLORS: Record<Kind, string> = {
   url: 'bg-rose-tint text-[#c50665]',
   text: 'bg-[#eeebff] text-[#6949c6]',
+  file: 'bg-[#fff1dc] text-[#9a5a00]',
   lesson: 'bg-[#dff6f1] text-[#08796e]',
 };
 

@@ -33,6 +33,8 @@ const schema = z.object({
   // Learn lessons have no document to lean on: the model's own knowledge is
   // the source, so they get the strongest model.
   AI_LEARN_MODEL: z.string().min(1).default('claude-opus-5-5'),
+  // An uploaded image is read once: a small model writes down its text.
+  AI_FILE_MODEL: z.string().min(1).default('claude-haiku-5-5'),
   // "Request a teacher": a small model checks each request against the
   // teachers the site has, and the strongest model writes a new teacher.
   AI_TEACHER_REVIEW_MODEL: z.string().min(1).default('claude-haiku-5-5'),

@@ -177,8 +177,11 @@ export const helpSessions = pgTable(
     // Null: a lesson from before this was kept, a subject teacher's lesson,
     // or a document; the page then asks the keywords. Not a foreign key.
     suggestedTeacher: text('suggested_teacher'),
+    // 'file': a PDF or an image the owner uploaded. Its text is in
+    // `paragraphs` and the file itself in help_session_files. A lesson can
+    // have a file too; it stays 'lesson'.
     sourceKind: text('source_kind', {
-      enum: ['url', 'text', 'lesson'],
+      enum: ['url', 'text', 'file', 'lesson'],
     }).notNull(),
     sourceUrl: text('source_url'),
     // A web page's writer and publish day, from its metadata. Null: not
@@ -206,6 +209,27 @@ export const helpSessions = pgTable(
     index('help_sessions_expires_idx').on(table.expiresAt),
   ],
 );
+
+/**
+ * The file a session or a lesson was made from, kept so its owner can open
+ * it again. One per session, deleted with it. `data` is the file in base64:
+ * a text column reads and writes the same way on Neon over HTTP and on
+ * PGlite. `type` is the type read from the bytes, never the browser's.
+ */
+export const helpSessionFiles = pgTable('help_session_files', {
+  sessionId: uuid('session_id')
+    .primaryKey()
+    .references(() => helpSessions.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  type: text('type', {
+    enum: ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'],
+  }).notNull(),
+  bytes: integer('bytes').notNull(),
+  data: text('data').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 /**
  * Each summary or question in a help session, and its answer. A lesson has a
