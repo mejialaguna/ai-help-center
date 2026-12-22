@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { helpSessions, usageDaily } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
+import { fetchPage, PageFetchError } from '@/lib/sources/fetch-page';
+import type * as FetchPageModule from '@/lib/sources/fetch-page';
 import {
   addTurn,
   createSession,
@@ -35,6 +37,16 @@ jest.mock('@/lib/teachers/suggest', () => {
   return { ...actual, suggestTeacherFor: jest.fn(actual.suggestTeacherFor) };
 });
 const suggestMock = jest.mocked(suggestTeacherFor);
+
+// The real page fetch; a test can swap one answer, so no test needs the
+// network to see how the route answers a failed fetch.
+jest.mock('@/lib/sources/fetch-page', () => {
+  const actual = jest.requireActual<typeof FetchPageModule>(
+    '@/lib/sources/fetch-page',
+  );
+  return { ...actual, fetchPage: jest.fn(actual.fetchPage) };
+});
+const fetchPageMock = jest.mocked(fetchPage);
 
 // The remembered router answers live in the module: each test starts empty,
 // so no test gets an answer another test's subject left behind.
@@ -304,6 +316,48 @@ describe('POST /api/sessions', () => {
     expect(response.status).toBe(400);
     expect(await errorOf(response)).toMatch(/http:\/\/ or https:\/\//);
   });
+
+  it.each([401, 403, 429])(
+    'says the site does not let us read the page when it answers %i',
+    async (status) => {
+      fetchPageMock.mockRejectedValueOnce(
+        new PageFetchError(
+          'http_status',
+          `The page answered ${status}.`,
+          status,
+        ),
+      );
+      const response = await post({
+        type: 'url',
+        url: 'https://example.com/guide',
+      });
+      expect(response.status).toBe(502);
+      expect(await errorOf(response)).toBe(
+        'That site does not let us read the page. Copy the text from the page and paste it instead.',
+      );
+    },
+  );
+
+  it.each([404, 500])(
+    'keeps the page error message when the page answers %i',
+    async (status) => {
+      fetchPageMock.mockRejectedValueOnce(
+        new PageFetchError(
+          'http_status',
+          `The page answered ${status}.`,
+          status,
+        ),
+      );
+      const response = await post({
+        type: 'url',
+        url: 'https://example.com/guide',
+      });
+      expect(response.status).toBe(502);
+      expect(await errorOf(response)).toBe(
+        'The page answered with an error. Check the link, or paste the text.',
+      );
+    },
+  );
 
   it('refuses new sessions once the site-wide daily cap is used', async () => {
     const db = await getDb();

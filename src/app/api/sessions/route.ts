@@ -214,6 +214,32 @@ const FETCH_ERRORS: Record<
   },
 };
 
+/**
+ * The statuses a site answers when it does not let our page reader in: a
+ * login (401), a refusal (403), or a limit on bots (429). The link is fine,
+ * so the visitor is told to paste the text, not to check the link.
+ */
+const BLOCKED_BY_SITE = new Set([401, 403, 429]);
+
+const READER_BLOCKED =
+  'That site does not let us read the page. Copy the text from the page and paste it instead.';
+
+/** The status and message for a failed page fetch. */
+function fetchErrorFor(caught: PageFetchError): {
+  status: number;
+  message: string;
+} {
+  const known = FETCH_ERRORS[caught.code];
+  if (
+    caught.code === 'http_status' &&
+    caught.status !== undefined &&
+    BLOCKED_BY_SITE.has(caught.status)
+  ) {
+    return { status: known.status, message: READER_BLOCKED };
+  }
+  return known;
+}
+
 interface Created {
   document: ExtractedDocument;
   source: SessionSource;
@@ -637,7 +663,7 @@ export async function POST(request: Request): Promise<Response> {
             };
     } catch (caught) {
       if (caught instanceof PageFetchError) {
-        const { status, message } = FETCH_ERRORS[caught.code];
+        const { status, message } = fetchErrorFor(caught);
         await log('failed', { source: body.type, reason: caught.code });
         return error(status, message);
       }
