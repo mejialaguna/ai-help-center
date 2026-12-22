@@ -737,6 +737,15 @@ total (`ADMIN_BUDGET_MULTIPLE`), so a stolen admin cookie still meets a limit.
 A per-visitor cap alone cannot stop many visitors at once; this can. Keep it above the users' allowances: at the default $2, one
 user with a $2 allowance can spend the whole site's budget alone.
 
+**Rate limit.** The per-minute limits on AI requests, sessions, files and
+teacher requests count in Postgres (`rate_limits`, migration `0016`), so
+every server shares one count per network. One SQL statement adds the request
+and reads the count, so two servers cannot both let the last request through.
+The key is a hash of the IP address. A server remembers a network it refused
+until the window ends, so a flood of requests does not become a flood of
+queries. If the database does not answer, the server counts in memory. It
+costs one more query for each request it lets through.
+
 **Input checks.** Every route checks its input with zod: email format and
 length, no line breaks in an email (they could add email headers), token
 format, UUIDs, request size. zod checks shape; it is not what stops injection:
@@ -777,6 +786,7 @@ as CSV.
 | ---------------------------- | ---------------------------------------------- |
 | `src/lib/db/schema.ts`       | Tables; `npm run db:generate` makes migrations |
 | `src/lib/caps.ts`            | Daily cap and budget check                     |
+| `src/lib/rate-limit.ts`      | Requests a minute, one count for all servers   |
 | `src/lib/auth.ts`            | Passwords, temporary passwords, and sessions   |
 | `src/lib/admin.ts`           | Request list and approve or deny               |
 | `src/lib/security/`          | IP hashing, tokens, Origin check, Turnstile    |
@@ -809,9 +819,12 @@ implement workflow has not run yet.
 - **CI runs the evals on the mock provider only.** That guards the graders,
   the cases, and the `runAi` pipeline. It cannot see a change to the prompts
   or to the Claude request. Those need a live eval run.
-- The response cache, rate limiter, and dashboard metrics live in memory in
+- The response cache and the dashboard's This server tab live in memory in
   one server process. On a host with many instances, or after a restart, they
-  are separate or empty. Production needs a shared store (Redis or KV).
+  are separate or empty. A shared cache needs a shared store (Redis or KV).
+- The rate limit uses a fixed one-minute window, so a visitor can send up to
+  twice the limit across the end of one window and the start of the next.
+  While the database does not answer, each server counts on its own.
 - The rate limit trusts the `x-forwarded-for` header. Use it only behind a
   proxy that overwrites that header. With no proxy, a client can send a new
   value on each request and never reach the limit.

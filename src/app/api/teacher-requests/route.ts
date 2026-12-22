@@ -4,7 +4,7 @@ import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { resolveIdentity } from '@/lib/identity';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   submitTeacherRequest,
@@ -25,7 +25,11 @@ const bodySchema = z
 
 // Each request is a paid review. A person asks far fewer than this.
 const REQUESTS_PER_MINUTE = 5;
-const limiter = new RateLimiter(REQUESTS_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter(
+  'teacher-request',
+  REQUESTS_PER_MINUTE,
+  60_000,
+);
 
 /**
  * "Request a teacher" on /learn. Signed-in learners only. Answers with the
@@ -35,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request) || !isJson(request)) {
     return Response.json({ error: 'Request refused.' }, { status: 403 });
   }
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many requests. Try again in a minute.' },
