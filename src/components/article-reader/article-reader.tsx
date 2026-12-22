@@ -22,6 +22,7 @@ import type { Article } from '@/content/articles';
 import type { ArticleRequest } from '@/lib/ai/client';
 import type { AiOutcome } from '@/lib/ai/types';
 import { shortText } from '@/lib/short-text';
+import { narrationOf } from '@/lib/sources/audio';
 import { MAX_QUESTION_CHARS } from '@/lib/sources/limits';
 
 import { AnswerActions } from './answer-actions';
@@ -94,6 +95,7 @@ function Note({ children }: { children: ReactNode }): ReactNode {
 
 export function ArticleReader({
   article,
+  textShare = 1,
   history = [],
   notice,
   crumb = { href: '/demo', label: 'Help articles' },
@@ -103,6 +105,11 @@ export function ArticleReader({
   turnstileSiteKey,
 }: {
   article: Article;
+  /**
+   * How much of the source's text the article holds, 0 to 1 (0: not known).
+   * It places the highlight while the page's own recording plays.
+   */
+  textShare?: number;
   /** Saved questions and answers of a session, oldest first. */
   history?: ReaderTurn[];
   /** Shown under the title, e.g. where a visitor's page came from. */
@@ -458,8 +465,14 @@ export function ArticleReader({
             </p>
           )}
           <ArticleAudio
-            {...(article.audio !== undefined ? { src: article.audio } : {})}
+            {...(article.audio !== undefined
+              ? {
+                  src: article.audio,
+                  narration: narrationOf(article.audio, article),
+                }
+              : {})}
             paragraphs={article.paragraphs}
+            textShare={textShare}
             onReading={setReading}
           />
           {notice}

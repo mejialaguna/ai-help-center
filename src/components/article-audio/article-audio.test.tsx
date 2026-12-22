@@ -8,7 +8,13 @@ import {
 import userEvent from '@testing-library/user-event';
 
 import { ArticleAudio } from './article-audio';
-import { chunkEnd, listVoices, pickVoice, toWords } from './player';
+import {
+  chunkEnd,
+  listVoices,
+  paragraphAtTime,
+  pickVoice,
+  toWords,
+} from './player';
 import { PLACE_TTL, PLACES_KEY, placeKey, savePlace } from './place';
 
 /** A browser voice, as speechSynthesis.getVoices() lists it. */
@@ -96,6 +102,57 @@ describe('chunkEnd', () => {
   it('cuts a long sentence after its last comma, not mid-phrase', () => {
     const long = `${'word '.repeat(11)}pause, ${'word '.repeat(30)}end.`;
     expect(chunkEnd(toWords(long), 0)).toBe(12);
+  });
+});
+
+describe('paragraphAtTime', () => {
+  const plain = { intro: [], skipsFirst: false };
+  // With 10 characters of pause each: 100, 60 and 40 of 200, in 10 seconds.
+  const paragraphs = ['a'.repeat(90), 'b'.repeat(50), 'c'.repeat(30)];
+
+  it('gives each paragraph its share of the time, with the pause after it', () => {
+    expect(paragraphAtTime(paragraphs, 0, 10, plain)).toBe(0);
+    expect(paragraphAtTime(paragraphs, 4.9, 10, plain)).toBe(0);
+    expect(paragraphAtTime(paragraphs, 5.1, 10, plain)).toBe(1);
+    expect(paragraphAtTime(paragraphs, 7.9, 10, plain)).toBe(1);
+    expect(paragraphAtTime(paragraphs, 8.1, 10, plain)).toBe(2);
+    expect(paragraphAtTime(paragraphs, 10, 10, plain)).toBeNull();
+  });
+
+  it('waits while the voice reads the headline and the writer', () => {
+    // 60 and 40 characters of intro: 100 of 300, in 15 seconds.
+    const narration = {
+      intro: ['t'.repeat(50), 'w'.repeat(30)],
+      skipsFirst: false,
+    };
+    expect(paragraphAtTime(paragraphs, 0, 15, narration)).toBeNull();
+    expect(paragraphAtTime(paragraphs, 4.9, 15, narration)).toBeNull();
+    expect(paragraphAtTime(paragraphs, 5.1, 15, narration)).toBe(0);
+    expect(paragraphAtTime(paragraphs, 10.1, 15, narration)).toBe(1);
+  });
+
+  it('gives no time to a subheader the voice does not read', () => {
+    // 60 and 40 of 100, in 5 seconds.
+    const narration = { intro: [], skipsFirst: true };
+    expect(paragraphAtTime(paragraphs, 0, 5, narration)).toBe(1);
+    expect(paragraphAtTime(paragraphs, 2.9, 5, narration)).toBe(1);
+    expect(paragraphAtTime(paragraphs, 3.1, 5, narration)).toBe(2);
+  });
+
+  it('stops at the end of the kept text, when the recording reads more', () => {
+    // Half of the text is here: the same places, in a recording twice as long.
+    expect(paragraphAtTime(paragraphs, 5.1, 20, plain, 0.5)).toBe(1);
+    expect(paragraphAtTime(paragraphs, 9.9, 20, plain, 0.5)).toBe(2);
+    expect(paragraphAtTime(paragraphs, 10.1, 20, plain, 0.5)).toBeNull();
+  });
+
+  it('makes no guess without a length, or for a recording of something else', () => {
+    expect(paragraphAtTime(paragraphs, 1, 0, plain)).toBeNull();
+    expect(paragraphAtTime(paragraphs, 1, 10, plain, 0)).toBeNull();
+    // Too long and too short for 200 characters.
+    expect(paragraphAtTime(paragraphs, 1, 1800, plain)).toBeNull();
+    expect(paragraphAtTime(paragraphs, 1, 5, plain)).toBeNull();
+    expect(paragraphAtTime([], 5, 20, plain)).toBeNull();
   });
 });
 
@@ -312,6 +369,46 @@ describe('ArticleAudio with the page audio', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Couldn’t play the recording. Press Listen to try again.',
     );
+  });
+
+  it('says about which paragraph the recording is on, also while paused', async () => {
+    const onReading = jest.fn();
+    render(
+      <ArticleAudio
+        src='https://cdn.example.com/story.mp3'
+        // With the pauses: 20 of intro, 120 and 60 of 200, in 10 seconds.
+        narration={{ intro: ['A headline'], skipsFirst: false }}
+        paragraphs={['a'.repeat(110), 'b'.repeat(50)]}
+        onReading={onReading}
+      />,
+    );
+    const audio = screen.getByLabelText('Article audio');
+    let paused = true;
+    Object.defineProperties(audio, {
+      duration: { value: 10, configurable: true },
+      paused: { get: () => paused, configurable: true },
+    });
+    const at = (seconds: number): void => {
+      (audio as HTMLAudioElement).currentTime = seconds;
+      fireEvent.timeUpdate(audio);
+    };
+    await userEvent.click(screen.getByRole('button', LISTEN));
+    paused = false;
+    fireEvent.loadedMetadata(audio);
+    expect(onReading).toHaveBeenLastCalledWith(null);
+    at(1.1);
+    expect(onReading).toHaveBeenLastCalledWith(0);
+    at(6.9);
+    expect(onReading).toHaveBeenLastCalledWith(0);
+    at(7.1);
+    expect(onReading).toHaveBeenLastCalledWith(1);
+    paused = true;
+    fireEvent.pause(audio);
+    expect(onReading).toHaveBeenLastCalledWith(1);
+
+    Object.defineProperty(audio, 'ended', { value: true, configurable: true });
+    fireEvent.ended(audio);
+    expect(onReading).toHaveBeenLastCalledWith(null);
   });
 
   it("falls back to the browser's voice when the recording fails", async () => {

@@ -460,6 +460,51 @@ describe('ArticleReader', () => {
     expect(screen.getByLabelText('Article audio')).toBeInTheDocument();
   });
 
+  it('lights no paragraph while a recording reads the headline, then skips the subheader', async () => {
+    const media = HTMLMediaElement.prototype;
+    const spies = [
+      jest.spyOn(media, 'play').mockResolvedValue(undefined),
+      jest.spyOn(media, 'pause').mockReturnValue(undefined),
+      jest.spyOn(media, 'load').mockReturnValue(undefined),
+    ];
+    const { unmount } = render(
+      <ArticleReader
+        article={{
+          ...article,
+          // With the pauses: 50 of headline, no time for the subheader, 150
+          // of story. 200 characters in 10 seconds.
+          title: 'T'.repeat(40),
+          paragraphs: ['A subheader.', 'a'.repeat(140)],
+          audio: 'https://media.inquirer.com/story.mp3',
+        }}
+      />,
+    );
+    const audio = screen.getByLabelText<HTMLAudioElement>('Article audio');
+    Object.defineProperties(audio, {
+      duration: { value: 10 },
+      paused: { value: false },
+    });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Listen to this article' }),
+    );
+    fireEvent.loadedMetadata(audio);
+    const [subheader, story] = [1, 2].map((n) =>
+      screen.getByRole('listitem', { name: `Paragraph ${n}` }),
+    );
+    const at = (seconds: number): void => {
+      audio.currentTime = seconds;
+      fireEvent.timeUpdate(audio);
+    };
+    at(2.4);
+    expect(subheader).toHaveAttribute('data-reading', 'false');
+    expect(story).toHaveAttribute('data-reading', 'false');
+    at(2.6);
+    expect(subheader).toHaveAttribute('data-reading', 'false');
+    expect(story).toHaveAttribute('data-reading', 'true');
+    unmount();
+    spies.forEach((spy) => spy.mockRestore());
+  });
+
   it('tells the reader when the answer is a fallback', async () => {
     respondWith([
       {

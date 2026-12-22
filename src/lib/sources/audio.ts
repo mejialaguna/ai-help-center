@@ -74,6 +74,44 @@ export function siteOf(host: string): string {
   return labels.slice(-keep).join('.');
 }
 
+/** How a recording differs from the article's paragraphs. */
+export interface Narration {
+  /** What the voice reads before the first paragraph, piece by piece. */
+  intro: string[];
+  /** The first paragraph is the page's subheader, which it does not read. */
+  skipsFirst: boolean;
+}
+
+/** "HARRISBURG, Pa. — ": how a story's own first paragraph can start. */
+const DATELINE = /^[A-Z][A-Z .'’-]*[A-Z]\b[^—]{0,30} — /;
+
+/**
+ * What is known about a site's recordings. The Inquirer's computer voice
+ * reads the headline and a line with the writer's name, then the story
+ * without its subheader (heard on 7 stories, 2026-12-22). The subheader is
+ * the first paragraph, unless Defuddle left it out: then a dateline can show
+ * that the story starts there. Another site: the paragraphs and no more.
+ */
+export function narrationOf(
+  audioUrl: string,
+  article: { title: string; author?: string; paragraphs: readonly string[] },
+): Narration {
+  if (siteOf(new URL(audioUrl).hostname) !== 'inquirer.com') {
+    return { intro: [], skipsFirst: false };
+  }
+  return {
+    intro: [
+      article.title,
+      ...(article.author !== undefined
+        ? [
+            `This article is by ${article.author} and read by an automated voice.`,
+          ]
+        : []),
+    ],
+    skipsFirst: !DATELINE.test(article.paragraphs[0] ?? ''),
+  };
+}
+
 /** True when the page shows a player for its own article. */
 export function hasNarrationControl(document: Document): boolean {
   for (const audio of document.querySelectorAll('audio')) {
