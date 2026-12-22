@@ -806,16 +806,16 @@ and the setup steps. In short:
   strict allow list, and the action gives Claude no tool to approve.
 
 The review workflow runs on pull requests (PR #19 got two reviews). The
-implement workflow has not run yet.
+implement workflow has done one task (issue #26, merged as PR #27); the
+numbers are in [docs/ai-workflow.md](docs/ai-workflow.md#results).
 
 ## Limits
 
 - **The live eval runs only by hand.** The Claude column above is from one
   live run on 2026-12-18. Nothing runs it again after a change. The Jev
   request and the teacher review and build requests have no eval cases yet.
-- **The implement workflow has not run.** It follows the documented inputs
-  of `anthropics/claude-code-action@v1`. No run has proved it. The review
-  workflow has run on pull requests.
+- **The implement workflow has done one small task.** That shows the setup
+  works. It does not show how it does on a larger or less clear task.
 - **CI runs the evals on the mock provider only.** That guards the graders,
   the cases, and the `runAi` pipeline. It cannot see a change to the prompts
   or to the Claude request. Those need a live eval run.
