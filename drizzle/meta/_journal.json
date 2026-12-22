@@ -127,6 +127,13 @@
       "when": 1797966664170,
       "tag": "0017_upload_caps",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797974965859,
+      "tag": "0018_text_limits",
+      "breakpoints": true
     }
   ]
 }

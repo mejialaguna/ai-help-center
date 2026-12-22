@@ -2,8 +2,7 @@ import type { ReactNode } from 'react';
 
 import { FIELD, LABEL } from '@/components/modal';
 import {
-  MAX_DOCUMENT_CHARS,
-  MAX_FILE_BYTES,
+  defaultUploadLimits,
   UPLOAD_CEILING_BYTES,
   UPLOAD_CEILING_CHARS,
   UPLOAD_FLOOR_CHARS,
@@ -34,16 +33,17 @@ function inMb(bytes: number): string {
   return String(Math.round((bytes / MB) * 10) / 10);
 }
 
-const DEFAULTS = {
-  size: inMb(MAX_FILE_BYTES),
-  chars: String(MAX_DOCUMENT_CHARS),
-};
+type Role = 'user' | 'admin';
 
-export function draftOf(cap: UploadCap): UploadCapDraft {
+/** The cap as saved, and whose it is: an admin has a higher default. */
+type SavedCap = UploadCap & { role: Role };
+
+export function draftOf(saved: SavedCap): UploadCapDraft {
+  const { maxBytes, maxChars } = defaultUploadLimits(saved.role);
   return {
-    capped: cap.uploadCapped,
-    size: inMb(cap.uploadMaxBytes ?? MAX_FILE_BYTES),
-    chars: String(cap.uploadMaxChars ?? MAX_DOCUMENT_CHARS),
+    capped: saved.uploadCapped,
+    size: inMb(saved.uploadMaxBytes ?? maxBytes),
+    chars: String(saved.uploadMaxChars ?? maxChars),
   };
 }
 
@@ -58,7 +58,7 @@ function count(value: number): string {
  */
 export function capFrom(
   draft: UploadCapDraft,
-  saved: UploadCap,
+  saved: SavedCap,
 ): { cap: UploadCap } | { problem: string; field: UploadCapField } {
   if (!draft.capped) {
     return {
@@ -89,11 +89,12 @@ export function capFrom(
     };
   }
   const bytes = Math.round(size * MB);
+  const standard = defaultUploadLimits(saved.role);
   return {
     cap: {
       uploadCapped: true,
-      uploadMaxBytes: bytes === MAX_FILE_BYTES ? null : bytes,
-      uploadMaxChars: chars === MAX_DOCUMENT_CHARS ? null : chars,
+      uploadMaxBytes: bytes === standard.maxBytes ? null : bytes,
+      uploadMaxChars: chars === standard.maxChars ? null : chars,
     },
   };
 }
@@ -111,11 +112,13 @@ export function sameCap(a: UploadCap, b: UploadCap): boolean {
  * largest file and the most characters. Off means no cap for this user.
  */
 export function UploadCapFields({
+  role,
   draft,
   onChange,
   invalid,
   errorId,
 }: {
+  role: Role;
   draft: UploadCapDraft;
   onChange: (draft: UploadCapDraft) => void;
   /** The field the last save refused. */
@@ -126,7 +129,9 @@ export function UploadCapFields({
   const { capped, size, chars } = draft;
   const describedBy = (field: UploadCapField): string =>
     invalid === field ? `${errorId} manage-upload-help` : 'manage-upload-help';
-  const isDefault = size === DEFAULTS.size && chars === DEFAULTS.chars;
+  const { maxBytes, maxChars } = defaultUploadLimits(role);
+  const standard = { size: inMb(maxBytes), chars: String(maxChars) };
+  const isDefault = size === standard.size && chars === standard.chars;
   return (
     <div
       role='group'
@@ -210,15 +215,18 @@ export function UploadCapFields({
         className='mt-3 text-sm leading-[1.65] text-[#53515d]'
       >
         {capped
-          ? `The default is ${DEFAULTS.size} MB and ${count(MAX_DOCUMENT_CHARS)} characters. A new cap applies from their next upload.`
+          ? `The default is ${standard.size} MB and ${count(maxChars)} characters. A new cap applies from the next upload.`
           : `Only the site’s safety limits stay: ${MAX_MB} MB and ${count(UPLOAD_CEILING_CHARS)} characters a file.`}{' '}
-        A longer text costs more of their daily allowance with each question.
+        The character limit is for pasted text too.{' '}
+        {role === 'admin'
+          ? 'A longer text costs the site more with each question.'
+          : 'A longer text costs more of their daily allowance with each question.'}
       </p>
       {capped && !isDefault && (
         <button
           type='button'
           onClick={() => {
-            onChange({ ...draft, ...DEFAULTS });
+            onChange({ ...draft, ...standard });
             // This button goes away: keep focus in the group.
             document.getElementById(UPLOAD_CAP_IDS.size)?.focus();
           }}

@@ -82,6 +82,30 @@ describe('ArticleReader', () => {
     expect(box).toHaveAccessibleDescription('296 characters left');
   });
 
+  it('counts against this person’s own limit', async () => {
+    const before = global.fetch;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 2500, subject: 1, followup: 2 },
+        }),
+    });
+    try {
+      render(<ArticleReader article={article} />);
+      expect(
+        await screen.findByText('2,500 characters left'),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByLabelText('Ask a question about this article'),
+      ).toHaveAttribute('maxLength', '2500');
+    } finally {
+      global.fetch = before;
+    }
+  });
+
   it('shows the question count in red when 50 or fewer are left', () => {
     render(<ArticleReader article={article} />);
     fireEvent.change(

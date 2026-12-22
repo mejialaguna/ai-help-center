@@ -14,7 +14,11 @@ import {
 } from '@/components/file-picker';
 import { Icon } from '@/components/icons';
 import { GENERAL } from '@/lib/ai/teachers';
-import { fileProblem, MAX_FILE_BYTES } from '@/lib/sources/limits';
+import {
+  fileProblem,
+  MAX_FILE_BYTES,
+  MAX_SUBJECT_CHARS,
+} from '@/lib/sources/limits';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
 
 import { RequestTeacher } from './request-teacher';
@@ -23,17 +27,12 @@ import { TeacherSuggestion } from './teacher-suggestion';
 
 import type { MyTeacherRequest } from './request-teacher';
 
-/**
- * The same limit as MAX_SUBJECT_CHARS in src/lib/sources/sessions.ts. That
- * module is server code, so a client component cannot import it.
- */
-const MAX_SUBJECT_CHARS = 1000;
-
 export function StartLessonForm({
   teachers,
   requests = [],
   demoMode = false,
   maxFileBytes = MAX_FILE_BYTES,
+  maxSubjectChars = MAX_SUBJECT_CHARS,
 }: {
   /** The teachers a learner can pick, in order. */
   teachers: TeacherCard[];
@@ -43,6 +42,8 @@ export function StartLessonForm({
   demoMode?: boolean;
   /** The largest file this learner can upload. */
   maxFileBytes?: number;
+  /** The longest subject this learner can type. */
+  maxSubjectChars?: number;
 }): ReactNode {
   const router = useRouter();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -74,7 +75,7 @@ export function StartLessonForm({
     }
   }
   const drop = useFileDrop(takeFile, busy);
-  const left = MAX_SUBJECT_CHARS - subject.length;
+  const left = maxSubjectChars - subject.length;
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -173,7 +174,7 @@ export function StartLessonForm({
             }}
             required={!file}
             minLength={file ? undefined : 2}
-            maxLength={MAX_SUBJECT_CHARS}
+            maxLength={maxSubjectChars}
             rows={2}
             aria-describedby='lesson-subject-count lesson-file-tip lesson-starters'
             placeholder={

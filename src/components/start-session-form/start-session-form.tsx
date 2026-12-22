@@ -45,9 +45,12 @@ const TEXT_BUTTON =
  */
 export function StartSessionForm({
   maxFileBytes = MAX_FILE_BYTES,
+  maxTextChars = MAX_DOCUMENT_CHARS,
 }: {
   /** The largest file this person can upload. */
   maxFileBytes?: number | undefined;
+  /** The most characters of their pasted text the AI reads. */
+  maxTextChars?: number | undefined;
 }): ReactNode {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('url');
@@ -356,7 +359,7 @@ export function StartSessionForm({
                   id='source-text-count'
                   className='text-sm text-dim tabular-nums max-[380px]:text-[0.8125rem]'
                 >
-                  {count(text.length)} / {count(MAX_DOCUMENT_CHARS)}
+                  {count(text.length)} / {count(maxTextChars)}
                 </span>
               </div>
               <textarea
@@ -388,15 +391,15 @@ export function StartSessionForm({
               >
                 A blank line starts a new paragraph.
               </p>
-              {text.length > MAX_DOCUMENT_CHARS && (
+              {text.length > maxTextChars && (
                 <p
                   role='status'
                   className='mt-3 border-l-[3px] border-rose pl-3 text-sm leading-[1.55] text-[#53515d]'
                 >
-                  This text is longer than the {count(MAX_DOCUMENT_CHARS)}
+                  This text is longer than the {count(maxTextChars)}
                   -character limit. The AI reads only about the first{' '}
-                  {count(MAX_DOCUMENT_CHARS)} characters. To use a later part,
-                  paste only that part.
+                  {count(maxTextChars)} characters. To use a later part, paste
+                  only that part.
                 </p>
               )}
               <div className='mt-3.5 flex items-center justify-between gap-3.5'>

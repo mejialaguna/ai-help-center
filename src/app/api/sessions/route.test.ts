@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { eq } from 'drizzle-orm';
 
+import { setTextCap, setUploadCap } from '@/lib/admin';
 import { getDb } from '@/lib/db/client';
 import { helpSessions, usageDaily } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
@@ -288,6 +289,62 @@ describe('POST /api/sessions', () => {
     expect(limits?.pageCut).toBe(false);
   });
 
+  it('cuts pasted text at this person’s own character limit', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'pastecap@example.com');
+    const admin = await makeUser(db, 'pasteboss@example.com', 'admin');
+    const paragraph = 'Refunds go back to the card that paid. '
+      .repeat(25)
+      .trim();
+    const paste = (length: number): string =>
+      Array.from({ length: Math.ceil(length / 976) }, () => paragraph)
+        .join('\n\n')
+        .slice(0, length)
+        .trim();
+    const kept = async (
+      text: string,
+      userId: string,
+      header: string,
+    ): Promise<{ partial: boolean; chars: number }> => {
+      const response = await post({ type: 'text', text }, { cookie: header });
+      expect(response.status).toBe(201);
+      const { slug, partial } = (await response.json()) as {
+        slug: string;
+        partial: boolean;
+      };
+      const session = await getSession(db, slug, { kind: 'user', userId });
+      return { partial, chars: session?.limits.keptChars ?? 0 };
+    };
+
+    await setUploadCap(db, user.id, {
+      uploadCapped: true,
+      uploadMaxBytes: null,
+      uploadMaxChars: 5000,
+    });
+    const lowered = await kept(paste(10_000), user.id, cookie);
+    expect(lowered.partial).toBe(true);
+    expect(lowered.chars).toBeLessThanOrEqual(5000);
+    expect(lowered.chars).toBeGreaterThan(3500);
+
+    await setUploadCap(db, user.id, {
+      uploadCapped: true,
+      uploadMaxBytes: null,
+      uploadMaxChars: 50_000,
+    });
+    const long = paste(45_000);
+    expect(await kept(long, user.id, cookie)).toEqual({
+      partial: false,
+      chars: long.length,
+    });
+
+    // An admin with nothing set has the site's safety limit, 500,000. Text
+    // past it is still accepted and cut, with a warning on the page.
+    const most = await kept(paste(550_000), admin.user.id, admin.cookie);
+    expect(most.partial).toBe(true);
+    expect(most.chars).toBeLessThanOrEqual(500_000);
+    expect(most.chars).toBeGreaterThan(498_000);
+  });
+
   it('refuses text that is too short', async () => {
     const response = await post({ type: 'text', text: 'Too short.' });
     expect(response.status).toBe(400);
@@ -296,7 +353,7 @@ describe('POST /api/sessions', () => {
   it('refuses a body that is too large before it parses it', async () => {
     const response = await post(
       { type: 'text', text: TEXT },
-      { 'content-length': String(2 * 1024 * 1024) },
+      { 'content-length': String(3 * 1024 * 1024 + 1) },
     );
     expect(response.status).toBe(413);
   });
@@ -424,12 +481,38 @@ describe('POST /api/sessions', () => {
     expect(longest.status).toBe(201);
 
     const empty = await post({ type: 'lesson', subject: ' ' });
-    const tooLong = await post({
-      type: 'lesson',
-      subject: 'x'.repeat(1001),
-    });
+    const tooLong = await post(
+      { type: 'lesson', subject: 'x'.repeat(1001) },
+      { cookie },
+    );
     expect(empty.status).toBe(400);
     expect(tooLong.status).toBe(400);
+    expect(await errorOf(tooLong)).toBe(
+      'Your subject can have up to 1,000 characters.',
+    );
+  });
+
+  it('takes a lesson subject up to the learner’s own limit', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'longsubject@example.com');
+    const start = (length: number): Promise<Response> =>
+      post({ type: 'lesson', subject: 'x'.repeat(length) }, { cookie });
+    const only = { questionMaxChars: null, followupMaxChars: null };
+
+    await setTextCap(db, user.id, { ...only, subjectMaxChars: 3000 });
+    const long = await start(3000);
+    expect(long.status).toBe(201);
+    const { slug } = (await long.json()) as { slug: string };
+    const lesson = await getSession(db, slug, {
+      kind: 'user',
+      userId: user.id,
+    });
+    expect(lesson?.article.title).toHaveLength(3000);
+    expect((await start(3001)).status).toBe(400);
+
+    await setTextCap(db, user.id, { ...only, subjectMaxChars: 200 });
+    expect((await start(200)).status).toBe(201);
+    expect((await start(201)).status).toBe(400);
   });
 
   it('takes a lesson from a page that still sends a level, and ignores the level', async () => {

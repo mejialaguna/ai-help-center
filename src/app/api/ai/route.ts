@@ -32,23 +32,18 @@ import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import type { Identity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
-import { MAX_FOLLOWUP_CHARS, MAX_QUESTION_CHARS } from '@/lib/sources/limits';
-import {
-  addTurn,
-  listTurns,
-  MAX_SUBJECT_CHARS,
-  SESSION_SLUG,
-} from '@/lib/sources/sessions';
+import { TEXT_CEILING_CHARS, textLimitsOf } from '@/lib/sources/limits';
+import { addTurn, listTurns, SESSION_SLUG } from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
 import { getTeacherProfile } from '@/lib/teachers/store';
 import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { addSpend, utcDay } from '@/lib/usage';
 
-// The length limits bound cost and the room for prompt tricks. A lesson's
-// follow-up gets more room than a question about an article.
-const question = z.string().trim().min(3).max(MAX_QUESTION_CHARS);
-const followupQuestion = z.string().trim().min(3).max(MAX_FOLLOWUP_CHARS);
+// The length limits bound cost and the room for prompt tricks. This is the
+// most any person's own limit can be; `admit` checks theirs, once it is known
+// who asks.
+const question = z.string().trim().min(3).max(TEXT_CEILING_CHARS);
 
 const bodySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('summary'), slug: z.string().max(80) }),
@@ -66,7 +61,7 @@ const bodySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('followup'),
     slug: z.string().max(80),
-    question: followupQuestion,
+    question,
     teacher: z.string().max(40).optional(),
   }),
 ]);
@@ -187,7 +182,8 @@ async function prepareLesson(
     (turn) =>
       turn.kind === 'lesson' && !turn.fallback && turn.status !== 'truncated',
   );
-  const subject = document.session.article.title.slice(0, MAX_SUBJECT_CHARS);
+  // As saved: the learner's own limit was checked when the lesson was made.
+  const subject = document.session.article.title.slice(0, TEXT_CEILING_CHARS);
   // The text of a file the learner attached, kept as the lesson's
   // paragraphs. Every request of the lesson sends it.
   const paragraphs = document.session.article.paragraphs;
@@ -329,6 +325,22 @@ async function admit(
   const headers = new Headers();
   for (const cookie of setCookies) {
     headers.append('Set-Cookie', cookie);
+  }
+  if (body.kind === 'ask' || body.kind === 'followup') {
+    const limits = textLimitsOf(
+      identity.kind === 'user' ? identity.user : null,
+    );
+    const most = body.kind === 'ask' ? limits.question : limits.followup;
+    if (body.question.length > most) {
+      return {
+        found: false,
+        refusal: {
+          status: 400,
+          message: `Your question can have up to ${most.toLocaleString('en-US')} characters.`,
+        },
+        headers,
+      };
+    }
   }
   const document = await findDocument(db, body.slug, ownerOf(identity));
   if (!document) {

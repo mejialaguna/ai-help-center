@@ -6,6 +6,7 @@ import {
   MAX_DAILY_BUDGET_USD,
   setDailyBudget,
   setSeatActive,
+  setTextCap,
   setUploadCap,
 } from '@/lib/admin';
 import type { SeatChangeResult } from '@/lib/admin';
@@ -15,6 +16,8 @@ import type { Db } from '@/lib/db/client';
 import { logEvent } from '@/lib/events';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
+  TEXT_CEILING_CHARS,
+  TEXT_FLOOR_CHARS,
   UPLOAD_CEILING_BYTES,
   UPLOAD_CEILING_CHARS,
   UPLOAD_FLOOR_BYTES,
@@ -26,8 +29,16 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+const textChars = z
+  .number()
+  .int()
+  .min(TEXT_FLOOR_CHARS)
+  .max(TEXT_CEILING_CHARS)
+  .nullable();
+
 // One change per request: the seat, the daily AI allowance (null goes back to
-// the default), or the file upload cap (a null size is the default).
+// the default), the file upload cap (a null size is the default), or the text
+// limits (null is the default).
 const patchSchema = z.union([
   z.object({ active: z.boolean() }).strict(),
   z
@@ -57,6 +68,17 @@ const patchSchema = z.union([
             .min(UPLOAD_FLOOR_CHARS)
             .max(UPLOAD_CEILING_CHARS)
             .nullable(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      textCap: z
+        .object({
+          questionMaxChars: textChars,
+          subjectMaxChars: textChars,
+          followupMaxChars: textChars,
         })
         .strict(),
     })
@@ -112,7 +134,7 @@ function answer(result: SeatChangeResult, body: object): Response {
     return Response.json(
       {
         error:
-          'Admin accounts cannot be deactivated or deleted, and have no AI allowance or upload cap to set.',
+          'Admin accounts cannot be deactivated or deleted, and have no AI allowance to set.',
       },
       { status: 409 },
     );
@@ -121,8 +143,9 @@ function answer(result: SeatChangeResult, body: object): Response {
 }
 
 /**
- * Activates or deactivates a user's seat, or sets their daily AI allowance or
- * their file upload cap. Admins only.
+ * Activates or deactivates a user's seat, or sets their daily AI allowance,
+ * their file upload cap or their text limits. Admins only. On an admin
+ * account only the last two can change.
  */
 export async function PATCH(
   request: Request,
@@ -170,6 +193,24 @@ export async function PATCH(
         },
       });
       return answer(result, { uploadCap });
+    });
+  }
+  if ('textCap' in change) {
+    const { textCap } = change;
+    return asAdmin(request, context, async (db, admin, id) => {
+      const result = await setTextCap(db, id, textCap);
+      await logEvent(db, {
+        type: 'admin.user',
+        status: result === 'ok' ? 'ok' : 'failed',
+        actor: `user:${admin.id}`,
+        detail: {
+          userId: id,
+          action: 'text_cap',
+          ...textCap,
+          ...(result === 'ok' ? {} : { reason: result }),
+        },
+      });
+      return answer(result, { textCap });
     });
   }
   const { active } = change;

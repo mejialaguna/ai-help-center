@@ -60,6 +60,11 @@ export const users = pgTable(
     uploadCapped: boolean('upload_capped').notNull().default(true),
     uploadMaxBytes: integer('upload_max_bytes'),
     uploadMaxChars: integer('upload_max_chars'),
+    // The longest text this user can type in each place, set by an admin
+    // (textLimitsOf in src/lib/sources/limits.ts). Null: the default.
+    questionMaxChars: integer('question_max_chars'),
+    subjectMaxChars: integer('subject_max_chars'),
+    followupMaxChars: integer('followup_max_chars'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

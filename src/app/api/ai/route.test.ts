@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { env } from '@/env';
+import { setTextCap } from '@/lib/admin';
 import { chargePerson } from '@/lib/caps';
 import { getDb } from '@/lib/db/client';
 import {
@@ -464,6 +465,59 @@ describe('POST /api/ai with Learn lessons', () => {
       '10.0.8.10',
     );
     expect(response.status).toBe(400);
+  });
+
+  it('holds each person to their own question limits, each place apart', async () => {
+    const db = await getDb();
+    const { user, cookie } = await makeUser(db, 'ownlimits@example.com');
+    await setTextCap(db, user.id, {
+      questionMaxChars: 500,
+      subjectMaxChars: null,
+      followupMaxChars: 2000,
+    });
+    const send = (body: object, ip: string): Promise<Response> =>
+      POST(
+        new Request('http://localhost/api/ai', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            origin: 'http://localhost',
+            'x-forwarded-for': ip,
+            cookie,
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const ask = (length: number): Promise<Response> =>
+      send(
+        { kind: 'ask', slug: 'team-roles', question: 'x'.repeat(length) },
+        '10.0.8.40',
+      );
+    const asked = await ask(500);
+    expect(asked.status).toBe(200);
+    await readEvents(asked);
+    const refused = await ask(501);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toBe(
+      'Your question can have up to 500 characters.',
+    );
+
+    const lesson = await createLesson(
+      db,
+      { kind: 'user', userId: user.id },
+      'Tides',
+    );
+    const slug = lesson.article.slug;
+    await readEvents(await send({ kind: 'lesson', slug }, '10.0.8.41'));
+    const follow = (length: number): Promise<Response> =>
+      send(
+        { kind: 'followup', slug, question: 'y'.repeat(length) },
+        '10.0.8.41',
+      );
+    const answered = await follow(2000);
+    expect(answered.status).toBe(200);
+    await readEvents(answered);
+    expect((await follow(2001)).status).toBe(400);
   });
 
   it('drops a General AI answer when another tab switched the teacher, and says so', async () => {

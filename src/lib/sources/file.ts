@@ -4,7 +4,6 @@ import { limitParagraphs } from './extract';
 import {
   MAX_DOCUMENT_CHARS,
   MAX_FILE_NAME_CHARS,
-  MAX_PASTE_CHARS,
   MAX_PDF_PAGES,
   MAX_PDF_PAGES_RAISED,
 } from './limits';
@@ -22,6 +21,8 @@ export interface UploadedFile {
   bytes: Uint8Array;
 }
 
+/** Where reading a PDF stops, for everyone whose own cap is not higher. */
+const PDF_READ_CHARS = 200_000;
 const PDF_TIMEOUT_MS = 15_000;
 /** For a user whose character cap is above the default. */
 const PDF_TIMEOUT_RAISED_MS = 60_000;
@@ -173,7 +174,7 @@ export class FileReadError extends Error {
 /**
  * The text of a PDF, cut into paragraphs, of which the first `maxChars`
  * characters are kept. Reads at most MAX_PDF_PAGES pages and stops at
- * MAX_PASTE_CHARS, so a huge file costs bounded time. For a user with a
+ * PDF_READ_CHARS, so a huge file costs bounded time. For a user with a
  * character cap above the default, all three bounds are higher, or the page
  * limit would end the text before their cap does. Only the text is read:
  * nothing is drawn, and the pdf.js build in unpdf has no code path that runs
@@ -186,7 +187,7 @@ export async function extractFromPdf(
 ): Promise<ExtractedDocument & { pageCut: boolean }> {
   const raised = maxChars > MAX_DOCUMENT_CHARS;
   const maxPages = raised ? MAX_PDF_PAGES_RAISED : MAX_PDF_PAGES;
-  const stopAtChars = Math.max(MAX_PASTE_CHARS, maxChars);
+  const stopAtChars = Math.max(PDF_READ_CHARS, maxChars);
   // When the time is up, the open document is closed at once, so a slow PDF
   // does not keep the server busy after the reader got their answer: pdf.js
   // then drops the page it is reading, and the loop stops.

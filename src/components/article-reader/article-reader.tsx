@@ -116,7 +116,9 @@ export function ArticleReader({
   /** Cloudflare Turnstile site key for the account request form. */
   turnstileSiteKey?: string;
 }): ReactNode {
-  const { usage, setUsage } = useUsage();
+  const { usage, setUsage, textLimits } = useUsage();
+  // This person's own limit. Until it is here, the default holds.
+  const maxQuestion = textLimits?.question ?? MAX_QUESTION_CHARS;
   const bookmarks = useBookmarks();
   const [toast, showToast] = useToast();
   const [capOpen, setCapOpen] = useState(false);
@@ -127,7 +129,7 @@ export function ArticleReader({
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
-  const questionLeft = MAX_QUESTION_CHARS - question.length;
+  const questionLeft = maxQuestion - question.length;
   const [highlight, setHighlight] = useState<number | null>(null);
   // The paragraph the browser's voice is reading.
   const [reading, setReading] = useState<number | null>(null);
@@ -733,7 +735,7 @@ export function ArticleReader({
               onChange={(event) => setQuestion(event.target.value)}
               onKeyDown={onKeyDown}
               minLength={3}
-              maxLength={MAX_QUESTION_CHARS}
+              maxLength={maxQuestion}
               required
               aria-describedby='question-count'
               placeholder='Ask about this article…'

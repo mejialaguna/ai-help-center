@@ -5,10 +5,11 @@ export const MAX_DOCUMENT_CHARS = 20_000;
 /** Less than this is not worth a session. */
 export const MIN_DOCUMENT_CHARS = 80;
 /**
- * The most text the paste box sends. Text past MAX_DOCUMENT_CHARS is cut on
- * the server, and the page says so.
+ * The most text the paste box sends. It is above every person's own limit
+ * (`uploadLimitsOf`): the text past that is cut on the server, and the page
+ * says so. The browser's own cut, here, would be silent.
  */
-export const MAX_PASTE_CHARS = 200_000;
+export const MAX_PASTE_CHARS = 600_000;
 
 const MB = 1024 * 1024;
 
@@ -44,11 +45,14 @@ export const UPLOAD_FLOOR_CHARS = 1_000;
 export interface UploadLimits {
   /** The largest file. */
   maxBytes: number;
-  /** The most characters of its text that are kept. */
+  /** The most characters kept of its text, or of a pasted text. */
   maxChars: number;
 }
 
-/** The upload cap an admin set for a user. Null: the default size. */
+/**
+ * The upload cap an admin set for a user or an admin. Null: the default size
+ * for their role (`defaultUploadLimits`).
+ */
 export interface UploadCap {
   /** False: no cap, only the site's safety limits. */
   uploadCapped: boolean;
@@ -56,23 +60,69 @@ export interface UploadCap {
   uploadMaxChars: number | null;
 }
 
-/**
- * The upload limits in force for a user, or for a visitor (null). An admin
- * has the default: nobody can change an admin's cap, so one set before the
- * user became an admin no longer counts.
- */
+/** The limits with nothing set: an admin starts at the site's safety limits. */
+export function defaultUploadLimits(role: 'user' | 'admin'): UploadLimits {
+  return role === 'admin'
+    ? { maxBytes: UPLOAD_CEILING_BYTES, maxChars: UPLOAD_CEILING_CHARS }
+    : { maxBytes: MAX_FILE_BYTES, maxChars: MAX_DOCUMENT_CHARS };
+}
+
+/** The upload limits in force for a user, or for a visitor (null). */
 export function uploadLimitsOf(
   user: (UploadCap & { role: 'user' | 'admin' }) | null,
 ): UploadLimits {
-  if (!user || user.role === 'admin') {
-    return { maxBytes: MAX_FILE_BYTES, maxChars: MAX_DOCUMENT_CHARS };
+  if (!user) {
+    return defaultUploadLimits('user');
   }
   if (!user.uploadCapped) {
     return { maxBytes: UPLOAD_CEILING_BYTES, maxChars: UPLOAD_CEILING_CHARS };
   }
+  const { maxBytes, maxChars } = defaultUploadLimits(user.role);
   return {
-    maxBytes: user.uploadMaxBytes ?? MAX_FILE_BYTES,
-    maxChars: user.uploadMaxChars ?? MAX_DOCUMENT_CHARS,
+    maxBytes: user.uploadMaxBytes ?? maxBytes,
+    maxChars: user.uploadMaxChars ?? maxChars,
+  };
+}
+
+/** The longest question about an article or a session's page, by default. */
+export const MAX_QUESTION_CHARS = 300;
+/**
+ * The longest Learn subject, by default. Room for a detailed question, with a
+ * bound on cost.
+ */
+export const MAX_SUBJECT_CHARS = 1000;
+/** The longest follow-up question on a Learn lesson, by default. */
+export const MAX_FOLLOWUP_CHARS = 1000;
+/**
+ * What an admin can set for the three above. A lesson with no subject is
+ * named for its file, so the smallest is longer than any file name.
+ */
+export const TEXT_FLOOR_CHARS = 150;
+export const TEXT_CEILING_CHARS = 10_000;
+
+/** The longest text a user can type in each place. Null: the default. */
+export interface TextCap {
+  questionMaxChars: number | null;
+  subjectMaxChars: number | null;
+  followupMaxChars: number | null;
+}
+
+/** The longest text one person can type in each place. */
+export interface TextLimits {
+  /** A question about a page: /help/<slug>. */
+  question: number;
+  /** A lesson's subject: /learn. */
+  subject: number;
+  /** A follow-up question on a lesson: /learn/<slug>. */
+  followup: number;
+}
+
+/** The text limits in force for a user or an admin, or a visitor (null). */
+export function textLimitsOf(user: TextCap | null): TextLimits {
+  return {
+    question: user?.questionMaxChars ?? MAX_QUESTION_CHARS,
+    subject: user?.subjectMaxChars ?? MAX_SUBJECT_CHARS,
+    followup: user?.followupMaxChars ?? MAX_FOLLOWUP_CHARS,
   };
 }
 
@@ -88,8 +138,6 @@ export type FileType = (typeof FILE_TYPES)[number];
 export const FILE_ACCEPT = `.pdf,.png,.jpg,.jpeg,.webp,${FILE_TYPES.join(',')}`;
 /** A file name longer than this is cut. */
 export const MAX_FILE_NAME_CHARS = 120;
-/** The longest question about an article or a session's page. */
-export const MAX_QUESTION_CHARS = 300;
 /** Pages read from one PDF. A longer PDF keeps its start. */
 export const MAX_PDF_PAGES = 60;
 /** The same, for a user whose character cap is above the default. */
@@ -142,5 +190,3 @@ export function fileProblem(
     file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name);
   return sizeProblem(file.size, isImage, maxBytes);
 }
-/** The longest follow-up question on a Learn lesson. */
-export const MAX_FOLLOWUP_CHARS = 1000;

@@ -24,17 +24,21 @@ describe('uploadLimitsOf', () => {
     ).toEqual(DEFAULT);
   });
 
-  it('is the default for an admin, whatever was set before', () => {
-    for (const uploadCapped of [true, false]) {
-      expect(
-        uploadLimitsOf({
-          role: 'admin',
-          uploadCapped,
-          uploadMaxBytes: 100 * 1024,
-          uploadMaxChars: 1000,
-        }),
-      ).toEqual(DEFAULT);
-    }
+  it('is the safety limits for an admin, or what was set for them', () => {
+    const admin = {
+      role: 'admin' as const,
+      uploadCapped: true,
+      uploadMaxBytes: null,
+      uploadMaxChars: null,
+    };
+    expect(uploadLimitsOf(admin)).toEqual({
+      maxBytes: UPLOAD_CEILING_BYTES,
+      maxChars: UPLOAD_CEILING_CHARS,
+    });
+    expect(uploadLimitsOf({ ...admin, uploadMaxBytes: MB })).toEqual({
+      maxBytes: MB,
+      maxChars: UPLOAD_CEILING_CHARS,
+    });
   });
 
   it('is what the admin set, each size apart', () => {

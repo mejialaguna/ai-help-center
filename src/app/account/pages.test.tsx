@@ -25,6 +25,9 @@ function user(mustChangePassword: boolean): User {
     uploadCapped: true,
     uploadMaxBytes: null,
     uploadMaxChars: null,
+    questionMaxChars: null,
+    subjectMaxChars: null,
+    followupMaxChars: null,
   };
 }
 

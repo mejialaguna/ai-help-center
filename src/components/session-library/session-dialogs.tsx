@@ -36,11 +36,10 @@ import {
 import type { Kind, LibraryItem } from './library-item';
 
 /**
- * The same limits as MAX_NAME_CHARS and MAX_SUBJECT_CHARS in
- * src/lib/sources/sessions.ts, which is server code.
+ * The same limit as MAX_NAME_CHARS in src/lib/sources/sessions.ts, which is
+ * server code.
  */
 const MAX_NAME_CHARS = 80;
-const MAX_SUBJECT_CHARS = 1000;
 
 type Loaded =
   | { state: 'loading' }
@@ -290,12 +289,15 @@ export function DeleteDialog({
 export function NewSessionDialog({
   canLearn,
   teachers,
+  maxSubjectChars,
   onClose,
 }: {
   /** Lessons are for signed-in accounts; a visitor is not offered one. */
   canLearn: boolean;
   /** The teachers a learner can pick, in order. */
   teachers: TeacherCard[];
+  /** The longest lesson subject this person can type. */
+  maxSubjectChars: number;
   onClose: () => void;
 }): ReactNode {
   const router = useRouter();
@@ -431,7 +433,7 @@ export function NewSessionDialog({
               onChange={(event) => setSubject(event.target.value)}
               required
               minLength={2}
-              maxLength={MAX_SUBJECT_CHARS}
+              maxLength={maxSubjectChars}
               placeholder='How do vaccines work?'
               className={FIELD}
             />

@@ -26,6 +26,10 @@ export interface User {
   uploadCapped: boolean;
   uploadMaxBytes: number | null;
   uploadMaxChars: number | null;
+  /** The longest text they can type in each place: see `textLimitsOf`. */
+  questionMaxChars: number | null;
+  subjectMaxChars: number | null;
+  followupMaxChars: number | null;
 }
 
 export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -47,6 +51,9 @@ const userColumns = {
   uploadCapped: users.uploadCapped,
   uploadMaxBytes: users.uploadMaxBytes,
   uploadMaxChars: users.uploadMaxChars,
+  questionMaxChars: users.questionMaxChars,
+  subjectMaxChars: users.subjectMaxChars,
+  followupMaxChars: users.followupMaxChars,
 };
 
 export async function findUserByEmail(
@@ -235,6 +242,9 @@ export async function verifyCredentials(
     uploadCapped: row.uploadCapped,
     uploadMaxBytes: row.uploadMaxBytes,
     uploadMaxChars: row.uploadMaxChars,
+    questionMaxChars: row.questionMaxChars,
+    subjectMaxChars: row.subjectMaxChars,
+    followupMaxChars: row.followupMaxChars,
   };
 }
 

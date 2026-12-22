@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { UsageInfo } from '@/lib/ai/types';
+import type { TextLimits } from '@/lib/sources/limits';
 
 export interface Account {
   username: string | null;
@@ -27,6 +28,10 @@ interface UsageState {
   user: Account | null;
   /** The largest file this person can upload. Null: not known yet. */
   maxFileBytes: number | null;
+  /** The most characters kept of a text this person brings. Null: not known. */
+  maxTextChars: number | null;
+  /** The longest text they can type in each place. Null: not known yet. */
+  textLimits: TextLimits | null;
   setUsage: (usage: UsageInfo) => void;
   refresh: () => Promise<void>;
 }
@@ -35,6 +40,8 @@ interface UsagePayload {
   usage: UsageInfo;
   user: Account | null;
   maxFileBytes?: number;
+  maxTextChars?: number;
+  textLimits?: TextLimits;
 }
 
 async function loadUsage(): Promise<UsagePayload | null> {
@@ -63,29 +70,35 @@ export function useUsage(): UsageState {
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [user, setUser] = useState<Account | null>(null);
   const [maxFileBytes, setMaxFileBytes] = useState<number | null>(null);
+  const [maxTextChars, setMaxTextChars] = useState<number | null>(null);
+  const [textLimits, setTextLimits] = useState<TextLimits | null>(null);
+
+  const take = useCallback((payload: UsagePayload): void => {
+    setUsage(payload.usage);
+    setUser(payload.user);
+    setMaxFileBytes(payload.maxFileBytes ?? null);
+    setMaxTextChars(payload.maxTextChars ?? null);
+    setTextLimits(payload.textLimits ?? null);
+  }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
     const payload = await fetchUsage();
     if (payload) {
-      setUsage(payload.usage);
-      setUser(payload.user);
-      setMaxFileBytes(payload.maxFileBytes ?? null);
+      take(payload);
     }
-  }, []);
+  }, [take]);
 
   useEffect(() => {
     let active = true;
     void fetchUsage().then((payload) => {
       if (active && payload) {
-        setUsage(payload.usage);
-        setUser(payload.user);
-        setMaxFileBytes(payload.maxFileBytes ?? null);
+        take(payload);
       }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [take]);
 
   useEffect(() => {
     const onChange = (): void => void refresh();
@@ -93,5 +106,13 @@ export function useUsage(): UsageState {
     return () => window.removeEventListener(ACCOUNT_CHANGED_EVENT, onChange);
   }, [refresh]);
 
-  return { usage, user, maxFileBytes, setUsage, refresh };
+  return {
+    usage,
+    user,
+    maxFileBytes,
+    maxTextChars,
+    textLimits,
+    setUsage,
+    refresh,
+  };
 }

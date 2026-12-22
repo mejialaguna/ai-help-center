@@ -4,7 +4,7 @@ import { inspect } from 'node:util';
 
 import { eq, sql } from 'drizzle-orm';
 
-import { setUploadCap } from '@/lib/admin';
+import { setTextCap, setUploadCap } from '@/lib/admin';
 import { cleanupIfDue } from '@/lib/cleanup';
 import { getDb } from '@/lib/db/client';
 import { uploadParts } from '@/lib/db/schema';
@@ -509,18 +509,39 @@ describe('a user’s own cap on a file sent in one request', () => {
 });
 
 describe('GET /api/usage', () => {
-  it('tells the upload form the size this person can send', async () => {
+  it('tells the form the size and the characters this person can send', async () => {
     const db = await getDb();
     const { user, cookie } = await makeUser(db, 'usageuser@example.com');
     const read = async (headers: Record<string, string>): Promise<unknown> => {
       const response = await getUsage(
         new Request('http://localhost/api/usage', { headers }),
       );
-      return ((await response.json()) as { maxFileBytes: unknown })
-        .maxFileBytes;
+      return response.json();
     };
-    expect(await read({})).toBe(4 * MB);
-    await setUploadCap(db, user.id, NO_CAP);
-    expect(await read({ cookie })).toBe(25 * MB);
+    expect(await read({})).toMatchObject({
+      maxFileBytes: 4 * MB,
+      maxTextChars: 20_000,
+      textLimits: { question: 300, subject: 1000, followup: 1000 },
+    });
+    await setTextCap(db, user.id, {
+      questionMaxChars: 400,
+      subjectMaxChars: 500,
+      followupMaxChars: 600,
+    });
+    await setUploadCap(db, user.id, {
+      uploadCapped: true,
+      uploadMaxBytes: 10 * MB,
+      uploadMaxChars: 50_000,
+    });
+    expect(await read({ cookie })).toMatchObject({
+      maxFileBytes: 10 * MB,
+      maxTextChars: 50_000,
+      textLimits: { question: 400, subject: 500, followup: 600 },
+    });
+    const admin = await makeUser(db, 'usageboss@example.com', 'admin');
+    expect(await read({ cookie: admin.cookie })).toMatchObject({
+      maxFileBytes: 25 * MB,
+      maxTextChars: 500_000,
+    });
   });
 });

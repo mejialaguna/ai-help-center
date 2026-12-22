@@ -151,7 +151,9 @@ export function LessonReader({
   /** Cloudflare Turnstile site key for the account request form. */
   turnstileSiteKey?: string;
 }): ReactNode {
-  const { usage, setUsage } = useUsage();
+  const { usage, setUsage, textLimits } = useUsage();
+  // This learner's own limit. Until it is here, the default holds.
+  const maxFollowup = textLimits?.followup ?? MAX_FOLLOWUP_CHARS;
   const [capOpen, setCapOpen] = useState(false);
   const [budgetReached, setBudgetReached] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -160,7 +162,7 @@ export function LessonReader({
   const [outcome, setOutcome] = useState<AiOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
-  const followupLeft = MAX_FOLLOWUP_CHARS - question.length;
+  const followupLeft = maxFollowup - question.length;
   const [turns, setTurns] = useState<LessonTurn[]>(history);
   // Set when the server says the lesson has no questions left, e.g. after
   // another tab used them up.
@@ -723,7 +725,7 @@ export function LessonReader({
                 }
               }}
               minLength={3}
-              maxLength={MAX_FOLLOWUP_CHARS}
+              maxLength={maxFollowup}
               required
               rows={1}
               placeholder='Ask a follow-up question…'

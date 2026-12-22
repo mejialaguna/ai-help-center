@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { randomUUID } from 'node:crypto';
+
 import { eq } from 'drizzle-orm';
 
 import { listUsers } from '@/lib/admin';
@@ -218,7 +220,17 @@ describe('PATCH /api/admin/users/[id] with a file upload cap', () => {
     expect(await findUserBySession(db, other.token)).toMatchObject(none);
   });
 
-  it('refuses a bad size, an admin account, and anyone who is not an admin', async () => {
+  it('sets an admin’s cap too, their own or another admin’s', async () => {
+    const db = await getDb();
+    const own = await makeUser(db, 'capboss3@example.com', 'admin');
+    const other = await makeUser(db, 'capboss4@example.com', 'admin');
+    for (const { user, token } of [own, other]) {
+      expect((await setCap(user.id, cap(), own.cookie)).status).toBe(200);
+      expect(await findUserBySession(db, token)).toMatchObject(cap());
+    }
+  });
+
+  it('refuses a bad size, an unknown account, and anyone who is not an admin', async () => {
     const db = await getDb();
     const { cookie, user: admin } = await makeUser(
       db,
@@ -239,7 +251,8 @@ describe('PATCH /api/admin/users/[id] with a file upload cap', () => {
     ]) {
       expect((await setCap(plain.user.id, bad, cookie)).status).toBe(400);
     }
-    expect((await setCap(admin.id, cap(), cookie)).status).toBe(409);
+    expect((await setCap(randomUUID(), cap(), cookie)).status).toBe(404);
+    expect((await setCap(admin.id, cap(), plain.cookie)).status).toBe(403);
     expect((await setCap(plain.user.id, cap(), plain.cookie)).status).toBe(403);
     expect((await setCap(plain.user.id, cap())).status).toBe(403);
     expect(await findUserBySession(db, plain.token)).toMatchObject({
@@ -247,6 +260,65 @@ describe('PATCH /api/admin/users/[id] with a file upload cap', () => {
       uploadMaxBytes: null,
       uploadMaxChars: null,
     });
+  });
+});
+
+describe('PATCH /api/admin/users/[id] with text limits', () => {
+  const NONE = {
+    questionMaxChars: null,
+    subjectMaxChars: null,
+    followupMaxChars: null,
+  };
+
+  function setText(
+    id: string,
+    textCap: unknown,
+    cookie?: string,
+  ): Promise<Response> {
+    return PATCH(jsonRequest(url(id), { textCap }, cookie ? { cookie } : {}), {
+      params: Promise.resolve({ id }),
+    });
+  }
+
+  it('sets each limit apart, for a user and for an admin', async () => {
+    const db = await getDb();
+    const boss = await makeUser(db, 'textboss@example.com', 'admin');
+    const plain = await makeUser(db, 'textuser@example.com');
+    const other = await makeUser(db, 'textother@example.com');
+    const cap = { ...NONE, questionMaxChars: 500, followupMaxChars: 10_000 };
+    for (const { user, token } of [plain, boss]) {
+      const response = await setText(user.id, cap, boss.cookie);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ textCap: cap });
+      expect(await findUserBySession(db, token)).toMatchObject(cap);
+      expect(
+        (await listUsers(db, '2026-12-22')).find((p) => p.id === user.id),
+      ).toMatchObject(cap);
+    }
+    expect(await findUserBySession(db, other.token)).toMatchObject(NONE);
+
+    expect((await setText(plain.user.id, NONE, boss.cookie)).status).toBe(200);
+    expect(await findUserBySession(db, plain.token)).toMatchObject(NONE);
+  });
+
+  it('refuses a bad number, an unknown account, and anyone who is not an admin', async () => {
+    const db = await getDb();
+    const boss = await makeUser(db, 'textboss2@example.com', 'admin');
+    const plain = await makeUser(db, 'textuser2@example.com');
+    for (const bad of [
+      { ...NONE, questionMaxChars: 149 },
+      { ...NONE, subjectMaxChars: 10_001 },
+      { ...NONE, followupMaxChars: 200.5 },
+      { ...NONE, role: 'admin' },
+      { questionMaxChars: 500 },
+    ]) {
+      expect((await setText(plain.user.id, bad, boss.cookie)).status).toBe(400);
+    }
+    expect((await setText(randomUUID(), NONE, boss.cookie)).status).toBe(404);
+    const cap = { ...NONE, questionMaxChars: 500 };
+    expect((await setText(plain.user.id, cap, plain.cookie)).status).toBe(403);
+    expect((await setText(plain.user.id, cap)).status).toBe(403);
+    expect(await findUserBySession(db, plain.token)).toMatchObject(NONE);
   });
 });
 

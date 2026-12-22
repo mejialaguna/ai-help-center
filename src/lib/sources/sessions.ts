@@ -27,6 +27,8 @@ import {
 import type { Owner } from '@/lib/owner';
 import { listActiveCards } from '@/lib/teachers/store';
 
+import { TEXT_CEILING_CHARS } from './limits';
+
 import type { ExtractedDocument } from './extract';
 import type { UploadedFile } from './file';
 import type { FileType } from './limits';
@@ -128,9 +130,6 @@ export const MAX_SESSIONS: Record<Owner['kind'], number> = {
 export const MAX_NEW_SESSIONS_PER_DAY = 2000;
 
 export const MAX_NAME_CHARS = 80;
-
-/** The longest Learn subject. Room for a detailed question, with a bound on cost. */
-export const MAX_SUBJECT_CHARS = 1000;
 
 export const SESSION_SLUG = /^[a-z0-9-]{1,60}$/;
 
@@ -270,8 +269,12 @@ export async function createLesson(
 ): Promise<HelpSession> {
   const now = options.now ?? new Date();
   // One line, so "black  holes" and "black holes" are the same lesson (and
-  // share a cache entry). Case is kept.
-  const title = subject.trim().replace(/\s+/g, ' ').slice(0, MAX_SUBJECT_CHARS);
+  // share a cache entry). Case is kept. The route has checked the learner's
+  // own limit; this is only the most the site ever keeps.
+  const title = subject
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, TEXT_CEILING_CHARS);
   const [row] = await db
     .insert(helpSessions)
     .values({

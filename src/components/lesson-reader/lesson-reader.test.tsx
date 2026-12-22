@@ -98,6 +98,34 @@ describe('LessonReader', () => {
     );
   });
 
+  it('counts a follow-up against this learner’s own limit', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          usage: null,
+          user: null,
+          textLimits: { question: 1, subject: 2, followup: 2500 },
+        }),
+    });
+    render(
+      <LessonReader
+        slug='volcanoes-abc'
+        subject='Volcanoes'
+        teacher='general'
+        teachers={BUILT_IN_TEACHERS}
+        history={[lessonTurn]}
+      />,
+    );
+    expect(
+      await screen.findByText('2,500 characters left'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Ask a follow-up question')).toHaveAttribute(
+      'maxLength',
+      '2500',
+    );
+  });
+
   it('says the AI teaches from the file, for a lesson made from one', () => {
     const { rerender } = render(
       <LessonReader

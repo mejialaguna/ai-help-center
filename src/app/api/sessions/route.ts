@@ -33,6 +33,8 @@ import {
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
   sizeProblem,
+  TEXT_CEILING_CHARS,
+  textLimitsOf,
   UPLOAD_CEILING_BYTES,
   uploadLimitsOf,
 } from '@/lib/sources/limits';
@@ -44,7 +46,6 @@ import {
   isPartial,
   MAX_NEW_SESSIONS_PER_DAY,
   MAX_SEARCH_CHARS,
-  MAX_SUBJECT_CHARS,
   removeSession,
   saveSessionFile,
   searchSessions,
@@ -61,8 +62,8 @@ const bodySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('url'), url: z.string().trim().min(1).max(2048) }),
   z.object({
     type: z.literal('text'),
-    // Longer text is accepted and cut to MAX_DOCUMENT_CHARS, with a warning
-    // on the page. A browser cut would lose the end with no warning.
+    // Longer text is accepted and cut to this person's own limit, with a
+    // warning on the page. A browser cut would lose the end with no warning.
     text: z.string().trim().min(MIN_DOCUMENT_CHARS).max(MAX_PASTE_CHARS),
   }),
   // A Learn lesson. The AI writes it when its page asks, as a normal AI
@@ -72,13 +73,14 @@ const bodySchema = z.discriminatedUnion('type', [
   // /api/ai.
   z.object({
     type: z.literal('lesson'),
-    subject: z.string().trim().min(2).max(MAX_SUBJECT_CHARS),
+    // The most any learner's own limit can be. Theirs is checked in POST.
+    subject: z.string().trim().min(2).max(TEXT_CEILING_CHARS),
     teacher: z.string().max(40).optional(),
   }),
 ]);
 
 /** Enough for MAX_PASTE_CHARS of any text, with JSON escapes. */
-const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_BODY_BYTES = 3 * 1024 * 1024;
 
 /**
  * An upload is a form (multipart/form-data): a file, `type` ('file' for a
@@ -91,7 +93,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const uploadSchema = z
   .object({
     type: z.enum(['file', 'lesson']),
-    subject: z.string().trim().max(MAX_SUBJECT_CHARS).optional(),
+    subject: z.string().trim().max(TEXT_CEILING_CHARS).optional(),
     teacher: z.string().max(40).optional(),
     upload: z.uuid().optional(),
     name: z.string().max(1000).optional(),
@@ -606,7 +608,7 @@ export async function POST(request: Request): Promise<Response> {
       await log('invalid');
       return error(
         400,
-        `Enter a URL, paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text, or enter a subject of up to ${MAX_SUBJECT_CHARS} characters.`,
+        `Enter a URL, paste between ${MIN_DOCUMENT_CHARS} and ${MAX_PASTE_CHARS.toLocaleString('en-US')} characters of text, or enter a subject of up to ${TEXT_CEILING_CHARS.toLocaleString('en-US')} characters.`,
       );
     }
     body = parsed.data;
@@ -626,19 +628,28 @@ export async function POST(request: Request): Promise<Response> {
 
   // The site-wide daily cap, checked before any page is fetched. Counted
   // first, in one statement, so requests at the same moment cannot all pass.
-  // An upload's owner is looked up once, here: their limits hold for the
-  // file, an image read is paid by them, and the session is saved for them,
-  // so a new visitor's id is made only once.
+  // The owner of an upload or a pasted text is looked up once, here: their
+  // limits hold for it, an image read is paid by them, and the session is
+  // saved for them, so a new visitor's id is made only once.
   let uploaded: { file: UploadedFile; resolved: Resolved } | undefined;
+  let pastedBy: Resolved | undefined;
   try {
     const db = await getDb();
     // Learn is for signed-in accounts. Refused before the count, so a
     // refused lesson uses none of the site's new sessions for the day.
-    if (
-      body.type === 'lesson' &&
-      (await requestOwner(db, request))?.kind !== 'user'
-    ) {
-      return error(401, 'Sign in to start a lesson.');
+    if (body.type === 'lesson') {
+      const { identity } = await resolveIdentity(db, request);
+      if (identity.kind !== 'user') {
+        return error(401, 'Sign in to start a lesson.');
+      }
+      const most = textLimitsOf(identity.user).subject;
+      if (body.subject.length > most) {
+        await log('invalid', { source: 'lesson' }, actorOf(identity));
+        return error(
+          400,
+          `Your subject can have up to ${most.toLocaleString('en-US')} characters.`,
+        );
+      }
     }
     // A teacher a learner cannot pick now (removed or turned off) comes
     // from a page loaded before that change. Checked before the count, so
@@ -666,6 +677,8 @@ export async function POST(request: Request): Promise<Response> {
         return error(file.status, file.message);
       }
       uploaded = { file, resolved };
+    } else if (body.type === 'text') {
+      pastedBy = await resolveIdentity(db, request);
     }
     const today = await increment(db, 'sessions-total', utcDay());
     if (today > MAX_NEW_SESSIONS_PER_DAY) {
@@ -726,7 +739,14 @@ export async function POST(request: Request): Promise<Response> {
         body.type === 'url'
           ? await fromUrl(body.url, request.signal)
           : {
-              document: extractFromText(body.text),
+              document: extractFromText(
+                body.text,
+                uploadLimitsOf(
+                  pastedBy?.identity.kind === 'user'
+                    ? pastedBy.identity.user
+                    : null,
+                ).maxChars,
+              ),
               source: { kind: 'text' },
               pageCut: false,
             };
@@ -758,7 +778,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const db = await getDb();
     const { identity, setCookies } =
-      uploaded?.resolved ?? (await resolveIdentity(db, request));
+      uploaded?.resolved ?? pastedBy ?? (await resolveIdentity(db, request));
     const session = await createSession(
       db,
       ownerOf(identity),

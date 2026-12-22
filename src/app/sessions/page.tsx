@@ -3,8 +3,10 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 
 import { SessionLibrary } from '@/components/session-library';
+import { currentUser } from '@/lib/current-user';
 import { getDb } from '@/lib/db/client';
 import { currentOwner } from '@/lib/owner';
+import { textLimitsOf } from '@/lib/sources/limits';
 import { listSessions } from '@/lib/sources/sessions';
 import { listTeacherRecords, teacherNames, toCard } from '@/lib/teachers/store';
 
@@ -25,9 +27,10 @@ export default async function MySessionsPage({
   const savedFirst = (await searchParams).saved === '1';
   const db = await getDb();
   const owner = await currentOwner(db);
-  const [sessions, teachers] = await Promise.all([
+  const [sessions, teachers, user] = await Promise.all([
     listSessions(db, owner),
     listTeacherRecords(db),
+    currentUser(),
   ]);
   const names = teacherNames(teachers);
 
@@ -68,6 +71,7 @@ export default async function MySessionsPage({
         key={savedFirst ? 'saved' : 'all'}
         savedFirst={savedFirst}
         canLearn={owner?.kind === 'user'}
+        maxSubjectChars={textLimitsOf(user).subject}
         teachers={teachers
           .filter((teacher) => teacher.status === 'active')
           .map(toCard)}

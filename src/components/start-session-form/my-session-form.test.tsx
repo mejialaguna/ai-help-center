@@ -49,6 +49,35 @@ async function attachBigFile(): Promise<void> {
 }
 
 describe('MySessionForm', () => {
+  it('counts pasted text against this person’s own limit', async () => {
+    fetchMock.mockImplementation(() =>
+      reply(200, {
+        usage: null,
+        user: null,
+        maxFileBytes: 10 * MB,
+        maxTextChars: 50_000,
+      }),
+    );
+    render(<MySessionForm />);
+    // Before any tab is picked, the page names this person's limits.
+    expect(
+      await screen.findByText(
+        'Your largest file: 10.0 MB (an image: 7.0 MB). Your longest text: 50,000 characters.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Paste text' }));
+    expect(await screen.findByText('0 / 50,000')).toBeVisible();
+
+    await userEvent.click(screen.getByLabelText('Your text'));
+    await userEvent.paste('a'.repeat(50_000));
+    expect(screen.getByText('50,000 / 50,000')).toBeVisible();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await userEvent.paste('b');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'longer than the 50,000-character limit',
+    );
+  });
+
   it('takes a file up to this person’s own limit, and sends it in pieces', async () => {
     fetchMock.mockImplementation((url) => {
       if (url === '/api/usage') {

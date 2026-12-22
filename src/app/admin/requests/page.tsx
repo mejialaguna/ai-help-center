@@ -115,6 +115,9 @@ export default async function AdminRequestsPage({
           uploadCapped: person.uploadCapped,
           uploadMaxBytes: person.uploadMaxBytes,
           uploadMaxChars: person.uploadMaxChars,
+          questionMaxChars: person.questionMaxChars,
+          subjectMaxChars: person.subjectMaxChars,
+          followupMaxChars: person.followupMaxChars,
           self: person.id === admin.id,
           pendingResetId:
             person.role === 'admin'
