@@ -7,6 +7,8 @@ import { Icon } from '@/components/icons';
 import type { IconName } from '@/components/icons';
 import { OwnPageSection } from '@/components/start-session-form';
 
+import { SampleQuestion } from './sample-question';
+
 const devLoopSteps: { step: string; by: string }[] = [
   { step: 'Write the issue and label it ai-task', by: 'A person' },
   { step: 'Write the change on a branch', by: 'AI' },
@@ -95,57 +97,46 @@ function HowItWorks({
 export default function Home(): ReactNode {
   return (
     <main>
-      <section aria-labelledby='hero-heading' className='pt-14 pb-14 sm:pt-16'>
-        <h1
-          id='hero-heading'
-          className='max-w-[15ch] text-[clamp(3rem,8vw,5.5rem)] leading-[0.98] font-semibold tracking-[-0.025em]'
+      <div className='mx-auto max-w-[1080px] pb-12 font-ui text-base text-night'>
+        <section
+          aria-labelledby='hero-heading'
+          className='grid items-center gap-5 py-7 sm:gap-8 sm:py-12 min-[900px]:grid-cols-[1fr_1.04fr] lg:gap-14 lg:py-16'
         >
-          Every answer marks its source.
-        </h1>
-
-        <figure className='mt-14 grid items-start gap-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-0'>
-          <div className='text-xl leading-[1.65]'>
-            <p className='text-muted'>
-              Fernhill can email your customers when an invoice is close to or
-              past its due date. Reminders are off by default.
+          <div>
+            <h1
+              id='hero-heading'
+              className='font-display text-[clamp(2rem,12vw,4.4rem)] leading-[1.02] font-bold tracking-[-0.055em] min-[900px]:text-[clamp(3.25rem,5.45vw,4.4rem)]'
+            >
+              Ask a page.{' '}
+              <span className='block text-rose-ink'>See the source.</span>
+            </h1>
+            <p className='mt-4 max-w-[44ch] leading-relaxed text-dim sm:mt-6 sm:text-lg'>
+              Paste a link or text to get a summary, ask questions, and jump to
+              the paragraph behind each answer.
             </p>
-            <p className='mt-[18px] -ml-5 border-l-2 border-magenta pl-[18px]'>
-              The default schedule sends three reminders: 3 days before the due
-              date, on the due date, and 7 days after it. You can change these
-              dates.
-            </p>
-            <p className='mt-[18px] text-muted'>
-              Reminders stop as soon as an invoice is marked paid or void.
-            </p>
+            <div className='mt-3 flex flex-wrap items-center gap-x-6 text-[0.9375rem] max-[365px]:gap-x-3 max-[365px]:text-[0.8125rem] font-semibold sm:mt-5'>
+              <a
+                href='#sample'
+                className='inline-flex min-h-11 items-center gap-2 text-rose-ink hover:underline'
+              >
+                <Icon name='sparkle' size={18} /> Try a sample question
+              </a>
+              <a
+                href='#how-heading'
+                className='link inline-flex min-h-11 items-center'
+              >
+                How it works
+              </a>
+            </div>
           </div>
-          <div className='flex items-start lg:pt-[70px]'>
-            <span
-              aria-hidden='true'
-              className='mt-[13px] hidden min-w-6 flex-1 border-t border-magenta lg:block'
-            />
-            <figcaption className='max-w-[19rem] flex-none border-2 border-magenta px-[18px] py-3.5 font-label text-[1.0625rem] leading-snug'>
-              <span className='block font-bold text-magenta-ink'>
-                When do reminders go out?
-              </span>
-              <span className='mt-1.5 block font-medium'>
-                Three times: 3 days before the due date, on the due date, and 7
-                days after.
-              </span>
-              <span className='mt-2.5 block text-[0.9375rem] text-muted'>
-                Source: paragraph 2. An example from the sample help center.
-              </span>
-            </figcaption>
-          </div>
-        </figure>
-      </section>
-
-      <div className='mx-auto max-w-[1080px] border-t border-line pb-[50px] font-ui text-base text-night'>
-        <OwnPageSection />
+          <OwnPageSection />
+        </section>
+        <SampleQuestion />
 
         <div className='mt-9 mb-[42px] grid grid-cols-2 gap-5 max-[1000px]:gap-3.5 max-[640px]:mt-[26px] max-[640px]:mb-[34px] max-[640px]:grid-cols-1'>
           <Choice
             title='Learn something new'
-            text='Pick a topic and a teacher for a short lesson in small words. Then ask about it.'
+            text='Sign in to pick a topic and a teacher, then ask about your lesson.'
             href='/learn'
             action='Start a lesson'
             image='/home-learn.svg'

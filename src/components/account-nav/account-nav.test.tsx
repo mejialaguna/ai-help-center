@@ -35,7 +35,7 @@ describe('AccountNav', () => {
   it('gives an admin a menu with Account requests, Settings and Sign out, and no username', async () => {
     signedIn({ username: 'boss', role: 'admin', mustChangePassword: false });
     render(<AccountNav />);
-    const button = await screen.findByRole('button', { name: 'Admin' });
+    const button = await screen.findByRole('button', { name: 'Account' });
     expect(screen.queryByText('boss')).not.toBeInTheDocument();
     expect(button).toHaveAttribute('aria-expanded', 'false');
 
@@ -46,7 +46,7 @@ describe('AccountNav', () => {
       '/account',
     );
     expect(
-      screen.getByRole('link', { name: 'Account requests' }),
+      screen.getByRole('link', { name: 'Admin · Account requests' }),
     ).toHaveAttribute('href', '/admin/requests');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
   });
@@ -79,19 +79,25 @@ describe('AccountNav', () => {
       'href',
       '/demo',
     );
-    // Learn needs an account, and the AI dashboard an admin.
-    expect(screen.queryByRole('link', { name: 'Learn' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'AI dashboard' })).toBeNull();
+    // Learn needs an account, and the AI Dashboard an admin.
+    expect(screen.getAllByRole('link', { name: 'Learn' })[0]).toHaveAttribute(
+      'href',
+      '/learn',
+    );
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AI Dashboard' })).toBeNull();
     expect(
       screen.queryByRole('link', { name: 'Settings' }),
     ).not.toBeInTheDocument();
   });
 
-  it('gives an admin the AI dashboard link, and a user only Learn', async () => {
+  it('gives an admin the AI Dashboard link, and a user only Learn', async () => {
     signedIn({ username: 'boss', role: 'admin', mustChangePassword: false });
     const { unmount } = render(<AccountNav />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Admin' }));
-    expect(screen.getByRole('link', { name: 'AI dashboard' })).toBeVisible();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Account' }),
+    );
+    expect(screen.getByRole('link', { name: 'AI Dashboard' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Learn' })).toBeVisible();
     unmount();
 
@@ -101,7 +107,7 @@ describe('AccountNav', () => {
       await screen.findByRole('button', { name: 'Account' }),
     );
     expect(screen.getByRole('link', { name: 'Learn' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'AI dashboard' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AI Dashboard' })).toBeNull();
   });
 
   it('gives a user an Account menu whose Settings opens /account', async () => {
@@ -115,7 +121,9 @@ describe('AccountNav', () => {
       '/account',
     );
     expect(screen.queryByText('ana')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Account requests' })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: 'Admin · Account requests' }),
+    ).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Saved sessions' }),
     ).toHaveAttribute('href', '/sessions?saved=1');

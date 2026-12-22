@@ -26,6 +26,7 @@ function matches(article: Article, words: string[]): boolean {
     article.section,
     article.title,
     article.intro,
+    ...(article.suggestions ?? []),
     ...article.paragraphs,
   ]
     .join(' ')
@@ -156,6 +157,12 @@ export function HelpArticles({ articles }: { articles: Article[] }): ReactNode {
               <p className='max-w-[50ch] leading-[1.55] text-[#5c5b67] max-[700px]:text-[0.9375rem]'>
                 {article.intro}
               </p>
+              {article.suggestions?.[0] && (
+                <p className='mt-4 flex items-start gap-2 text-sm font-medium text-rose-ink'>
+                  <Icon name='question' size={17} />
+                  {article.suggestions[0]}
+                </p>
+              )}
             </div>
           ))
         ) : (

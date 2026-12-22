@@ -75,7 +75,7 @@ export function StartSessionForm(): ReactNode {
 
   async function start(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    controllerRef.current?.abort();
+    if (busy || controllerRef.current) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     setBusy(true);
@@ -93,8 +93,10 @@ export function StartSessionForm(): ReactNode {
         slug?: string;
         error?: string;
       } | null;
+      if (controller.signal.aborted) return;
       if (!response.ok || !payload?.slug) {
         setError(payload?.error ?? 'Something went wrong. Try again.');
+        controllerRef.current = null;
         setBusy(false);
         return;
       }
@@ -102,6 +104,7 @@ export function StartSessionForm(): ReactNode {
     } catch {
       if (!controller.signal.aborted) {
         setError('The request failed. Check your connection and try again.');
+        controllerRef.current = null;
         setBusy(false);
       }
     }
@@ -112,7 +115,7 @@ export function StartSessionForm(): ReactNode {
       <form
         onSubmit={(event) => void start(event)}
         aria-busy={busy}
-        className='rounded-2xl border border-[#dedce4] shadow-[0_4px_18px_#21132706]'
+        className='@container rounded-2xl border border-line bg-white shadow-[0_6px_24px_#21132709]'
       >
         <div className='flex items-center justify-between gap-2.5 border-b border-line px-[26px] max-[640px]:px-[15px] max-[380px]:gap-[3px] max-[380px]:px-2.5'>
           <div
@@ -130,6 +133,7 @@ export function StartSessionForm(): ReactNode {
                 key={value}
                 type='button'
                 aria-pressed={mode === value}
+                disabled={busy}
                 onClick={() => choose(value)}
                 className='group relative inline-flex min-h-[61px] cursor-pointer items-center gap-[9px] px-px whitespace-nowrap text-[#5d5a68] hover:text-rose-ink aria-pressed:font-[650] aria-pressed:text-night aria-pressed:after:absolute aria-pressed:after:inset-x-0 aria-pressed:after:-bottom-px aria-pressed:after:h-[3px] aria-pressed:after:bg-rose aria-pressed:after:content-[""] max-[640px]:min-h-[52px] max-[640px]:gap-1.5 max-[640px]:text-sm max-[380px]:text-[0.8125rem]'
               >
@@ -143,6 +147,7 @@ export function StartSessionForm(): ReactNode {
           </div>
           <button
             type='button'
+            disabled={busy}
             onClick={() =>
               text.trim() ? setConfirmSample(true) : fillSample()
             }
@@ -161,7 +166,7 @@ export function StartSessionForm(): ReactNode {
               >
                 Web page address
               </label>
-              <div className='mt-2.5 flex items-center gap-3 max-[640px]:grid max-[640px]:grid-cols-1 max-[640px]:gap-[11px]'>
+              <div className='mt-2.5 grid grid-cols-1 gap-3 @min-[42rem]:grid-cols-[minmax(0,1fr)_auto]'>
                 <div
                   className={`flex h-[54px] min-w-0 flex-1 items-center gap-3 rounded-[10px] border px-4 text-[#75727f] focus-within:border-rose focus-within:shadow-[0_0_0_3px_#dc006e12] max-[640px]:h-12 max-[640px]:gap-2 max-[640px]:px-3 ${
                     error ? 'border-danger' : 'border-[#8f8d99]'
@@ -169,6 +174,7 @@ export function StartSessionForm(): ReactNode {
                 >
                   <Icon name='chain' />
                   <input
+                    readOnly={busy}
                     ref={urlRef}
                     id='source-url'
                     type='url'
@@ -194,17 +200,18 @@ export function StartSessionForm(): ReactNode {
                   disabled={busy}
                   className={`${PRIMARY} min-h-[54px]! whitespace-nowrap max-[640px]:min-h-12`}
                 >
-                  {busy ? 'Reading…' : 'Start session'}
+                  {busy ? 'Reading…' : 'Open page'}
                 </button>
               </div>
               <p
                 id='source-url-tip'
                 className='mt-3 text-sm leading-[1.55] text-dim max-[380px]:text-[0.8125rem]'
               >
-                The page is read once and its main text kept. If it needs a
-                login or builds its text with JavaScript,{' '}
+                We read the page once and keep its main text. For pages that
+                need a login or JavaScript,{' '}
                 <button
                   type='button'
+                  disabled={busy}
                   onClick={() => choose('text', true)}
                   className={TEXT_BUTTON}
                 >
@@ -230,6 +237,7 @@ export function StartSessionForm(): ReactNode {
                 </span>
               </div>
               <textarea
+                readOnly={busy}
                 ref={textRef}
                 id='source-text'
                 value={text}
@@ -245,7 +253,7 @@ export function StartSessionForm(): ReactNode {
                 maxLength={MAX_PASTE_CHARS}
                 aria-invalid={error !== null}
                 aria-describedby='source-text-count source-text-tip'
-                rows={6}
+                rows={4}
                 placeholder='Paste an article, a policy or a README…'
                 className={`mt-2.5 block w-full resize-y rounded-[10px] border px-4 py-3 text-base leading-[1.55] outline-hidden placeholder:text-[#787582] focus:border-rose focus:shadow-[0_0_0_3px_#dc006e12] ${
                   error ? 'border-danger' : 'border-[#8f8d99]'
@@ -271,6 +279,7 @@ export function StartSessionForm(): ReactNode {
               <div className='mt-3.5 flex items-center justify-between gap-3.5'>
                 <button
                   type='button'
+                  disabled={busy}
                   onClick={() => {
                     setText('');
                     setError(null);
@@ -281,7 +290,7 @@ export function StartSessionForm(): ReactNode {
                   Clear text
                 </button>
                 <button type='submit' disabled={busy} className={PRIMARY}>
-                  {busy ? 'Reading…' : 'Start session'}
+                  {busy ? 'Reading…' : 'Open text'}
                 </button>
               </div>
             </>
@@ -298,6 +307,7 @@ export function StartSessionForm(): ReactNode {
                   {' '}
                   <button
                     type='button'
+                    disabled={busy}
                     onClick={() => choose('text', true)}
                     className={TEXT_BUTTON}
                   >

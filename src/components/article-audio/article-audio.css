@@ -490,3 +490,36 @@
     transition: none;
   }
 }
+
+@media (width < 820px) {
+  /* Leave the bottom row available to Ask AI when the player expands. */
+  .article-listen.is-floating.listen-open .listen-bar {
+    bottom: calc(
+      72px + var(--listen-keyboard, 0px) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  .article-listen.is-floating.listen-open .listen-msg:not(:empty) {
+    bottom: calc(
+      136px + var(--listen-keyboard, 0px) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+}
+:where([data-theme='dark']) {
+  .article-listen .listen-bar,
+  .article-listen .speed-disc {
+    background: #24222b;
+  }
+  .article-listen .listen-icon {
+    background: #18171c;
+  }
+  .article-listen .listen-time,
+  .article-listen .listen-msg {
+    color: var(--color-dim);
+  }
+  .article-listen.is-floating .listen-msg:not(:empty) {
+    background: var(--color-rose-tint);
+  }
+  .article-listen .speed-hub {
+    color: var(--color-sheet);
+  }
+}

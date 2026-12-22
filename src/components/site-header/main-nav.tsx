@@ -13,8 +13,7 @@ import { isCurrent, navItemsFor } from './nav-items';
 /**
  * The header links on a wide screen. The current page is marked with
  * aria-current and a magenta bar. On a small screen the same links are in
- * the account menu (AccountNav). Learn shows once the account is known to
- * be signed in, and the AI dashboard once it is known to be an admin.
+ * the account menu (AccountNav). Admin links appear after the account check.
  */
 export function MainNav(): ReactNode {
   const pathname = usePathname();
@@ -22,7 +21,7 @@ export function MainNav(): ReactNode {
   return (
     <nav
       aria-label='Main'
-      className='ml-auto flex h-full items-center gap-[33px] max-[1100px]:gap-[22px] max-[1040px]:gap-[16px] max-[1000px]:hidden'
+      className='ml-auto flex h-full items-center gap-[26px] max-[1150px]:gap-[20px] max-[1060px]:gap-[14px] max-[1000px]:hidden'
     >
       <HomeLink />
       {navItemsFor(user).map(({ href, label }) => {

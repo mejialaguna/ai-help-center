@@ -17,7 +17,7 @@ export function HomeLink(): ReactNode {
       href='/'
       aria-label='Home'
       title='Home'
-      className='flex h-full items-center text-[#44434c] hover:text-rose-ink'
+      className='flex max-[1150px]:hidden h-full items-center text-[#44434c] hover:text-rose-ink'
     >
       <Icon name='home' />
     </Link>
