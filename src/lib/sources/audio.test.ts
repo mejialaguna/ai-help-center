@@ -5,6 +5,7 @@ import {
   findArticleAudio,
   hasNarrationControl,
   isHls,
+  narrationOf,
   safeAudioUrl,
   siteOf,
 } from './audio';
@@ -65,6 +66,51 @@ describe('siteOf and isHls', () => {
     expect(isHls('https://a.com/article.m3u8')).toBe(true);
     expect(isHls('https://a.com/article.M3U8?x=1')).toBe(true);
     expect(isHls('https://a.com/article.mp3')).toBe(false);
+  });
+});
+
+describe('narrationOf', () => {
+  const INQUIRER = 'https://media.inquirer.com/audio-articles/A/article_1.m3u8';
+  const story = {
+    title: 'Mayor names a committee',
+    author: 'Ana Reyes',
+    paragraphs: ['The mayor acted after a death.', 'The mayor on Friday…'],
+  };
+
+  it("knows the Inquirer's voice reads the headline and the writer, not the subheader", () => {
+    expect(narrationOf(INQUIRER, story)).toEqual({
+      intro: [
+        'Mayor names a committee',
+        'This article is by Ana Reyes and read by an automated voice.',
+      ],
+      skipsFirst: true,
+    });
+    const { title, paragraphs } = story;
+    expect(narrationOf(INQUIRER, { title, paragraphs }).intro).toEqual([title]);
+  });
+
+  it.each([
+    'HARRISBURG, Pa. — The federal government sued.',
+    'WASHINGTON — A former canoeist sued.',
+    'NEW YORK (AP) — Stocks rose.',
+  ])('sees a story with no subheader by its dateline: %s', (first) => {
+    expect(
+      narrationOf(INQUIRER, { ...story, paragraphs: [first] }).skipsFirst,
+    ).toBe(false);
+  });
+
+  it('does not take a dash in a subheader for a dateline', () => {
+    const first = 'A Philadelphia school — the oldest — will close.';
+    expect(
+      narrationOf(INQUIRER, { ...story, paragraphs: [first] }).skipsFirst,
+    ).toBe(true);
+  });
+
+  it('expects only the paragraphs from another site', () => {
+    expect(narrationOf('https://cdn.example.com/a.mp3', story)).toEqual({
+      intro: [],
+      skipsFirst: false,
+    });
   });
 });
 

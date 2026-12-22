@@ -11,7 +11,12 @@ import { env } from '@/env';
 import { getDb } from '@/lib/db/client';
 import { currentOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
-import { getSession, listTurns, sessionFileInfo } from '@/lib/sources/sessions';
+import {
+  getSession,
+  keptShare,
+  listTurns,
+  sessionFileInfo,
+} from '@/lib/sources/sessions';
 import type { HelpSession, SessionFileInfo } from '@/lib/sources/sessions';
 
 import type { Metadata } from 'next';
@@ -140,6 +145,7 @@ export default async function HelpSessionPage({
   return (
     <ArticleReader
       article={session.article}
+      textShare={keptShare(session.limits)}
       history={turns.flatMap((turn) =>
         turn.kind === 'lesson'
           ? []

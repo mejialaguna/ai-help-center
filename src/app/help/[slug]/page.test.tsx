@@ -69,6 +69,32 @@ describe('Help session page', () => {
     expect(html).not.toContain('2 MB');
   });
 
+  it('tells the reader how much of the text is here, for the audio highlight', async () => {
+    const db = await getDb();
+    jest.mocked(currentOwner).mockResolvedValue(owner);
+    const document = extractFromText(TEXT);
+    const shareOf = async (
+      totalChars: number,
+      pageCut: boolean,
+    ): Promise<number | undefined> => {
+      const session = await createSession(
+        db,
+        owner,
+        { ...document, totalChars },
+        { kind: 'url', url: 'https://news.example.com/story' },
+        { pageCut },
+      );
+      const page = (await HelpSessionPage({
+        params: Promise.resolve({ slug: session.article.slug }),
+      })) as ReactElement<{ textShare?: number }>;
+      return page.props.textShare;
+    };
+    expect(await shareOf(document.totalChars, false)).toBe(1);
+    expect(await shareOf(document.totalChars * 4, false)).toBe(0.25);
+    // The end was not read, so the whole length is not known.
+    expect(await shareOf(document.totalChars, true)).toBe(0);
+  });
+
   it('shows no file for pasted text', async () => {
     const db = await getDb();
     jest.mocked(currentOwner).mockResolvedValue(owner);

@@ -106,6 +106,15 @@ export function isPartial(limits: SessionLimits): boolean {
   return limits.pageCut || limits.keptChars < limits.totalChars;
 }
 
+/** How much of the source's text was kept, 0 to 1. 0: not known. */
+export function keptShare(limits: SessionLimits): number {
+  // A page whose end was not read: its whole length is not known.
+  if (limits.pageCut || limits.totalChars === 0) {
+    return 0;
+  }
+  return Math.min(1, limits.keptChars / limits.totalChars);
+}
+
 const HOUR_MS = 60 * 60 * 1000;
 
 /**

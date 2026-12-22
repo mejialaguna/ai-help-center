@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import { Icon } from '@/components/icons';
+import type { Narration } from '@/lib/sources/audio';
 
 import { loadPlace, placeKey, savePlace } from './place';
 import {
@@ -13,6 +14,7 @@ import {
   initialView,
   listVoices,
   paragraphAt,
+  paragraphAtTime,
   pickVoice,
   RATES,
   DISC_RADIUS,
@@ -29,6 +31,9 @@ import './article-audio.css';
 /** What the player names, in "Listen to this article". */
 const LABEL = 'this article';
 const TITLE = `Listen to ${LABEL}`;
+
+/** A recording of the paragraphs and nothing else. */
+const PLAIN: Narration = { intro: [], skipsFirst: false };
 
 const ICONS = {
   play: 'M6 4Q6 2 8 3L21 11Q22.5 12 21 13L8 21Q6 22 6 20Z',
@@ -50,14 +55,20 @@ const VERBS: Record<PlayerView['look'], string> = {
 export function ArticleAudio({
   src,
   paragraphs,
+  textShare = 1,
+  narration = PLAIN,
   onReading,
 }: {
   /** The page's own audio (an https link). Absent: read aloud. */
   src?: string;
   paragraphs: string[];
+  /** How much of the page's text `paragraphs` is, 0 to 1. 0: not known. */
+  textShare?: number;
+  /** What the page's own audio reads besides the paragraphs. */
+  narration?: Narration;
   /**
-   * Told which paragraph the browser's voice is reading (an index into
-   * `paragraphs`), and null when it is not. A recording has no such map.
+   * Told which paragraph is being read (an index into `paragraphs`), and
+   * null when none is. For a recording it is an estimate (`paragraphAtTime`).
    */
   onReading?: (paragraph: number | null) => void;
 }): ReactNode {
@@ -72,6 +83,8 @@ export function ArticleAudio({
       key={src ?? text}
       src={src}
       paragraphs={paragraphs}
+      textShare={textShare}
+      narration={narration}
       onReading={onReading}
     />
   );
@@ -233,10 +246,14 @@ function vars(values: Record<string, string | number>): CSSProperties {
 function Player({
   src,
   paragraphs,
+  textShare,
+  narration,
   onReading,
 }: {
   src: string | undefined;
   paragraphs: string[];
+  textShare: number;
+  narration: Narration;
   onReading: ((paragraph: number | null) => void) | undefined;
 }): ReactNode {
   const text = paragraphs.join('\n');
@@ -320,15 +337,24 @@ function Player({
 
   const listed = listVoices(voices, language);
 
-  // The paragraph the voice is on: while it reads, and while it is paused.
-  const reading =
-    view.mode === 'speech' &&
-    (view.playing || (view.position > 0 && !view.ended))
-      ? paragraphAt(
-          paragraphs.map((paragraph) => toWords(paragraph).length),
-          view.position,
-        )
-      : null;
+  // The paragraph being read: while the player plays, and while it is paused.
+  // Known for the browser's voice, an estimate for a recording.
+  let reading: number | null = null;
+  if (view.playing || (view.position > 0 && !view.ended)) {
+    reading =
+      view.mode === 'speech'
+        ? paragraphAt(
+            paragraphs.map((paragraph) => toWords(paragraph).length),
+            view.position,
+          )
+        : paragraphAtTime(
+            paragraphs,
+            view.position,
+            view.total,
+            narration,
+            textShare,
+          );
+  }
   useEffect(() => {
     onReading?.(reading);
     return () => onReading?.(null);

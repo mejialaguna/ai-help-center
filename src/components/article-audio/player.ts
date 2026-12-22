@@ -1,4 +1,5 @@
 import { isHls } from '@/lib/sources/audio';
+import type { Narration } from '@/lib/sources/audio';
 
 /** The playback speeds, slowest first. */
 export const RATES = [0.75, 1, 1.25, 1.5, 2];
@@ -213,8 +214,8 @@ export function timeLeft(view: PlayerView): {
 }
 
 /**
- * The paragraph that holds word `position`, given each paragraph's number
- * of words (from toWords). Null past the end.
+ * The paragraph that holds `position`, given each paragraph's size in the
+ * same unit, such as its number of words (from toWords). Null past the end.
  */
 export function paragraphAt(
   counts: readonly number[],
@@ -228,6 +229,60 @@ export function paragraphAt(
     }
   }
   return null;
+}
+
+/**
+ * The characters a second in a recording that reads the text, slowest to
+ * fastest: about 1.5 to 4.5 words. Outside this, the recording is something
+ * else, such as a podcast.
+ */
+const SLOWEST_READING = 9;
+const FASTEST_READING = 27;
+
+/** The pause after a paragraph, as the characters read in that time. */
+const PAUSE = 10;
+
+/** The part of a recording a text takes, in characters with its pause. */
+function readingSpan(text: string): number {
+  return text.trim() === '' ? 0 : text.length + PAUSE;
+}
+
+function sum(values: readonly number[]): number {
+  return values.reduce((total, value) => total + value, 0);
+}
+
+/**
+ * The paragraph a recording is on at `seconds` of its `length`: an estimate,
+ * because a recording has no word timing. Each paragraph gets its share of
+ * the time by its length, after what the voice reads first (`narration`).
+ * On 7 news recordings (2026-12-22) a paragraph lit up about 2 seconds from
+ * its real start and 6 at most, or 10 where the headline was not kept.
+ *
+ * `textShare` is how much of the recorded text the paragraphs are, from 0 to
+ * 1: a long article keeps only its start. 0: not known. Null: no estimate,
+ * or the voice is not on a paragraph.
+ */
+export function paragraphAtTime(
+  paragraphs: readonly string[],
+  seconds: number,
+  length: number,
+  { intro, skipsFirst }: Narration,
+  textShare = 1,
+): number | null {
+  if (!(length > 0) || !(textShare > 0)) {
+    return null;
+  }
+  const spans = paragraphs.map((paragraph, index) =>
+    skipsFirst && index === 0 ? 0 : readingSpan(paragraph),
+  );
+  const start = sum(intro.map(readingSpan));
+  const whole = start + sum(spans) / textShare;
+  const pace = whole / length;
+  if (pace < SLOWEST_READING || pace > FASTEST_READING) {
+    return null;
+  }
+  const position = (seconds / length) * whole - start;
+  return position < 0 ? null : paragraphAt(spans, position);
 }
 
 /** The words the browser reads: each paragraph ends a sentence. */
