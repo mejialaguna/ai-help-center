@@ -9,7 +9,7 @@ import { actorOf, resolveIdentity } from '@/lib/identity';
 import type { Identity } from '@/lib/identity';
 import { ownerOf, requestOwner } from '@/lib/owner';
 import type { Owner } from '@/lib/owner';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   deleteSession,
@@ -47,11 +47,19 @@ const GONE = { error: 'That session does not exist.' };
 // a loop must not get unlimited calls. A person renaming and deleting stays
 // far below this.
 const CHANGES_PER_MINUTE = 30;
-const limiter = new RateLimiter(CHANGES_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter(
+  'session-change',
+  CHANGES_PER_MINUTE,
+  60_000,
+);
 
 // Opening a session on the My sessions page reads it once.
 const READS_PER_MINUTE = 60;
-const readLimiter = new RateLimiter(READS_PER_MINUTE, 60_000);
+const readLimiter = new SharedRateLimiter(
+  'session-read',
+  READS_PER_MINUTE,
+  60_000,
+);
 
 /** Checks origin and slug, finds the owner, and hands the work to `act`. */
 async function asOwner(
@@ -68,7 +76,7 @@ async function asOwner(
   if (!isSameOrigin(request)) {
     return Response.json({ error: 'Request refused.' }, { status: 403 });
   }
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many changes. Try again in a minute.' },
@@ -105,7 +113,7 @@ export async function GET(
   request: Request,
   context: RouteContext,
 ): Promise<Response> {
-  const limit = readLimiter.check(clientKey(request));
+  const limit = await readLimiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many requests. Try again in a minute.' },

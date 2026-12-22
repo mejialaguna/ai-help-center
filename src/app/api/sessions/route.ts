@@ -9,7 +9,7 @@ import { logEvent } from '@/lib/events';
 import type { EventStatus } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import { ownerOf, requestOwner } from '@/lib/owner';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import {
   documentLength,
@@ -162,11 +162,19 @@ async function parseUpload(
 // Each session can fetch a page from the internet, so the limit is lower
 // than the one for AI requests.
 const SESSIONS_PER_MINUTE = 5;
-const limiter = new RateLimiter(SESSIONS_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter(
+  'session-create',
+  SESSIONS_PER_MINUTE,
+  60_000,
+);
 
 // The My sessions search box sends one search a short pause after typing.
 const SEARCHES_PER_MINUTE = 60;
-const searchLimiter = new RateLimiter(SEARCHES_PER_MINUTE, 60_000);
+const searchLimiter = new SharedRateLimiter(
+  'session-search',
+  SEARCHES_PER_MINUTE,
+  60_000,
+);
 
 const NO_TEXT =
   'We found no readable text on that page. It may need JavaScript or a login. Copy the text from the page and choose ‘Text you paste’.';
@@ -509,7 +517,7 @@ export async function POST(request: Request): Promise<Response> {
     body = parsed.data;
   }
 
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     await log('rate_limited', { source: body.type });
     return Response.json(
@@ -709,7 +717,7 @@ export async function GET(request: Request): Promise<Response> {
   if (query.length > MAX_SEARCH_CHARS) {
     return error(400, `Search for up to ${MAX_SEARCH_CHARS} characters.`);
   }
-  const limit = searchLimiter.check(clientKey(request));
+  const limit = await searchLimiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many searches. Try again in a minute.' },

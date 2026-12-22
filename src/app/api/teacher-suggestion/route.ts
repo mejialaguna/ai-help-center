@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { resolveIdentity } from '@/lib/identity';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { MAX_SUBJECT_CHARS } from '@/lib/sources/sessions';
 import { listActiveCards } from '@/lib/teachers/store';
@@ -16,7 +16,11 @@ const bodySchema = z
 // The page asks once the learner stops typing for a moment. A person who
 // types and pauses often stays far under this.
 const REQUESTS_PER_MINUTE = 30;
-const limiter = new RateLimiter(REQUESTS_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter(
+  'teacher-suggestion',
+  REQUESTS_PER_MINUTE,
+  60_000,
+);
 
 /**
  * The teacher that fits a lesson subject, for the suggestion on /learn
@@ -29,7 +33,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!isSameOrigin(request) || !isJson(request)) {
     return Response.json({ error: 'Request refused.' }, { status: 403 });
   }
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many requests. Try again in a minute.' },

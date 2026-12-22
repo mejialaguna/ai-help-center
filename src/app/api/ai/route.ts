@@ -41,7 +41,7 @@ import {
 } from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
 import { getTeacherProfile } from '@/lib/teachers/store';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { isJson, isSameOrigin } from '@/lib/security/origin';
 import { addSpend, utcDay } from '@/lib/usage';
 
@@ -85,7 +85,11 @@ const provider =
   env.AI_PROVIDER === 'anthropic' ? anthropicProvider : mockProvider;
 const fallback = provider === mockProvider ? undefined : mockProvider;
 
-const limiter = new RateLimiter(env.AI_RATE_LIMIT_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter(
+  'ai',
+  env.AI_RATE_LIMIT_PER_MINUTE,
+  60_000,
+);
 
 function refuse(
   status: number,
@@ -395,7 +399,7 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(404, 'Article not found.', undefined);
   }
 
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     recordMetric({
       at: Date.now(),

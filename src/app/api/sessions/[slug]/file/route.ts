@@ -1,7 +1,7 @@
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import { requestOwner } from '@/lib/owner';
-import { RateLimiter } from '@/lib/rate-limit';
+import { SharedRateLimiter } from '@/lib/rate-limit';
 import { getSessionFile, SESSION_SLUG } from '@/lib/sources/sessions';
 
 interface RouteContext {
@@ -10,7 +10,7 @@ interface RouteContext {
 
 // Opening the file of a session reads up to 4 MB from the database.
 const READS_PER_MINUTE = 20;
-const limiter = new RateLimiter(READS_PER_MINUTE, 60_000);
+const limiter = new SharedRateLimiter('session-file', READS_PER_MINUTE, 60_000);
 
 const GONE = { error: 'That file does not exist.' };
 
@@ -31,7 +31,7 @@ export async function GET(
   request: Request,
   context: RouteContext,
 ): Promise<Response> {
-  const limit = limiter.check(clientKey(request));
+  const limit = await limiter.check(clientKey(request));
   if (!limit.allowed) {
     return Response.json(
       { error: 'Too many requests. Try again in a minute.' },

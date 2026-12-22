@@ -119,6 +119,21 @@ export const usageDaily = pgTable(
   (table) => [primaryKey({ columns: [table.key, table.day] })],
 );
 
+/**
+ * Requests per network in the current minute, one row per limit and network,
+ * shared by every server (src/lib/rate-limit.ts). The key holds the hash of
+ * the IP, never the IP. Rows past `resets_at` are deleted by cleanup.
+ */
+export const rateLimits = pgTable(
+  'rate_limits',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    resetsAt: timestamp('resets_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [index('rate_limits_resets_idx').on(table.resetsAt)],
+);
+
 /** AI spend per UTC day, in millionths of a dollar so sums stay exact. */
 export const spendDaily = pgTable('spend_daily', {
   day: date('day').primaryKey(),
