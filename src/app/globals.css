@@ -64,6 +64,20 @@
 }
 
 @layer components {
+  /*
+   * A teacher's emblem (src/components/teacher-emblem). The component sets
+   * the four colours for its tone. They are not bg-[#…] classes on purpose:
+   * the dark-theme rules below for those classes catch only some colours.
+   */
+  .teacher-emblem {
+    background-color: var(--emblem-bg);
+    color: var(--emblem-ink);
+  }
+  :where([data-theme='dark']) .teacher-emblem {
+    background-color: var(--emblem-bg-dark);
+    color: var(--emblem-ink-dark);
+  }
+
   /* An underlined link with a magenta underline. */
   .link {
     text-decoration-line: underline;
