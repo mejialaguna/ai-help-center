@@ -4,13 +4,11 @@ The site shows AI in a product. This page shows AI in the development loop:
 an issue goes in, Claude writes the change, checks run, Claude reviews it,
 and a person decides.
 
-**Status: the review runs, the implement job has not run yet.** The repo is
-on GitHub. The review workflow posts a review on each pull request that is
-ready for review (PR #19 got two). No `ai-task` issue has been labelled yet,
-so everything on this page about the implement workflow is how it is
-configured, checked against the documentation of the action. No run has
-proved it. The numbers at the end of this page are empty until there are
-runs.
+**Status: both workflows have run.** The review workflow posts a review on
+each pull request that is ready for review (PR #19 got two). The implement
+workflow has done one task, from label to merge: issue #26, merged as PR #27
+on 2026-12-22. A follow-up change through an `@claude` comment has not been
+tried yet. The numbers are in [Results](#results).
 
 ## The loop
 
@@ -124,16 +122,24 @@ Every run that reaches Claude calls the API and costs money.
 
 ## Results
 
-Fill this in from real runs. Leave a cell empty until it is measured.
+From real runs, up to 2026-12-22. One task is one example, not a trend: it
+was small, and its issue named the files to look in.
 
-| Measure                                | Value            |
-| -------------------------------------- | ---------------- |
-| Tasks given to Claude                  | not measured yet |
-| Tasks merged with no human code change | not measured yet |
-| Median time from label to branch       | not measured yet |
-| Median API cost per task               | not measured yet |
-| Review findings a person agreed with   | not measured yet |
-| Review findings a person rejected      | not measured yet |
+| Measure                                | Value                     |
+| -------------------------------------- | ------------------------- |
+| Tasks given to Claude                  | 1                         |
+| Tasks merged with no human code change | 1                         |
+| Median time from label to branch       | 2 min 38 s, to the commit |
+| Median API cost per task               | $0.49, without the review |
+| Review findings a person agreed with   | 0 (none raised)           |
+| Review findings a person rejected      | 0 (none raised)           |
+
+**The task.** `/ask` told a visitor to check their link when a site had
+blocked our page reader. Claude Code drafted issue #26 in chat, and a person
+approved it and added the label. The workflow changed one route, added 5
+tests, ran `check` and `eval:check`, and posted the link. A person opened
+PR #27 and merged it as it was. The cost is `total_cost_usd` from the log of
+the run.
 
 ## How the first version was built
 
