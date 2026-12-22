@@ -31,9 +31,7 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'https://example.com/help',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions',
@@ -58,9 +56,7 @@ describe('StartSessionForm', () => {
     const text = 'Refunds take five days. '.repeat(5).trim();
     await userEvent.click(screen.getByLabelText('Your text'));
     await userEvent.paste(text);
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open text' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions',
@@ -79,15 +75,13 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'http://localhost/',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'That address is not allowed.',
     );
     expect(push).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Open page' })).toBeEnabled();
   });
 
   it('warns when pasted text is over the AI limit', async () => {
@@ -116,9 +110,7 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'https://example.com/app',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
 
     await userEvent.click(
       await screen.findByRole('button', { name: 'Paste text instead' }),
@@ -156,14 +148,16 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'https://example.com/slow',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
     expect(screen.getByRole('button', { name: 'Reading…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Paste text' })).toBeDisabled();
+    await userEvent.click(screen.getByLabelText('Web page address'));
+    await userEvent.keyboard('{Enter}');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Open page' })).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -184,9 +178,7 @@ describe('StartSessionForm', () => {
       screen.getByLabelText('Web page address'),
       'https://example.com/slow',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Start session' }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Open page' }));
     unmount();
     expect(signal?.aborted).toBe(true);
 

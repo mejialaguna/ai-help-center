@@ -31,7 +31,7 @@ const NAV_ICONS: Record<string, IconName> = {
 };
 
 const ITEM =
-  'flex w-full cursor-pointer items-center gap-[9px] rounded-[7px] px-[13px] py-[11px] text-left text-[0.9375rem] font-medium hover:bg-[#f6f5f8] hover:text-rose-ink';
+  'flex w-full cursor-pointer items-center gap-[9px] rounded-[7px] px-[13px] py-[11px] text-left text-[0.9375rem] font-medium hover:bg-paper hover:text-rose-ink';
 
 /**
  * Only on a small screen, where the header hides the main links. MainNav
@@ -43,7 +43,7 @@ const SMALL_ONLY = 'min-[1000px]:hidden';
  * The account links in the header. A client component, so the pages stay
  * static: the server does not read cookies to render them.
  *
- * A signed-in user gets a menu, "Admin" or "Account", with Saved sessions,
+ * A signed-in user gets a menu, "Account", with Saved sessions,
  * Settings and Sign out. It is a disclosure (a button that shows a list of links), so it
  * works with the keyboard and screen readers without menu-role key handling.
  * On a small screen the menu also holds the main links; a visitor gets a
@@ -66,6 +66,7 @@ export function AccountNav(): ReactNode {
     }
     function onKeyDown(event: KeyboardEvent): void {
       if (event.key === 'Escape') {
+        container.current?.querySelector('button')?.focus();
         setOpen(false);
       }
     }
@@ -79,18 +80,18 @@ export function AccountNav(): ReactNode {
 
   const signedIn = user !== null && !user.mustChangePassword;
   const isAdmin = user?.role === 'admin';
-  const label = signedIn ? (isAdmin ? 'Admin' : 'Account') : 'Menu';
+  const label = signedIn ? 'Account' : 'Menu';
 
   const navLinks = [
     ...(pathname === '/' ? [] : [{ href: '/', label: 'Home' }]),
-    ...navItemsFor(user),
+    ...navItemsFor(user).filter(({ href }) => href !== '/admin/requests'),
   ].map(({ href, label: text }) => (
     <li key={href} className={SMALL_ONLY}>
       <Link
         href={href}
         aria-current={isCurrent(pathname, href) ? 'page' : undefined}
         onClick={() => setOpen(false)}
-        className={`${ITEM} aria-[current=page]:font-semibold`}
+        className={`${ITEM} aria-[current=page]:font-semibold aria-[current=page]:text-rose-ink`}
       >
         <Icon name={NAV_ICONS[href] ?? 'home'} size={17} />
         {text}
@@ -128,9 +129,21 @@ export function AccountNav(): ReactNode {
       {open && (
         <ul
           id='account-menu'
-          className='absolute top-full right-0 z-30 mt-3 min-w-[185px] rounded-xl border border-line bg-white p-1.5 text-night shadow-[0_8px_24px_#16141d15,0_2px_5px_#16141d09]'
+          className='absolute top-full right-0 z-30 mt-3 min-w-[252px] max-h-[75dvh] overflow-y-auto rounded-xl border border-line bg-white p-1.5 text-night shadow-[0_8px_24px_#16141d15,0_2px_5px_#16141d09]'
         >
           {navLinks}
+          {user?.mustChangePassword && (
+            <li className='min-[480px]:hidden'>
+              <button
+                type='button'
+                className={ITEM}
+                onClick={() => void signOut()}
+              >
+                <Icon name='signOut' size={17} />
+                Sign out
+              </button>
+            </li>
+          )}
           {signedIn && (
             <>
               <li
@@ -155,7 +168,7 @@ export function AccountNav(): ReactNode {
                     className={ITEM}
                   >
                     <Icon name='addUser' size={17} />
-                    Account requests
+                    Admin · Account requests
                   </Link>
                 </li>
               )}
@@ -188,7 +201,7 @@ export function AccountNav(): ReactNode {
 
   if (!user) {
     return (
-      <div className='flex items-center gap-5'>
+      <div className='flex items-center gap-5 whitespace-nowrap max-[480px]:gap-1'>
         <Link
           href='/login'
           className='flex items-center gap-2 text-[0.9375rem] font-semibold text-night hover:text-rose-ink max-[540px]:text-sm'
@@ -203,17 +216,17 @@ export function AccountNav(): ReactNode {
 
   if (user.mustChangePassword) {
     return (
-      <div className='flex items-center gap-5 text-[0.9375rem] font-semibold'>
+      <div className='flex items-center gap-3 text-sm font-semibold max-[480px]:text-[0.8125rem] max-[480px]:gap-1'>
         <Link
           href='/account/password'
-          className='text-rose-ink underline underline-offset-4'
+          className='text-rose-ink underline underline-offset-4 max-[480px]:max-w-20 max-[380px]:text-xs'
         >
-          Choose your password
+          <span className='max-[480px]:sr-only'>Choose your </span>password
         </Link>
         <button
           type='button'
           onClick={() => void signOut()}
-          className='cursor-pointer hover:text-rose-ink'
+          className='cursor-pointer hover:text-rose-ink max-[480px]:hidden'
         >
           Sign out
         </button>

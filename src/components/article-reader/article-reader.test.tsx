@@ -134,7 +134,7 @@ describe('ArticleReader', () => {
       screen.getByRole('listitem', { name: 'Paragraph 4' }),
     ).toHaveAttribute('data-active', 'true');
     expect(
-      screen.getByRole('button', { name: 'Back to answer' }),
+      screen.getByRole('button', { name: 'Return to answer' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Show paragraph 4' }),
@@ -592,5 +592,108 @@ describe('ArticleReader', () => {
     expect(
       screen.getByRole('log', { name: 'Article conversation' }),
     ).toHaveTextContent('Quoted from the article: no AI wrote this answer.');
+  });
+});
+
+describe('Reader interactions', () => {
+  it('prepares the demo question without sending it', () => {
+    const previous = window.location.href;
+    try {
+      window.history.replaceState(null, '', '#ask-first');
+      render(<ArticleReader article={article} sample />);
+      const input = screen.getByLabelText('Ask a question about this article');
+      expect(input).toHaveValue(article.suggestions?.[0]);
+      expect(input).toHaveFocus();
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
+  it('retries the failed question without overwriting a newer draft', async () => {
+    respondWith([{ type: 'error', message: 'Disconnected.' }]);
+    render(<ArticleReader article={article} />);
+    const input = screen.getByLabelText('Ask a question about this article');
+    await userEvent.type(input, 'What time?{Enter}');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Another question');
+    respondWith([{ type: 'done', outcome }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(mockedRequestAi.mock.calls[1]?.[0]).toEqual({
+      kind: 'ask',
+      slug: article.slug,
+      question: 'What time?',
+    });
+    expect(input).toHaveValue('Another question');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('copies the answer and keeps ratings local', async () => {
+    const user = userEvent.setup();
+    respondWith([{ type: 'done', outcome }]);
+    render(<ArticleReader article={article} />);
+    await user.click(screen.getByRole('button', { name: 'Summarize article' }));
+    await user.click(screen.getByRole('button', { name: 'Copy answer' }));
+    expect(await navigator.clipboard.readText()).toBe(outcome.text);
+    const yes = screen.getByRole('button', { name: 'Helpful' });
+    const no = screen.getByRole('button', { name: 'Unhelpful' });
+    await user.click(yes);
+    expect(yes).toHaveAttribute('aria-pressed', 'true');
+    await user.click(no);
+    expect(yes).toHaveAttribute('aria-pressed', 'false');
+    expect(no).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Rating stays on this page/)).toBeVisible();
+    expect(mockedRequestAi).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores the exact citation and draft in the mobile sheet, including older answers', async () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({ matches: true }),
+    });
+    try {
+      const turn = {
+        kind: 'ask' as const,
+        question: 'When?',
+        answer: 'Saved answer.',
+        citedParagraphs: [1],
+        refused: false,
+      };
+      render(
+        <ArticleReader
+          article={article}
+          history={[turn, { ...turn, question: 'Why?' }]}
+        />,
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Ask AI' }),
+      );
+      const sheet = screen.getByRole('dialog', { name: 'Ask AI' });
+      const input = screen.getByLabelText('Ask a question about this article');
+      await userEvent.type(input, 'Unsaved draft');
+      await userEvent.selectOptions(
+        screen.getByLabelText('Answer history'),
+        'turn-0',
+      );
+      expect(document.getElementById('turn-0')).toHaveFocus();
+      const [source] = screen.getAllByRole('button', {
+        name: 'Show paragraph 2',
+      });
+      if (!source) throw new Error('Missing citation');
+      await userEvent.click(source);
+      expect(sheet).not.toHaveAttribute('open');
+      expect(
+        screen.getByRole('listitem', { name: 'Paragraph 2' }),
+      ).toHaveFocus();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Return to answer' }),
+      );
+      expect(sheet).toHaveAttribute('open');
+      expect(source).toHaveFocus();
+      expect(input).toHaveValue('Unsaved draft');
+      expect(mockedRequestAi).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
   });
 });

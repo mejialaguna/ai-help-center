@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { loadStoredStats } from '@/lib/dashboard-data';
 import { recordMetric } from '@/lib/metrics';
 import type { MetricEvent } from '@/lib/metrics';
 
@@ -8,7 +9,7 @@ import DashboardPage from './page';
 
 // The database part has its own tests. Here it answers with fixed numbers.
 jest.mock('@/lib/dashboard-data', () => ({
-  loadStoredStats: () =>
+  loadStoredStats: jest.fn(() =>
     Promise.resolve({
       counts: [
         { type: 'ai.request', status: 'ok', count: 7 },
@@ -18,6 +19,7 @@ jest.mock('@/lib/dashboard-data', () => ({
       budgetUsd: 2,
       pendingRequests: 1,
     }),
+  ),
 }));
 
 // requireUser sends a visitor to sign in; that has its own tests. Here it
@@ -97,8 +99,12 @@ describe('DashboardPage', () => {
   });
 
   it('opens for an admin only, with a link to the account requests', async () => {
+    jest.mocked(loadStoredStats).mockClear();
+    mockUser.mockRejectedValueOnce(new Error('redirect to sign in'));
+    await expect(DashboardPage()).rejects.toThrow('redirect to sign in');
     mockUser.mockResolvedValue({ role: 'user' });
     await expect(DashboardPage()).rejects.toThrow('not found');
+    expect(loadStoredStats).not.toHaveBeenCalled();
 
     mockUser.mockResolvedValue({ role: 'admin' });
     render(await DashboardPage());

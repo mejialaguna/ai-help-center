@@ -61,14 +61,15 @@ describe('MainNav', () => {
     signedInAs(admin);
     mockedPathname.mockReturnValue('/learn/tides-abc');
     render(<MainNav />);
-    await screen.findByRole('link', { name: 'AI dashboard' });
+    await screen.findByRole('link', { name: 'AI Dashboard' });
     expect(links()).toEqual([
       ['', '/'],
       ['Ask a page', '/ask'],
       ['Learn', '/learn'],
       ['Demo', '/demo'],
       ['My sessions', '/sessions'],
-      ['AI dashboard', '/dashboard'],
+      ['AI Dashboard', '/dashboard'],
+      ['Admin', '/admin/requests'],
     ]);
     expect(screen.getByRole('link', { name: 'Learn' })).toHaveAttribute(
       'aria-current',
@@ -76,21 +77,22 @@ describe('MainNav', () => {
     );
   });
 
-  it('shows Learn to a signed-in user, but not the AI dashboard', async () => {
+  it('shows Learn to a signed-in user, but not the AI Dashboard', async () => {
     signedInAs({ username: 'ana', role: 'user', mustChangePassword: false });
     mockedPathname.mockReturnValue('/demo');
     render(<MainNav />);
     await screen.findByRole('link', { name: 'Learn' });
-    expect(screen.queryByRole('link', { name: 'AI dashboard' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AI Dashboard' })).toBeNull();
   });
 
-  it('shows neither to a visitor, nor to an account on a temporary password', async () => {
+  it('offers Learn and hides admin links for visitors and temporary passwords', async () => {
     mockedPathname.mockReturnValue('/demo');
     render(<MainNav />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(links().map(([, href]) => href)).toEqual([
       '/',
       '/ask',
+      '/learn',
       '/demo',
       '/sessions',
     ]);
@@ -98,6 +100,11 @@ describe('MainNav', () => {
     signedInAs({ ...admin, mustChangePassword: true });
     render(<MainNav />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('link', { name: 'Learn' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Learn' })[0]).toHaveAttribute(
+      'href',
+      '/learn',
+    );
+    expect(screen.queryByRole('link', { name: 'Admin' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'AI Dashboard' })).toBeNull();
   });
 });

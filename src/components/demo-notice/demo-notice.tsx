@@ -36,14 +36,11 @@ function TimedBanner(): ReactNode {
     return null;
   }
   return (
-    <div className='note mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 font-label text-[1.0625rem]'>
+    <div className='note mx-auto mt-4 flex max-w-[1080px] flex-wrap items-baseline gap-x-4 gap-y-1 font-ui text-sm text-dim'>
       <Link href='/demo' className='link font-bold'>
         Fernhill Help Center
       </Link>
-      <p>
-        Demo. Fernhill is a made-up product. Its articles, rules and numbers are
-        made up for testing.
-      </p>
+      <p>Demo articles and figures are made up for testing.</p>
     </div>
   );
 }

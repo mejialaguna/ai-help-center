@@ -19,6 +19,7 @@
   --color-ink: #000000;
   --color-muted: #595959;
   --color-sheet: #ffffff;
+  --color-paper: #faf6f7;
   /* Lines and marks. As text it fails contrast: use magenta-ink. */
   --color-magenta: #e6007e;
   --color-magenta-ink: #c4006b;
@@ -74,6 +75,12 @@
     color: var(--color-magenta-ink);
   }
 
+  .btn,
+  .alert,
+  .field-box,
+  .chip {
+    border-radius: 0.625rem;
+  }
   .btn {
     display: inline-flex;
     min-height: 2.75rem;
@@ -238,5 +245,129 @@
     font-size: 1.875rem;
     font-weight: 600;
     line-height: 1.2;
+  }
+}
+
+html:has(.reader-sheet[open]) {
+  overflow: hidden;
+}
+@media (width < 820px) {
+  html {
+    scroll-padding-bottom: 88px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+:root {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-sheet: #141318;
+  --color-paper: #211d25;
+  --color-ink: #f9f5fb;
+  --color-night: #faf6fa;
+  --color-dim: #c3bfcd;
+  --color-muted: var(--color-dim);
+  --color-line: #494550;
+  --color-rose: #ff70b4;
+  --color-rose-ink: #ff94c7;
+  --color-rose-tint: #462439;
+  --color-magenta: var(--color-rose);
+  --color-magenta-ink: var(--color-rose-ink);
+  --color-magenta-tint: var(--color-rose-tint);
+  --color-cyan-ink: #76d7fc;
+  --color-danger: #ffa4a8;
+  --color-error: var(--color-danger);
+}
+
+/* Older screens use literal utility colors for muted copy and pale tiles.
+     Keep these defaults below interactive states in the cascade. */
+@layer utilities {
+  :where([data-theme='dark']) {
+    .bg-white {
+      background-color: #201f26;
+    }
+    :is([class^='text-[#'], [class*=' text-[#']) {
+      color: #d5d1dc;
+    }
+    [class~='text-[#131216]'] {
+      color: var(--color-night);
+    }
+    :is(
+      [class^='text-[#a'],
+      [class*=' text-[#a'],
+      [class^='text-[#b'],
+      [class*=' text-[#b'],
+      [class^='text-[#c'],
+      [class*=' text-[#c'],
+      [class^='text-[#8e'],
+      [class*=' text-[#8e']
+    ) {
+      color: var(--color-rose-ink);
+    }
+    :is(
+      [class^='bg-[#f'],
+      [class*=' bg-[#f'],
+      [class^='bg-[#e'],
+      [class*=' bg-[#e'],
+      [class^='bg-[#d9'],
+      [class*=' bg-[#d9'],
+      [class^='bg-[#dc'],
+      [class*=' bg-[#dc'],
+      [class^='bg-[#df'],
+      [class*=' bg-[#df']
+    ) {
+      background-color: #312e39;
+    }
+    :is(
+      [class^='border-[#d'],
+      [class*=' border-[#d'],
+      [class^='border-[#e'],
+      [class*=' border-[#e'],
+      [class^='border-[#f'],
+      [class*=' border-[#f']
+    ) {
+      border-color: var(--color-line);
+    }
+    :is([class*='hover:bg-[#f'], [class*='hover:bg-[#e']):hover,
+    [class*='aria-expanded:bg-[#'][aria-expanded='true'] {
+      background-color: #423d4c;
+    }
+    [class*='aria-pressed:bg-[#'][aria-pressed='true'],
+    [class*='has-checked:bg-[#']:has(:checked) {
+      background-color: var(--color-rose-tint);
+    }
+    [class*='aria-pressed:text-[#'][aria-pressed='true'] {
+      color: var(--color-rose-ink);
+    }
+    .bg-night,
+    .bg-danger,
+    .bg-rose,
+    [aria-pressed='true'][class*='aria-pressed:bg-night'],
+    [aria-current='page'][class*='bg-night'] {
+      color: var(--color-sheet);
+    }
+    .bg-night:hover,
+    .bg-danger:hover {
+      color: white;
+    }
+  }
+}
+:where([data-theme='dark']) {
+  input::placeholder,
+  textarea::placeholder {
+    color: #b7b3c1;
+  }
+  .btn:hover {
+    color: white;
   }
 }

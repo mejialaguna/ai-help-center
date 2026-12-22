@@ -1,4 +1,7 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import { getArticle } from '@/content/articles';
 
 import Home from './page';
 
@@ -23,7 +26,7 @@ describe('Home page', () => {
       screen.getByRole('heading', { name: 'Try it on your own page' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Start session' }),
+      screen.getByRole('button', { name: 'Open page' }),
     ).toBeInTheDocument();
   });
 
@@ -59,4 +62,35 @@ describe('Home page', () => {
       screen.queryByRole('link', { name: 'See the AI dashboard' }),
     ).toBeNull();
   });
+});
+
+it('changes the preset answer and numbered source locally', async () => {
+  const original = global.fetch;
+  const fetchMock = jest.fn();
+  global.fetch = fetchMock;
+  try {
+    render(<Home />);
+    expect(
+      screen.getByRole('link', { name: 'Try a sample question' }),
+    ).toHaveAttribute('href', '#sample');
+    for (const [index, label] of [
+      'When do reminders go out?',
+      'When do reminders stop?',
+      'Which time zone applies?',
+    ].entries()) {
+      const question = screen.getByRole('button', { name: label });
+      await userEvent.click(question);
+      expect(question).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        screen.getByText(`Payment reminders · Paragraph ${index + 2}`),
+      ).toBeVisible();
+      expect(document.querySelector('blockquote')).toHaveTextContent(
+        getArticle('payment-reminders')?.paragraphs[index + 1] ??
+          'Missing paragraph',
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  } finally {
+    global.fetch = original;
+  }
 });
