@@ -25,6 +25,7 @@ import {
   helpSessionTurns,
 } from '@/lib/db/schema';
 import type { Owner } from '@/lib/owner';
+import { shortText } from '@/lib/short-text';
 import { listActiveCards } from '@/lib/teachers/store';
 
 import { TEXT_CEILING_CHARS } from './limits';
@@ -423,6 +424,12 @@ export async function removeSession(db: Db, sessionId: string): Promise<void> {
   await db.delete(helpSessions).where(eq(helpSessions.id, sessionId));
 }
 
+/**
+ * The most of a title that a list or a browser tab shows. A lesson's title is
+ * its subject, which can be a very long pasted text.
+ */
+export const SHORT_TITLE_CHARS = 200;
+
 /** The owner's sessions that have not expired, newest first. */
 export async function listSessions(
   db: Db,
@@ -434,7 +441,7 @@ export async function listSessions(
   const rows = await db
     .select({
       slug: helpSessions.slug,
-      title: helpSessions.title,
+      title: sql<string>`left(${helpSessions.title}, ${SHORT_TITLE_CHARS})`,
       name: helpSessions.name,
       sourceKind: helpSessions.sourceKind,
       sourceUrl: helpSessions.sourceUrl,
@@ -723,6 +730,9 @@ export interface SessionPreview {
   }[];
 }
 
+/** The most of a question that the preview shows. */
+const PREVIEW_QUESTION_CHARS = 300;
+
 export function toPreview(turns: SessionTurn[]): SessionPreview {
   let overview: SessionPreview['overview'] = null;
   const questions: SessionPreview['questions'] = [];
@@ -730,7 +740,8 @@ export function toPreview(turns: SessionTurn[]): SessionPreview {
     if (turn.kind === 'ask') {
       questions.push({
         id: turn.id,
-        question: turn.question ?? '',
+        // The start is enough here: the session itself shows it all.
+        question: shortText(turn.question ?? '', PREVIEW_QUESTION_CHARS),
         answer: turn.answer,
         quizQuestions: turn.quiz?.questions.length ?? 0,
       });

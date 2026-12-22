@@ -217,6 +217,30 @@ describe('runAi', () => {
     expect(provider.run).toHaveBeenCalledTimes(4);
   });
 
+  it('never caches a long pasted subject or question', async () => {
+    const provider = fakeProvider(async () => ({
+      text: 'An answer.',
+      citations: [],
+      usage,
+      model: 'claude-opus-5-5',
+      status: 'ok',
+    }));
+    const long = 'long '.repeat(300);
+    const tasks: AiTask[] = [
+      {
+        kind: 'lesson',
+        subject: long,
+        teacher: builtInTeacher('general'),
+      },
+      { kind: 'ask', article, question: long },
+    ];
+    for (const task of tasks) {
+      await runAi(task, { provider });
+      expect((await runAi(task, { provider })).cached).toBe(false);
+    }
+    expect(provider.run).toHaveBeenCalledTimes(4);
+  });
+
   it('never caches a lesson on an attached file, or an image read: each is one person’s file', async () => {
     const provider = fakeProvider(async () => result({ text: 'A lesson.' }));
     const lesson: AiTask = {

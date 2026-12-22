@@ -21,6 +21,7 @@ import { MAX_FOLLOWUP_CHARS } from '@/lib/sources/limits';
 import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import { CapDialog } from '@/components/cap-dialog';
 import { Icon } from '@/components/icons';
+import { LongText } from '@/components/long-text';
 import { PRIMARY, SECONDARY } from '@/components/modal';
 import { QuizCard } from '@/components/quiz-card';
 import { SaveSessionButton } from '@/components/save-session-button';
@@ -96,6 +97,38 @@ function outcomeLine(outcome: AiOutcome, verb: 'Written' | 'Answered'): string {
 function LessonText({ text }: { text: string }): ReactNode {
   return (
     <div className='whitespace-pre-wrap [overflow-wrap:anywhere]'>{text}</div>
+  );
+}
+
+/** A finished answer to a follow-up question. */
+function FollowupAnswer({ turn }: { turn: LessonTurn }): ReactNode {
+  return (
+    <>
+      {turn.fallback && !turn.refused && (
+        <p className={FLAG}>Demo mode answered: the AI was not available.</p>
+      )}
+      {turn.refused ? (
+        <p>The AI declined this request. Try a different question.</p>
+      ) : isOtherSubjectReply(turn.answer) ? (
+        <p>
+          That question is about a different subject.{' '}
+          <Link
+            href='/learn'
+            className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
+          >
+            Start a new session
+          </Link>{' '}
+          to learn it with the right teacher.
+        </p>
+      ) : (
+        <LessonText text={turn.answer} />
+      )}
+      {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
+      {turn.truncated && !turn.fallback && !turn.quiz && (
+        // A quiz cut off at the output limit has no text at all.
+        <p className={`${FLAG} mt-2`}>This answer was cut short. Ask again.</p>
+      )}
+    </>
   );
 }
 
@@ -187,6 +220,18 @@ export function LessonReader({
   const controllerRef = useRef<AbortController | null>(null);
   const followupRef = useRef<HTMLTextAreaElement>(null);
   const lessonRef = useRef<HTMLElement>(null);
+  // The question being answered now.
+  const pendingRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * Call before a question with no answer leaves the page. If the keyboard
+   * focus is on its "Show all" button, the focus goes to `next`, not away.
+   */
+  function moveFocusTo(next: HTMLElement | null): void {
+    if (pendingRef.current?.contains(document.activeElement)) {
+      next?.focus();
+    }
+  }
 
   async function run(body: LessonRequest): Promise<void> {
     controllerRef.current?.abort();
@@ -211,6 +256,8 @@ export function LessonReader({
             if (event.usage) {
               setUsage(event.usage);
             }
+            // The question box goes away too: to the lesson.
+            moveFocusTo(lessonRef.current);
             setStale(true);
             setTeacherNote(STALE_NOTE);
             setPhase('done');
@@ -249,14 +296,18 @@ export function LessonReader({
             if (known) {
               setUsage(known);
             }
+            // The dialog gives the focus back to it when it closes.
+            moveFocusTo(followupRef.current);
             setCapOpen(true);
             setPhase('idle');
           } else if (event.code === 'lesson_full') {
+            moveFocusTo(lessonRef.current);
             setFull(true);
             setPhase('idle');
           } else if (event.code === 'teacher_changed') {
             // Another tab switched the teacher: the server refused this
             // question before any cost, and this page is out of date.
+            moveFocusTo(lessonRef.current);
             setStale(true);
             setTeacherNote(STALE_NOTE);
             setPhase('idle');
@@ -264,6 +315,7 @@ export function LessonReader({
             // Another tab wrote it: the saved lesson shows after a reload.
             window.location.reload();
           } else {
+            moveFocusTo(followupRef.current);
             setError(event.message);
             setPhase('error');
           }
@@ -272,6 +324,7 @@ export function LessonReader({
       );
     } catch {
       if (!controller.signal.aborted) {
+        moveFocusTo(followupRef.current);
         setError('The request failed. Check your connection and try again.');
         setPhase('error');
       }
@@ -365,10 +418,12 @@ export function LessonReader({
 
   const busy = phase === 'streaming';
   const streamingLesson = busy && pending?.kind === 'lesson';
-  const streamingFollowup = busy && pending?.kind === 'followup';
+  // The follow-up being answered now.
+  const asking = busy && pending?.kind === 'followup' ? pending.question : null;
   const lessonIndex = lastLessonIndex(turns);
   const lesson = turns[lessonIndex];
   const followups = lessonIndex === -1 ? [] : turns.slice(lessonIndex + 1);
+  const chat = asking === null ? followups : [...followups, null];
   // A lesson from demo mode, or one cut short, can be written again. Only
   // a whole lesson takes follow-up questions.
   const canRewrite =
@@ -430,7 +485,7 @@ export function LessonReader({
             : 'text-[clamp(2rem,4vw,3rem)] leading-[1.15] tracking-[-0.04em]'
         }`}
       >
-        {subject}
+        <LongText text={subject} what='the subject' />
       </h1>
       <div className='mt-2 mb-4 text-[0.9375rem] text-dim'>
         <p>Lesson</p>
@@ -540,55 +595,24 @@ export function LessonReader({
           </div>
         </div>
 
-        {followups.map((turn, index) => (
-          // Turns only grow at the end.
+        {chat.map((turn, index) => (
+          // Turns only grow at the end. The question being answered (null) has
+          // the place its saved turn gets, so a long one that the reader
+          // opened stays open, with its focus, when the answer is done.
           // eslint-disable-next-line react/no-array-index-key
-          <div key={index}>
-            <p className={MINE}>{turn.question}</p>
+          <div key={index} ref={turn ? undefined : pendingRef}>
+            <p className={MINE}>
+              <LongText
+                text={(turn ? turn.question : asking) ?? ''}
+                what={`question ${index + 1}`}
+              />
+            </p>
             <div className='mt-3 mb-[26px] [overflow-wrap:anywhere]'>
               <Speaker teacher={card} />
               <div className='mt-[9px]'>
-                {turn.fallback && !turn.refused && (
-                  <p className={FLAG}>
-                    Demo mode answered: the AI was not available.
-                  </p>
-                )}
-                {turn.refused ? (
-                  <p>The AI declined this request. Try a different question.</p>
-                ) : isOtherSubjectReply(turn.answer) ? (
-                  <p>
-                    That question is about a different subject.{' '}
-                    <Link
-                      href='/learn'
-                      className='font-semibold text-[#ab0056] underline underline-offset-[3px]'
-                    >
-                      Start a new session
-                    </Link>{' '}
-                    to learn it with the right teacher.
-                  </p>
-                ) : (
-                  <LessonText text={turn.answer} />
-                )}
-                {turn.quiz && !turn.refused && <QuizCard quiz={turn.quiz} />}
-                {turn.truncated && !turn.fallback && !turn.quiz && (
-                  // A quiz cut off at the output limit has no text at all.
-                  <p className={`${FLAG} mt-2`}>
-                    This answer was cut short. Ask again.
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-        {streamingFollowup && (
-          <div aria-live='polite'>
-            <p className={MINE}>
-              {pending.kind === 'followup' ? pending.question : ''}
-            </p>
-            <div className='mt-3 mb-[26px]'>
-              <Speaker teacher={card} />
-              <div className='mt-[9px]'>
-                {text === '' ? (
+                {turn ? (
+                  <FollowupAnswer turn={turn} />
+                ) : text === '' ? (
                   <p className='text-dim'>Thinking…</p>
                 ) : (
                   <LessonText text={text} />
@@ -596,7 +620,7 @@ export function LessonReader({
               </div>
             </div>
           </div>
-        )}
+        ))}
         {outcome && !lastWasLesson && phase === 'done' && (
           <p className={OUTCOME}>{outcomeLine(outcome, 'Answered')}</p>
         )}

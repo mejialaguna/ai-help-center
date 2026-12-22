@@ -1,3 +1,5 @@
+import { shortText } from '@/lib/short-text';
+
 import { BUILT_IN_TEACHERS } from './built-in-teachers';
 import { ABSTAIN_SENTENCE, NO_TEXT_REPLY } from './prompts';
 import { GENERAL, OTHER_SUBJECT_REPLY, suggestTeacher } from './teachers';
@@ -130,7 +132,9 @@ export const DEMO_QUIZ: Quiz = {
 
 /**
  * A lesson has no document to quote, so demo mode says what the AI would do.
- * It repeats the subject so the page still reads as this learner's lesson.
+ * It repeats the subject so the page still reads as this learner's lesson:
+ * only its start, because the text streams one word at a time and a subject
+ * can be a very long pasted text.
  */
 function teach(task: LessonTask): string {
   if (task.kind === 'followup') {
@@ -150,7 +154,7 @@ function teach(task: LessonTask): string {
     }
     return 'This is demo mode, so no AI answered. Try again when the AI is on.';
   }
-  return `This is demo mode, so no AI wrote this lesson. Try again when the AI is on.\n\n${task.subject.trim()}`;
+  return `This is demo mode, so no AI wrote this lesson. Try again when the AI is on.\n\n${shortText(task.subject.trim(), 200)}`;
 }
 
 /**

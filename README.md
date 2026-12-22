@@ -699,11 +699,13 @@ long files count only against the site's budget.
 
 **The text limits are set there too.** The longest question about a page
 (`/help/<slug>`, 300), lesson subject (`/learn`, 1,000) and follow-up question
-(`/learn/<slug>`, 1,000) each have their own number, from 150 to 10,000
+(`/learn/<slug>`, 1,000) each have their own number, from 150 to 500,000
 characters (`users.question_max_chars`, `subject_max_chars` and
 `followup_max_chars`; empty means the default). They are the same by default
 for a user and an admin. The server checks them, and the page's counter shows
-the person's own number. The file size is one number for every page.
+the person's own number. A follow-up sends the whole chat, so a chat of over
+2,000,000 characters (`MAX_CHAT_CHARS`) is refused before any cost. A long
+text costs as much as a long file. The file size is one number for every page.
 
 **At a cap**, a dialog says which one ran out and that it refills at
 midnight UTC. A visitor is asked: "Would you like to ask the admin for an

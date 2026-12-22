@@ -6,6 +6,11 @@ import type { AiOutcome, AiProvider, AiTask, ProviderResult } from './types';
 
 const CACHE_MAX_ENTRIES = 200;
 const CACHE_TTL_MS = 60 * 60 * 1000;
+/**
+ * A longer subject or question is one person's pasted text. No one else sends
+ * the same one, and as a cache key it would fill the memory.
+ */
+const MAX_CACHED_CHARS = 1000;
 
 const responseCache = new ResponseCache<ProviderResult>(
   CACHE_MAX_ENTRIES,
@@ -39,7 +44,10 @@ function cacheKey(
     case 'read_image':
       return null;
     case 'lesson':
-      if (task.material !== undefined) {
+      if (
+        task.material !== undefined ||
+        task.subject.length > MAX_CACHED_CHARS
+      ) {
         return null;
       }
       // A subject is prose: "Black holes" and "black  holes" share one paid
@@ -53,6 +61,9 @@ function cacheKey(
     case 'summary':
       return [...start, task.article.slug, ''].join('|');
     case 'ask':
+      if (task.question.length > MAX_CACHED_CHARS) {
+        return null;
+      }
       return [...start, task.article.slug, normalized(task.question)].join('|');
   }
 }

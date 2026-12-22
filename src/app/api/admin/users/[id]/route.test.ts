@@ -285,7 +285,7 @@ describe('PATCH /api/admin/users/[id] with text limits', () => {
     const boss = await makeUser(db, 'textboss@example.com', 'admin');
     const plain = await makeUser(db, 'textuser@example.com');
     const other = await makeUser(db, 'textother@example.com');
-    const cap = { ...NONE, questionMaxChars: 500, followupMaxChars: 10_000 };
+    const cap = { ...NONE, questionMaxChars: 500, followupMaxChars: 500_000 };
     for (const { user, token } of [plain, boss]) {
       const response = await setText(user.id, cap, boss.cookie);
       expect(response.status).toBe(200);
@@ -307,7 +307,7 @@ describe('PATCH /api/admin/users/[id] with text limits', () => {
     const plain = await makeUser(db, 'textuser2@example.com');
     for (const bad of [
       { ...NONE, questionMaxChars: 149 },
-      { ...NONE, subjectMaxChars: 10_001 },
+      { ...NONE, subjectMaxChars: 500_001 },
       { ...NONE, followupMaxChars: 200.5 },
       { ...NONE, role: 'admin' },
       { questionMaxChars: 500 },

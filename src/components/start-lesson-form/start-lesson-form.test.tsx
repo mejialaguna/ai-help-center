@@ -282,6 +282,21 @@ describe('StartLessonForm', () => {
       expect(screen.getByRole('radio', { name: 'General AI' })).toBeChecked();
     });
 
+    it('sends only the start of a very long subject', async () => {
+      serverSays('general');
+      render(
+        <StartLessonForm
+          teachers={BUILT_IN_TEACHERS}
+          maxSubjectChars={500_000}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText('What would you like to learn?'), {
+        target: { value: 'x'.repeat(500_000) },
+      });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toEqual([{ subject: 'x'.repeat(1000) }]);
+    });
+
     it("marks only the AI's suggestion with the AI badge", async () => {
       serverSays('language');
       const user = setup();

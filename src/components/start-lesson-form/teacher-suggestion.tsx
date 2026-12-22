@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { AiSuggestionBadge } from '@/components/ai-suggestion-badge';
 import { GENERAL, suggestTeacher } from '@/lib/ai/teachers';
 import type { Teacher, TeacherCard } from '@/lib/ai/teachers';
+import { MAX_SUBJECT_CHARS } from '@/lib/sources/limits';
 
 /** A suggested teacher, and whether the AI chose it (not the keywords). */
 interface SuggestedPick {
@@ -53,7 +54,8 @@ export function TeacherSuggestion({
           const response = await fetch('/api/teacher-suggestion', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subject: text }),
+            // The server reads only the start of a long subject.
+            body: JSON.stringify({ subject: text.slice(0, MAX_SUBJECT_CHARS) }),
             signal: controller.signal,
           });
           if (!response.ok) {

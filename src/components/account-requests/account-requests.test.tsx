@@ -624,14 +624,14 @@ describe('AccountRequests: users', () => {
     it('refuses a number out of range, with no request', async () => {
       const manage = await openManage();
       const followup = field(manage, /Question in a lesson/);
-      for (const bad of ['149', '10001']) {
+      for (const bad of ['149', '500001']) {
         await userEvent.clear(followup);
         await userEvent.type(followup, bad);
         await userEvent.click(
           manage.getByRole('button', { name: 'Save changes' }),
         );
         expect(manage.getByRole('alert')).toHaveTextContent(
-          'Enter a whole number of characters from 150 to 10,000.',
+          'Enter a whole number of characters from 150 to 500,000.',
         );
         expect(followup).toHaveFocus();
         expect(followup).toBeInvalid();

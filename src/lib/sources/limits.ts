@@ -23,6 +23,8 @@ export const MAX_FILE_BYTES = 4 * MB;
  * 4.5 MB, so a bigger file goes in pieces of UPLOAD_PART_BYTES.
  */
 export const MAX_DIRECT_BYTES = 4 * MB;
+/** The whole upload form: the file, the other fields and the form's lines. */
+export const MAX_FORM_BYTES = MAX_DIRECT_BYTES + 64 * 1024;
 export const UPLOAD_PART_BYTES = 3 * MB;
 /**
  * The largest image, for everyone. Claude takes an image of up to 10 MB in
@@ -95,10 +97,17 @@ export const MAX_SUBJECT_CHARS = 1000;
 export const MAX_FOLLOWUP_CHARS = 1000;
 /**
  * What an admin can set for the three above. A lesson with no subject is
- * named for its file, so the smallest is longer than any file name.
+ * named for its file, so the smallest is longer than any file name. The most
+ * is the same as for a pasted text.
  */
 export const TEXT_FLOOR_CHARS = 150;
-export const TEXT_CEILING_CHARS = 10_000;
+export const TEXT_CEILING_CHARS = UPLOAD_CEILING_CHARS;
+/**
+ * The most characters one follow-up sends: the subject, the file, the lesson
+ * and the whole chat. About 800,000 tokens, under the million the model
+ * takes. Without it, a few very long questions make every later one fail.
+ */
+export const MAX_CHAT_CHARS = 2_000_000;
 
 /** The longest text a user can type in each place. Null: the default. */
 export interface TextCap {

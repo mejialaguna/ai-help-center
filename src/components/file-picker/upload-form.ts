@@ -1,4 +1,11 @@
-import { MAX_DIRECT_BYTES, UPLOAD_PART_BYTES } from '@/lib/sources/limits';
+import {
+  MAX_DIRECT_BYTES,
+  MAX_FORM_BYTES,
+  UPLOAD_PART_BYTES,
+} from '@/lib/sources/limits';
+
+/** Room for the form's own lines: its boundaries, names and types. */
+const FORM_LINES_BYTES = 4 * 1024;
 
 /** A piece of the file was refused. The message is for the reader. */
 export class UploadError extends Error {}
@@ -7,8 +14,9 @@ export class UploadError extends Error {}
  * The form to POST to /api/sessions for a file, with the other fields. The
  * browser sets its type and its boundary.
  *
- * A file over MAX_DIRECT_BYTES is too big for one request. Its pieces go to
- * /api/uploads first, one after the other, and the form names the upload.
+ * A file over MAX_DIRECT_BYTES is too big for one request, and so is a
+ * smaller one with a very long subject. Its pieces go to /api/uploads first,
+ * one after the other, and the form names the upload.
  * Throws UploadError when the server refuses a piece.
  */
 export async function uploadForm(
@@ -20,7 +28,11 @@ export async function uploadForm(
   for (const [key, value] of Object.entries(fields)) {
     form.append(key, value);
   }
-  if (file.size <= MAX_DIRECT_BYTES) {
+  const textBytes = new Blob(Object.values(fields)).size;
+  if (
+    file.size <= MAX_DIRECT_BYTES &&
+    file.size + textBytes <= MAX_FORM_BYTES - FORM_LINES_BYTES
+  ) {
     form.append('file', file);
     return form;
   }

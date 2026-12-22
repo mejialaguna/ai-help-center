@@ -30,6 +30,7 @@ import {
 import type { UploadedFile } from '@/lib/sources/file';
 import {
   MAX_DIRECT_BYTES,
+  MAX_FORM_BYTES,
   MAX_PASTE_CHARS,
   MIN_DOCUMENT_CHARS,
   sizeProblem,
@@ -87,7 +88,7 @@ const MAX_BODY_BYTES = 3 * 1024 * 1024;
  * session on /ask, 'lesson' for /learn), and for a lesson an optional
  * subject and teacher. The subject may be empty: the file name stands in.
  *
- * A file over MAX_DIRECT_BYTES was sent in pieces to POST /api/uploads. Its
+ * A file too big for the form was sent in pieces to POST /api/uploads. Its
  * form has no `file`, but the upload's id, the file's name and its size.
  */
 const uploadSchema = z
@@ -100,9 +101,6 @@ const uploadSchema = z
     size: z.coerce.number().int().min(1).max(UPLOAD_CEILING_BYTES).optional(),
   })
   .strict();
-
-/** The file, plus room for the other fields and the form's own lines. */
-const MAX_UPLOAD_BYTES = MAX_DIRECT_BYTES + 64 * 1024;
 
 /** The file as it came: its bytes, or where its pieces are. */
 type Received =
@@ -589,7 +587,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (
     Number(request.headers.get('content-length') ?? 0) >
-    (upload ? MAX_UPLOAD_BYTES : MAX_BODY_BYTES)
+    (upload ? MAX_FORM_BYTES : MAX_BODY_BYTES)
   ) {
     await log('invalid', { reason: 'too_large' });
     return error(413, upload ? UPLOAD_HELP : 'That is too much text.');

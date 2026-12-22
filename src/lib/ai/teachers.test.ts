@@ -329,4 +329,19 @@ describe('one subject a session', () => {
   ])('spots a request for another teacher: %s', (message, expected) => {
     expect(asksForAnotherTeacher(message)).toBe(expected);
   });
+
+  it('reads a long pasted text as a question, whatever it holds', () => {
+    const text = `I have a report. Our school has a new teacher. ${'More. '.repeat(200)}`;
+    expect(asksForAnotherTeacher(text)).toBe(false);
+  });
+
+  it('suggests a teacher from the start of a long subject only', () => {
+    const filler = 'chess '.repeat(200);
+    expect(suggestTeacher(`fractions ${filler}`, BUILT_IN_TEACHERS)).toBe(
+      'math',
+    );
+    expect(suggestTeacher(`${filler} fractions`, BUILT_IN_TEACHERS)).toBe(
+      'general',
+    );
+  });
 });

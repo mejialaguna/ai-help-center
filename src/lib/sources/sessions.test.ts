@@ -183,6 +183,14 @@ describe('help sessions', () => {
     expect(await listSessions(db, visitor())).toEqual([]);
   });
 
+  it('lists only the start of a very long lesson subject', async () => {
+    const db = await getDb();
+    const owner = visitor();
+    const lesson = await createLesson(db, owner, 'x'.repeat(500_000));
+    expect(lesson.article.title).toHaveLength(500_000);
+    expect((await listSessions(db, owner))[0]?.name).toBe('x'.repeat(200));
+  });
+
   it('searches the owner’s names, titles, addresses, questions and answers', async () => {
     const db = await getDb();
     const owner = visitor();
@@ -273,6 +281,10 @@ describe('help sessions', () => {
         },
       ],
     });
+    const long = turn('ask', 'Yes.', { question: 'q'.repeat(500_000) });
+    expect(toPreview([long]).questions[0]?.question).toBe(
+      `${'q'.repeat(300)}…`,
+    );
     expect(toPreview([turn('summary', '')])).toEqual({
       overview: null,
       questions: [],

@@ -102,6 +102,16 @@ describe('mock provider', () => {
     expect(followup).not.toHaveProperty('quiz');
   });
 
+  it('repeats only the start of a very long subject, which streams by the word', async () => {
+    const lesson = await provider.run(
+      { kind: 'lesson', subject: 'word '.repeat(100_000) },
+      { onText: () => {} },
+    );
+    expect(lesson.text).toMatch(/^This is demo mode/);
+    expect(lesson.text).toMatch(/word…$/);
+    expect(lesson.text.length).toBeLessThan(400);
+  });
+
   it('answers a quiz request with the demo quiz, a valid quiz', async () => {
     const result = await provider.run(
       {

@@ -25,6 +25,7 @@ import {
 import { clientKey } from '@/lib/client-key';
 import { getDb } from '@/lib/db/client';
 import type { Db } from '@/lib/db/client';
+import { loggable } from '@/lib/db/loggable';
 import { articleText, getArticle } from '@/content/articles';
 import { findDocument } from '@/lib/documents';
 import type { FoundDocument } from '@/lib/documents';
@@ -32,7 +33,11 @@ import { logEvent } from '@/lib/events';
 import { actorOf, resolveIdentity } from '@/lib/identity';
 import type { Identity } from '@/lib/identity';
 import { ownerOf } from '@/lib/owner';
-import { TEXT_CEILING_CHARS, textLimitsOf } from '@/lib/sources/limits';
+import {
+  MAX_CHAT_CHARS,
+  TEXT_CEILING_CHARS,
+  textLimitsOf,
+} from '@/lib/sources/limits';
 import { addTurn, listTurns, SESSION_SLUG } from '@/lib/sources/sessions';
 import { recordMetric } from '@/lib/metrics';
 import { getTeacherProfile } from '@/lib/teachers/store';
@@ -258,12 +263,15 @@ async function prepareLesson(
     history,
     question: body.question,
   };
-  return {
-    task,
-    model,
-    inputChars: lessonInputChars(task),
-    lessonTeacher: teacher,
-  };
+  const inputChars = lessonInputChars(task);
+  if (inputChars > MAX_CHAT_CHARS) {
+    return {
+      status: 409,
+      message:
+        'This chat is too long for the AI. Ask a shorter question, or start a new lesson.',
+    };
+  }
+  return { task, model, inputChars, lessonTeacher: teacher };
 }
 
 /**
@@ -575,8 +583,8 @@ export async function POST(request: Request): Promise<Response> {
                 ? {}
                 : { teacher: prepared.lessonTeacher },
             ).catch((error: unknown) => {
-              // eslint-disable-next-line no-console -- server log for a lost turn
-              console.error('Saving the answer failed', error);
+              // eslint-disable-next-line no-console -- server log; holds no question or answer
+              console.error('Saving the answer failed', loggable(error));
               return 'failed' as const;
             });
             teacherChanged = saved === 'dropped';

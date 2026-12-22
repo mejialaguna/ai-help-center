@@ -57,6 +57,22 @@ describe('uploadForm', () => {
     expect(form.get('size')).toBe(String(size));
   });
 
+  it('sends a file in pieces when a long subject makes the form too big', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ ok: true })),
+    );
+    // Two bytes a character: it is the bytes that count.
+    const subject = 'é'.repeat(40_000);
+    const form = await uploadForm(
+      { type: 'lesson', subject },
+      fileOf(MAX_DIRECT_BYTES),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(form.get('file')).toBeNull();
+    expect(form.get('upload')).not.toBeNull();
+    expect(form.get('subject')).toBe(subject);
+  });
+
   it('stops at a refused piece, with the server’s reason', async () => {
     fetchMock.mockResolvedValue(
       Response.json({ error: 'The limit is 4.0 MB.' }, { status: 413 }),
