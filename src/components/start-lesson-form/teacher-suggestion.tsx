@@ -40,11 +40,13 @@ export function TeacherSuggestion({
   teacher: Teacher;
   onUse: (teacher: Teacher) => void;
 }): ReactNode {
+  // What the server reads: no spaces around it, and only the start of a long
+  // subject. A keystroke that does not change this asks nothing new.
+  const asked = subject.trim().slice(0, MAX_SUBJECT_CHARS);
   // The server's answer, for the subject it was given.
   const [checked, setChecked] = useState<SuggestedPick | null>(null);
   useEffect(() => {
-    const text = subject.trim();
-    if (text.length < 2) {
+    if (asked.length < 2) {
       return;
     }
     const controller = new AbortController();
@@ -54,8 +56,7 @@ export function TeacherSuggestion({
           const response = await fetch('/api/teacher-suggestion', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            // The server reads only the start of a long subject.
-            body: JSON.stringify({ subject: text.slice(0, MAX_SUBJECT_CHARS) }),
+            body: JSON.stringify({ subject: asked }),
             signal: controller.signal,
           });
           if (!response.ok) {
@@ -70,28 +71,36 @@ export function TeacherSuggestion({
             typeof slug === 'string' &&
             (slug === GENERAL || teachers.some((card) => card.slug === slug))
           ) {
-            setChecked({ subject, teacher: slug, ai: body.ai === true });
+            setChecked({
+              subject: asked,
+              teacher: slug,
+              ai: body.ai === true,
+            });
           }
         } catch {
           // Cancelled, offline, or a bad answer: the keywords stay.
         }
       })();
     }, SUGGEST_DEBOUNCE_MS);
-    // A new keystroke, or leaving the page, cancels the wait and the call.
+    // A changed subject, or leaving the page, cancels the wait and the call.
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [subject, teachers]);
+  }, [asked, teachers]);
   // The suggestion on the button while it has keyboard focus. A late answer
   // from the server must not remove the button, or change its teacher,
   // under the learner's focus: it applies once focus leaves.
   const [held, setHeld] = useState<SuggestedPick | null>(null);
   const latest: SuggestedPick =
-    checked?.subject === subject
+    checked?.subject === asked
       ? checked
-      : { subject, teacher: suggestTeacher(subject, teachers), ai: false };
-  const current = held?.subject === subject ? held : latest;
+      : {
+          subject: asked,
+          teacher: suggestTeacher(subject, teachers),
+          ai: false,
+        };
+  const current = held?.subject === asked ? held : latest;
   const suggested = current.teacher;
   const show = suggested !== GENERAL && suggested !== teacher;
   const nameOf = (slug: Teacher): string =>
