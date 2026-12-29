@@ -1,6 +1,12 @@
 'use client';
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { useRouter } from 'next/navigation';
@@ -209,6 +215,8 @@ export function RequestTeacher({
   // focus moves to the first 'Use the … teacher' button, or to the list.
   const listRef = useRef<HTMLElement>(null);
   const checked = useRef(false);
+  // True until the refreshed page is here.
+  const [checking, startChecking] = useTransition();
   useEffect(() => {
     if (!waiting && checked.current) {
       checked.current = false;
@@ -290,13 +298,21 @@ export function RequestTeacher({
           {waiting && (
             <button
               type='button'
+              // Not `disabled`: that would take keyboard focus off the button.
+              aria-disabled={checking}
               onClick={() => {
+                // One check at a time: a second click adds no request.
+                if (checking) {
+                  return;
+                }
                 checked.current = true;
-                router.refresh();
+                startChecking(() => {
+                  router.refresh();
+                });
               }}
-              className='mt-1.5 cursor-pointer font-semibold text-night underline underline-offset-[3px]'
+              className='mt-1.5 cursor-pointer font-semibold text-night underline underline-offset-[3px] aria-disabled:cursor-default aria-disabled:no-underline'
             >
-              Check again
+              {checking ? 'Checking…' : 'Check again'}
             </button>
           )}
         </section>

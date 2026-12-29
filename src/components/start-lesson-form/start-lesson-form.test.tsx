@@ -1,3 +1,6 @@
+import { Suspense, use, useState } from 'react';
+import type { ReactNode } from 'react';
+
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -15,6 +18,8 @@ import { BUILT_IN_TEACHERS } from '@/lib/ai/built-in-teachers';
 
 import { StartLessonForm } from './start-lesson-form';
 import { SUGGEST_DEBOUNCE_MS } from './teacher-suggestion';
+
+import type { MyTeacherRequest } from './request-teacher';
 
 const push = jest.fn();
 const refresh = jest.fn();
@@ -295,6 +300,42 @@ describe('StartLessonForm', () => {
       });
       await wait(SUGGEST_DEBOUNCE_MS);
       expect(suggestCalls()).toEqual([{ subject: 'x'.repeat(1000) }]);
+    });
+
+    it('asks nothing new, and keeps the answer, when only a space is added', async () => {
+      serverSays('reading');
+      const user = setup();
+      render(<StartLessonForm teachers={BUILT_IN_TEACHERS} />);
+      const field = screen.getByLabelText('What would you like to learn?');
+      await user.type(field, 'Why do leaves fall?');
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toHaveLength(1);
+      await user.type(field, ' ');
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: 'Use the Reading teacher' }),
+      ).toBeInTheDocument();
+      // A real change is asked again.
+      await user.type(field, 'And why in autumn?');
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toHaveLength(2);
+    });
+
+    it('asks nothing new for text past the part the server reads', async () => {
+      serverSays('general');
+      render(
+        <StartLessonForm
+          teachers={BUILT_IN_TEACHERS}
+          maxSubjectChars={500_000}
+        />,
+      );
+      const field = screen.getByLabelText('What would you like to learn?');
+      fireEvent.change(field, { target: { value: 'x'.repeat(1000) } });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      fireEvent.change(field, { target: { value: 'x'.repeat(1200) } });
+      await wait(SUGGEST_DEBOUNCE_MS);
+      expect(suggestCalls()).toHaveLength(1);
     });
 
     it("marks only the AI's suggestion with the AI badge", async () => {
@@ -949,6 +990,65 @@ describe('Request a teacher', () => {
     expect(screen.getByRole('radio', { name: 'Music' })).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks once at a time, and keeps focus on the button while it checks', async () => {
+    const waitingFor: MyTeacherRequest[] = [
+      {
+        id: 'r1',
+        type: 'Music',
+        status: 'building',
+        teacherSlug: null,
+        createdAt: 0,
+      },
+    ];
+    // As the router does: the refreshed page suspends until it has arrived.
+    let arrive: (requests: MyTeacherRequest[]) => void = () => undefined;
+    function Page(): ReactNode {
+      const [next, setNext] = useState<Promise<MyTeacherRequest[]> | null>(
+        null,
+      );
+      refresh.mockImplementation(() => {
+        setNext(
+          new Promise((resolve) => {
+            arrive = resolve;
+          }),
+        );
+      });
+      return (
+        <StartLessonForm
+          teachers={BUILT_IN_TEACHERS}
+          requests={next ? use(next) : waitingFor}
+        />
+      );
+    }
+    render(
+      <Suspense>
+        <Page />
+      </Suspense>,
+    );
+    // An awaited act, which userEvent does not use: the page suspends in it.
+    async function press(button: HTMLElement): Promise<void> {
+      await act(async () => {
+        button.focus();
+        button.click();
+        await Promise.resolve();
+      });
+    }
+    await press(screen.getByRole('button', { name: 'Check again' }));
+    const checking = screen.getByRole('button', { name: 'Checking…' });
+    expect(checking).toHaveAttribute('aria-disabled', 'true');
+    expect(checking).toHaveFocus();
+    await press(checking);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    // Still being made: the learner can check again.
+    await act(async () => {
+      arrive(waitingFor);
+      await Promise.resolve();
+    });
+    await press(await screen.findByRole('button', { name: 'Check again' }));
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it('keeps focus, and announces the news, when a teacher is ready after Check again', async () => {
